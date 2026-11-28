@@ -154,6 +154,17 @@ type PgBouncerSpec struct {
 	// (e.g. max_client_conn). Non-sensitive only.
 	// +optional
 	Parameters map[string]string `json:"parameters,omitempty"`
+	// Affinity places the pooler pods, passed to the CloudNativePG Pooler's pod template. The
+	// pods carry the label cnpg.io/poolerName=<platform>-db-pooler, so a required pod
+	// anti-affinity on kubernetes.io/hostname selecting it runs one pooler per node.
+	// +optional
+	Affinity *corev1.Affinity `json:"affinity,omitempty"`
+	// Strategy is the rollout strategy of the pooler's Deployment. A rolling update with no
+	// pod allowed to be unavailable (the default on three instances or fewer) needs a free
+	// node for its surge pod, so with one pooler per node on every node it stalls: set
+	// rollingUpdate.maxSurge to 0 there.
+	// +optional
+	Strategy *DeploymentStrategySpec `json:"strategy,omitempty"`
 }
 
 // MessagingSpec is the AMQP client connection. It supports two modes: "external"
