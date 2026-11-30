@@ -348,6 +348,16 @@ func (r *Reconciler) deleteQueuesToConvert(ctx context.Context, p *otilmv1alpha1
 	if remaining > 0 {
 		return nil
 	}
+	// The Topology Operator may have declared a queue again while its object was being deleted:
+	// only a fresh listing with none of them left of the old type lets the target be declared.
+	if again, err := t.admin.Queues(ctx, t.vhost); err != nil {
+		return err
+	} else if left := queuesByName(again); slices.ContainsFunc(names, func(q string) bool {
+		s, exists := left[q]
+		return exists && queueType(s) != t.topo.QueueType
+	}) {
+		return nil
+	}
 	conv.QueuesDeleted = true
 	if err := r.writeStatus(ctx, p); err != nil {
 		conv.QueuesDeleted = false
@@ -698,25 +708,27 @@ func verifyConversion(ctx context.Context, t conversionTarget, conv *otilmv1alph
 	return nil
 }
 
-// conversionWithheld names the topology objects the render must not apply while a conversion still
-// has queues to delete: the converted queues' Queue and Binding objects (their target spec would be
-// refused, or re-create what is being deleted), the Vhost (a quorum default would make an untyped
-// re-declare of a surviving classic queue fail) and, at an unchanged version, the RabbitmqCluster.
+// conversionWithheld names the topology objects the render must not apply during a conversion.
+// Until the queues to convert are deleted: their Queue and Binding objects (their target spec would
+// be refused, or re-create what is being deleted) and the Vhost (a quorum default would make an
+// untyped re-declare of a surviving classic queue fail). Until the held messages are back: the
+// RabbitmqCluster, whose configuration change restarts the broker.
 func conversionWithheld(p *otilmv1alpha1.Platform) map[string]struct{} {
-	if !queueConversionInFlight(p) || p.Status.Upgrade.QueueConversion.QueuesDeleted {
+	if !queueConversionInFlight(p) || p.Status.Upgrade.QueueConversion.Restored {
 		return nil
 	}
+	conv := p.Status.Upgrade.QueueConversion
 	held := map[string]struct{}{}
-	// At an unchanged version the source render already carries the target's broker
-	// configuration, whose change restarts the broker: it waits for the cutover too.
-	sameVersion := p.Status.Upgrade.FromVersion == p.Status.Upgrade.ToVersion
 	for _, obj := range platformbuilder.ResolveManagedMessaging(p) {
 		gvk := obj.GetObjectKind().GroupVersionKind()
-		if gvk == platformbuilder.ManagedMessagingVhostGVK() || (sameVersion && gvk == platformbuilder.ManagedMessagingClusterGVK()) {
+		if gvk == platformbuilder.ManagedMessagingClusterGVK() || (!conv.QueuesDeleted && gvk == platformbuilder.ManagedMessagingVhostGVK()) {
 			held[managedObjectIdentity(obj)] = struct{}{}
 		}
 	}
-	for _, q := range p.Status.Upgrade.QueueConversion.Queues {
+	if conv.QueuesDeleted {
+		return held
+	}
+	for _, q := range conv.Queues {
 		queueObj, bindings := topologyObjectsFor(p, q)
 		if queueObj != nil {
 			bindings = append(bindings, queueObj)

@@ -337,11 +337,13 @@ func TestQueueConversionWithholdsQuorumTopologyUntilDeleted(t *testing.T) {
 			kinds[obj.GetObjectKind().GroupVersionKind().Kind]++
 		}
 	}
-	assert.Equal(t, map[string]int{"Queue": 12, "Binding": 11, "Vhost": 1}, kinds)
+	assert.Equal(t, map[string]int{"Queue": 12, "Binding": 11, "Vhost": 1, "RabbitmqCluster": 1}, kinds)
 	assert.Len(t, withoutWithheld(platformbuilder.ResolveManagedMessaging(p), held),
-		len(platformbuilder.ResolveManagedMessaging(p))-24)
+		len(platformbuilder.ResolveManagedMessaging(p))-25)
 
 	p.Status.Upgrade.QueueConversion.QueuesDeleted = true
+	assert.Len(t, conversionWithheld(p), 1, "the broker restarts only once the held messages are back")
+	p.Status.Upgrade.QueueConversion.Restored = true
 	assert.Empty(t, conversionWithheld(p))
 	p.Status.Upgrade.QueueConversion = nil
 	assert.Empty(t, conversionWithheld(p))
