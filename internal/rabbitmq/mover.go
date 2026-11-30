@@ -17,9 +17,6 @@ package rabbitmq
 import (
 	"context"
 	"errors"
-	"net"
-	"net/url"
-	"strconv"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -56,15 +53,16 @@ const moveFailure = "moving a message between queues failed"
 // SECURITY: the credentials go into the connection only; a dial error is replaced by a fixed
 // phrase, because its text can carry the URI.
 func DialMover(host string, port int32, vhost, username, password string) (Mover, error) {
-	uri := url.URL{
-		Scheme: "amqp", User: url.UserPassword(username, password),
-		Host: net.JoinHostPort(host, strconv.Itoa(int(port))), Path: "/" + url.PathEscape(vhost),
-	}
-	conn, err := amqp.DialConfig(uri.String(), amqp.Config{Dial: amqp.DefaultDial(defaultConnectTimeout)})
+	conn, err := amqp.DialConfig(moverURI(host, port, vhost, username, password), amqp.Config{Dial: amqp.DefaultDial(defaultConnectTimeout)})
 	if err != nil {
 		return nil, &Error{Message: "connecting to the broker over AMQP failed", Retryable: true}
 	}
 	return &amqpMover{conn: conn}, nil
+}
+
+// moverURI is the AMQP URI of one vhost, with the vhost encoded exactly once ("/" as %2F).
+func moverURI(host string, port int32, vhost, username, password string) string {
+	return amqp.URI{Scheme: "amqp", Host: host, Port: int(port), Username: username, Password: password, Vhost: vhost}.String()
 }
 
 // Move implements Mover on a fresh channel in confirm mode, closed when the move returns.

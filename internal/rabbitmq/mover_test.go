@@ -154,3 +154,13 @@ func TestDialMoverHidesTheURI(t *testing.T) {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }
+
+// TestMoverURIEncodesTheVhostOnce: every vhost, the default "/" included, parses back unchanged.
+func TestMoverURIEncodesTheVhostOnce(t *testing.T) {
+	for _, vhost := range []string{"/", "ilm", "a/b"} {
+		uri := moverURI("broker.ns.svc", 5672, vhost, "u", "p")
+		parsed, err := amqp.ParseURI(uri)
+		require.NoError(t, err)
+		assert.Equal(t, vhost, parsed.Vhost, uri)
+	}
+}

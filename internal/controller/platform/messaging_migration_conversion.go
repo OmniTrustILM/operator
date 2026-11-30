@@ -435,6 +435,10 @@ func (r *Reconciler) deleteTopologyQueue(ctx context.Context, p *otilmv1alpha1.P
 	if live.exists && live.typ == t.topo.QueueType {
 		return true, nil // already re-declared: never delete it again
 	}
+	// The hold takes over the queue's routing before any binding of it is deleted.
+	if err := ensureHoldQueue(ctx, t, p.Status.Upgrade.QueueConversion, queue); err != nil {
+		return false, err
+	}
 	if err := r.deleteTopologyObjects(ctx, bindingObjs); err != nil {
 		return false, err
 	}
