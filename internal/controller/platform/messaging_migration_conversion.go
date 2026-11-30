@@ -319,26 +319,10 @@ func (r *Reconciler) dynamicQueues(ctx context.Context, p *otilmv1alpha1.Platfor
 	for _, q := range t.topo.Queues {
 		declared[q.Name] = struct{}{}
 	}
-	proxyExchanges := map[string]bool{}
-	for _, e := range t.topo.Exchanges {
-		if e.Type == bom.ExchangeTypeTopic {
-			proxyExchanges[e.Name] = true
-		}
-	}
-	if e := platformbuilder.ProvisioningExchange(p); e != "" {
-		proxyExchanges[e] = true
-	}
-	var bound []string
-	for e := range proxyExchanges {
-		queues, err := t.admin.BoundQueues(ctx, t.vhost, e)
-		if err != nil {
-			return nil, fmt.Errorf("listing the queues bound to a proxy exchange: %w", err)
-		}
-		for _, q := range queues {
-			if !slices.Contains(bound, q) {
-				bound = append(bound, q)
-			}
-		}
+	exchanges := proxyExchanges(p, t.topo)
+	bound, err := queuesBoundFrom(ctx, t, exchanges)
+	if err != nil {
+		return nil, err
 	}
 	var dynamic []rabbitmq.QueueState
 	for _, q := range bound {
@@ -350,14 +334,50 @@ func (r *Reconciler) dynamicQueues(ctx context.Context, p *otilmv1alpha1.Platfor
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(bindings, func(b rabbitmq.Binding) bool {
-			return proxyExchanges[b.Source] &&
-				(b.RoutingKey == platformbuilder.InstanceQueueRoutingKey(p, q) || strings.HasSuffix(b.RoutingKey, "."+q))
-		}) {
+		if slices.ContainsFunc(bindings, func(b rabbitmq.Binding) bool { return isRuntimeQueueBinding(p, exchanges, q, b) }) {
 			dynamic = append(dynamic, s)
 		}
 	}
 	return dynamic, nil
+}
+
+// proxyExchanges names the exchanges remote proxies' and Core's per-instance queues are bound on:
+// the topology's topic exchange and the one the provisioning service is configured with.
+func proxyExchanges(p *otilmv1alpha1.Platform, topo bom.MessagingTopology) map[string]bool {
+	exchanges := map[string]bool{}
+	for _, e := range topo.Exchanges {
+		if e.Type == bom.ExchangeTypeTopic {
+			exchanges[e.Name] = true
+		}
+	}
+	if e := platformbuilder.ProvisioningExchange(p); e != "" {
+		exchanges[e] = true
+	}
+	return exchanges
+}
+
+// queuesBoundFrom lists, once each, the queues bound from any of the exchanges.
+func queuesBoundFrom(ctx context.Context, t conversionTarget, exchanges map[string]bool) ([]string, error) {
+	var bound []string
+	for e := range exchanges {
+		queues, err := t.admin.BoundQueues(ctx, t.vhost, e)
+		if err != nil {
+			return nil, fmt.Errorf("listing the queues bound to a proxy exchange: %w", err)
+		}
+		for _, q := range queues {
+			if !slices.Contains(bound, q) {
+				bound = append(bound, q)
+			}
+		}
+	}
+	return bound, nil
+}
+
+// isRuntimeQueueBinding reports whether a binding marks queue as one the provisioning service
+// created: from a proxy exchange, with Core's per-instance key or a key ending in ".<queue>".
+func isRuntimeQueueBinding(p *otilmv1alpha1.Platform, exchanges map[string]bool, queue string, b rabbitmq.Binding) bool {
+	return exchanges[b.Source] &&
+		(b.RoutingKey == platformbuilder.InstanceQueueRoutingKey(p, queue) || strings.HasSuffix(b.RoutingKey, "."+queue))
 }
 
 // deleteQueuesToConvert empties and deletes every queue to convert, and records
