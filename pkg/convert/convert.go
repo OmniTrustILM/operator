@@ -25,6 +25,7 @@ package convert
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -195,6 +196,12 @@ func (r *Result) mapHostName(values, global vals, spec *otilmv1alpha1.PlatformSp
 	}
 }
 
+// isWholeNumber reports whether a decoded YAML number has no fractional part (intOf truncates).
+func isWholeNumber(v interface{}) bool {
+	f, isFloat := v.(float64)
+	return !isFloat || f == math.Trunc(f)
+}
+
 // maxSocketTimeoutSeconds is the largest spec.database.socketTimeoutSeconds admission accepts.
 const maxSocketTimeoutSeconds = 86400
 
@@ -235,7 +242,7 @@ func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
 	// The database socket timeout carries over as is (seconds); a value admission refuses is
 	// flagged instead.
 	if v, set := db["socketTimeoutSeconds"]; set && v != nil && v != "" {
-		if n, ok := intOf(v); ok && n >= 1 && n <= maxSocketTimeoutSeconds {
+		if n, ok := intOf(v); ok && isWholeNumber(v) && n >= 1 && n <= maxSocketTimeoutSeconds {
 			spec.Database.SocketTimeoutSeconds = &n
 		} else {
 			r.customization = append(r.customization, fmt.Sprintf(
