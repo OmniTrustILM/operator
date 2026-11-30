@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
@@ -193,6 +194,53 @@ var _ = Describe("Platform CEL validation", func() {
 				},
 			}
 			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		})
+		It("accepts and keeps the pooler's affinity and strategy", func() {
+			ns := freshNS("cel-db-pooler-placement")
+			p := platformIn(ns)
+			zero := intstr.FromInt32(0)
+			p.Spec.Database = otilmv1alpha1.DatabaseSpec{
+				Mode:    "managed",
+				Managed: &otilmv1alpha1.ManagedDatabaseSpec{Instances: 3, Storage: otilmv1alpha1.StorageSpec{Size: "10Gi"}},
+				PgBouncer: &otilmv1alpha1.PgBouncerSpec{
+					Managed: true, Instances: 3,
+					Affinity: &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+						RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
+							TopologyKey:   "kubernetes.io/hostname",
+							LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"cnpg.io/poolerName": "ilm-db-pooler"}},
+						}},
+					}},
+					Strategy: &otilmv1alpha1.DeploymentStrategySpec{
+						Type: "RollingUpdate", RollingUpdate: &otilmv1alpha1.RollingUpdateSpec{MaxSurge: &zero},
+					},
+				},
+			}
+			// Create decodes the server's answer back into p, so compare against a copy taken first.
+			want := p.Spec.Database.PgBouncer.DeepCopy()
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+
+			got := &otilmv1alpha1.Platform{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "ilm"}, got)).To(Succeed())
+			Expect(got.Spec.Database.PgBouncer.Affinity).To(Equal(want.Affinity))
+			Expect(got.Spec.Database.PgBouncer.Strategy).To(Equal(want.Strategy))
+		})
+		It("rejects a pooler strategy that can move in neither direction", func() {
+			ns := freshNS("cel-db-pooler-stuck")
+			p := platformIn(ns)
+			zero := intstr.FromInt32(0)
+			p.Spec.Database = otilmv1alpha1.DatabaseSpec{
+				Mode:    "managed",
+				Managed: &otilmv1alpha1.ManagedDatabaseSpec{Instances: 1, Storage: otilmv1alpha1.StorageSpec{Size: "10Gi"}},
+				PgBouncer: &otilmv1alpha1.PgBouncerSpec{
+					Managed: true,
+					Strategy: &otilmv1alpha1.DeploymentStrategySpec{
+						Type: "RollingUpdate", RollingUpdate: &otilmv1alpha1.RollingUpdateSpec{MaxSurge: &zero, MaxUnavailable: &zero},
+					},
+				},
+			}
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("maxSurge and maxUnavailable may not both be zero"))
 		})
 	})
 
