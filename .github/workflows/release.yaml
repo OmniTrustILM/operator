@@ -40,10 +40,12 @@ jobs:
     name: Build, sign and upload install manifests
     runs-on: ubuntu-latest
     # Run on manual dispatch, or after a SUCCESSFUL image publish that was triggered by a tag
-    # (publish_docker.yaml builds on branch `main` and on tags; head_branch != 'main' ⇒ a tag).
+    # (publish_docker.yaml builds on branch `main` and on tags; head_branch != 'main' ⇒ a tag),
+    # and only for a run of this repository's own code, since the job checks that code out.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main')
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     steps:
       - name: Resolve release version
         id: version
@@ -81,7 +83,7 @@ jobs:
             fi
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ steps.version.outputs.ref }}
           fetch-depth: 0
