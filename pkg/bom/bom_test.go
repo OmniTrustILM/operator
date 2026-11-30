@@ -698,3 +698,15 @@ func TestMCPServerOnlyFrom2210(t *testing.T) {
 		assert.Equal(t, !semverLess(v, testVersion2210), found, "mcp-server presence in bundle %s", v)
 	}
 }
+
+func TestWiringProfileRendersSocketTimeoutAndMigrationQuery(t *testing.T) {
+	w := Wiring()
+	assert.Equal(t, "&socketTimeout=30", w.SocketTimeoutQuery(30))
+	assert.Equal(t, "&logServerErrorDetail=false&socketTimeout=0", w.MigrationURLQuery)
+}
+
+func TestWiringProfileNamesMigrationEnv(t *testing.T) {
+	w := Wiring()
+	assert.Equal(t, MigrationEnv{URLEnv: "SPRING_FLYWAY_URL", UsernameEnv: "SPRING_FLYWAY_USER", PasswordEnv: "SPRING_FLYWAY_PASSWORD"}, w.CoreMigration)
+	assert.Equal(t, MigrationEnv{URLEnv: "SPRING_LIQUIBASE_URL", UsernameEnv: "SPRING_LIQUIBASE_USER", PasswordEnv: "SPRING_LIQUIBASE_PASSWORD"}, w.SchedulerMigration)
+}

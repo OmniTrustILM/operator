@@ -199,6 +199,60 @@ global:
 		"Helm pgBouncer.enabled must map to CR pgBouncer.managed=true (pooler ON)")
 }
 
+// TestConvert_SocketTimeoutSeconds asserts global.database.socketTimeoutSeconds converts to
+// spec.database.socketTimeoutSeconds, and stays unset when absent.
+func TestConvert_SocketTimeoutSeconds(t *testing.T) {
+	spec := Convert(decode(t, "global:\n  database:\n    host: db\n    socketTimeoutSeconds: 30\n"), "ilm", testNamespace).Platform.Spec
+	require.NotNil(t, spec.Database.SocketTimeoutSeconds)
+	assert.Equal(t, int32(30), *spec.Database.SocketTimeoutSeconds)
+
+	spec = Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace).Platform.Spec
+	assert.Nil(t, spec.Database.SocketTimeoutSeconds)
+
+	for _, value := range []string{"86401", "30.5", "0", "s3cret"} {
+		r := Convert(decode(t, "global:\n  database:\n    host: db\n    socketTimeoutSeconds: "+value+"\n"), "ilm", testNamespace)
+		assert.Nil(t, r.Platform.Spec.Database.SocketTimeoutSeconds, value)
+		assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.socketTimeoutSeconds", value)
+		assert.NotContains(t, strings.Join(r.customization, "\n"), "s3cret", "the note never echoes the value")
+	}
+}
+
+// TestConvert_PerChartSocketTimeouts asserts the chart's precedence (global, then the chart's
+// own value) and that the single operator field takes Core's value over the scheduler's, with a
+// note when a value it cannot hold differs or when one component's own value now applies to both.
+func TestConvert_PerChartSocketTimeouts(t *testing.T) {
+	tests := []struct {
+		name   string
+		values string
+		want   int32
+		note   bool
+	}{
+		{name: "global wins", values: "global:\n  database:\n    host: db\n    socketTimeoutSeconds: 30\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 30, note: true},
+		{name: "Core's own value", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 40, note: true},
+		{name: "scheduler's own value", values: "global:\n  database:\n    host: db\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 50, note: true},
+		{name: "Core over scheduler", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 40, note: true},
+		{name: "equal values", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\nschedulerService:\n  database:\n    socketTimeoutSeconds: 40\n", want: 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Convert(decode(t, tt.values), "ilm", testNamespace)
+			require.NotNil(t, r.Platform.Spec.Database.SocketTimeoutSeconds)
+			assert.Equal(t, tt.want, *r.Platform.Spec.Database.SocketTimeoutSeconds)
+			assert.Equal(t, tt.note, strings.Contains(strings.Join(r.customization, "\n"), "socketTimeoutSeconds"))
+		})
+	}
+}
+
+// TestConvert_TopLevelDatabaseKeys asserts Core's own database block is not reported as a
+// whole once its socket timeout is carried over; its other keys are reported one by one.
+func TestConvert_TopLevelDatabaseKeys(t *testing.T) {
+	r := Convert(decode(t, "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\n  existingSecret: core-db\n"), "ilm", testNamespace)
+	assert.NotContains(t, r.unmapped, "database")
+	joined := strings.Join(r.unmapped, "\n")
+	assert.Contains(t, joined, "database.existingSecret")
+	assert.NotContains(t, joined, "database.socketTimeoutSeconds")
+}
+
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every
 // inline secret must become a Secret REFERENCE plus a "# TODO: create" line, with no
 // plaintext anywhere in the output.

@@ -4911,6 +4911,16 @@ spec:
                     maximum: 65535
                     minimum: 1
                     type: integer
+                  socketTimeoutSeconds:
+                    description: |-
+                      SocketTimeoutSeconds is how long Core and the scheduler wait for a database reply before
+                      they give up on the connection, for example 30 to release connections stuck on a lost
+                      database or pooler node. Their start-up schema migrations get their own connection without
+                      this timeout, so a long migration is never cut off. Unset means no timeout; at most a day.
+                    format: int32
+                    maximum: 86400
+                    minimum: 1
+                    type: integer
                 type: object
                 x-kubernetes-validations:
                 - message: database.host, database.name and database.credentials.secretRef

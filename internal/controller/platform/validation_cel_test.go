@@ -135,6 +135,31 @@ var _ = Describe("Platform CEL validation", func() {
 		}
 	}
 
+	Context("database.socketTimeoutSeconds", func() {
+		It("rejects 0", func() {
+			ns := freshNS("cel-sockettimeout-bad")
+			p := platformIn(ns)
+			p.Spec.Database.SocketTimeoutSeconds = ptr(int32(0))
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("socketTimeoutSeconds"))
+		})
+		It("rejects more than a day", func() {
+			ns := freshNS("cel-sockettimeout-high")
+			p := platformIn(ns)
+			p.Spec.Database.SocketTimeoutSeconds = ptr(int32(86401))
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("socketTimeoutSeconds"))
+		})
+		It("accepts 30", func() {
+			ns := freshNS("cel-sockettimeout-good")
+			p := platformIn(ns)
+			p.Spec.Database.SocketTimeoutSeconds = ptr(int32(30))
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		})
+	})
+
 	Context("database external-mode coordinates", func() {
 		It("rejects mode=external with missing host/name/credentials.secretRef", func() {
 			ns := freshNS("cel-db-bad")

@@ -25,6 +25,7 @@ package convert
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -133,6 +134,8 @@ func Convert(values vals, name, namespace string) *Result {
 	r.mapImage(values, spec)
 	r.mapHostName(values, global, spec)
 	r.mapDatabase(global, spec)
+	r.mapSocketTimeout(values, spec)
+	r.flagUnmappedDatabaseKeys(mapOf(values["database"]))
 	r.mapMessaging(global, spec)
 	r.mapKeycloak(global, spec)
 	r.mapTrustedCertificates(global, spec)
@@ -194,6 +197,91 @@ func (r *Result) mapHostName(values, global vals, spec *otilmv1alpha1.PlatformSp
 		spec.Common.HostName = host
 	}
 }
+
+// socketTimeoutSources are the chart values that set the database socket timeout, in the order
+// the operator takes them: the global value wins, as in the charts, then Core's own value, then
+// the scheduler's. The single operator field applies one value to both components.
+var socketTimeoutSources = []struct {
+	path string
+	keys []string
+}{
+	{"global.database.socketTimeoutSeconds", []string{"global", "database"}},
+	{"database.socketTimeoutSeconds", []string{"database"}},
+	{"schedulerService.database.socketTimeoutSeconds", []string{"schedulerService", "database"}},
+}
+
+// mapSocketTimeout carries the chart's database socket timeout over (see socketTimeoutSources).
+// A value admission refuses (not a whole number from 1 to maxSocketTimeoutSeconds) is flagged
+// instead, and so is a lower-precedence value that differs from the one taken, and a chart-local
+// value that now also applies to the other component. Notes never repeat the values.
+func (r *Result) mapSocketTimeout(values vals, spec *otilmv1alpha1.PlatformSpec) {
+	chosen := ""
+	var chosenValue interface{}
+	unsetLocal := false
+	for i, src := range socketTimeoutSources {
+		v := nestedValue(values, src.keys, "socketTimeoutSeconds")
+		if v == nil || v == "" {
+			unsetLocal = unsetLocal || i > 0
+			continue
+		}
+		if chosen == "" {
+			chosen, chosenValue = src.path, v
+			continue
+		}
+		if fmt.Sprint(v) != fmt.Sprint(chosenValue) {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"%s: not carried over; it differs from %s, and spec.database.socketTimeoutSeconds applies one value to Core and the scheduler", src.path, chosen))
+		}
+	}
+	if chosen == "" {
+		return
+	}
+	if n, ok := intOf(chosenValue); ok && isWholeNumber(chosenValue) && n >= 1 && n <= maxSocketTimeoutSeconds {
+		spec.Database.SocketTimeoutSeconds = &n
+		if chosen != socketTimeoutSources[0].path && unsetLocal {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"%s: the chart applied it to one component only; spec.database.socketTimeoutSeconds applies it to Core and the scheduler", chosen))
+		}
+		return
+	}
+	r.customization = append(r.customization, fmt.Sprintf(
+		"%s: not carried over; spec.database.socketTimeoutSeconds takes a whole number from 1 to %d", chosen, maxSocketTimeoutSeconds))
+}
+
+// nestedValue returns values[keys...][leaf], or nil when any level is missing.
+func nestedValue(values vals, keys []string, leaf string) interface{} {
+	m := values
+	for _, k := range keys {
+		m = mapOf(m[k])
+	}
+	return m[leaf]
+}
+
+// flagUnmappedDatabaseKeys reports every key of Core's own database block other than
+// socketTimeoutSeconds: the operator reads the connection from global.database.
+func (r *Result) flagUnmappedDatabaseKeys(db vals) {
+	keys := make([]string, 0, len(db))
+	for key, v := range db {
+		if key == "socketTimeoutSeconds" || isEmpty(v) {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		r.unmapped = append(r.unmapped, "database."+key+
+			" (the operator reads the database connection from global.database -> spec.database; this chart-local key is not consumed)")
+	}
+}
+
+// isWholeNumber reports whether a decoded YAML number has no fractional part (intOf truncates).
+func isWholeNumber(v interface{}) bool {
+	f, isFloat := v.(float64)
+	return !isFloat || f == math.Trunc(f)
+}
+
+// maxSocketTimeoutSeconds is the largest spec.database.socketTimeoutSeconds admission accepts.
+const maxSocketTimeoutSeconds = 86400
 
 // mapDatabase maps global.database onto spec.database (external mode). The password is
 // NEVER copied: it becomes a credentials.secretRef + a create-secret TODO.
@@ -1307,6 +1395,9 @@ var knownTopLevel = func() map[string]bool {
 		// report the whole block even when every key in it was consumed. The difference is owed
 		// back key by key — flagUnmappedMessagingKeys, like flagUnmappedMonitorKeys.
 		"workloadType", "platformInstanceId", "timeQualityMonitor", "messaging",
+		// Core's own "database" block: only socketTimeoutSeconds maps (mapSocketTimeout); the
+		// keys left over are reported one by one (flagUnmappedDatabaseKeys).
+		"database",
 		// bundled infra / sidecars handled with notes:
 		"keycloakInternal", "messagingService", "pgBouncer", "opa", "utilsService",
 	}

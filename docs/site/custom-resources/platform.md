@@ -562,6 +562,22 @@ spec:
 
 **Each pooler pod keeps its own pools.** `default_pool_size` applies per pod, so three pooler pods can open up to three times as many server connections. Budget the cluster's `max_connections` for all of them (see the note above).
 
+## Database socket timeout
+
+`database.socketTimeoutSeconds` sets how long Core and the scheduler wait for a reply from the database before they give up on the connection. It applies to an external and a managed database alike. Unset, they wait indefinitely. The Helm chart's equivalent is `global.database.socketTimeoutSeconds` (or a chart's own `database.socketTimeoutSeconds`).
+
+**Why set it.** When a node is lost without a clean shutdown, a connection with a statement in flight to a pod on that node (the PgBouncer pooler, or the PostgreSQL primary without a pooler) gets no answer and no reset. The Linux kernel only gives up on it after about 15 minutes, and meanwhile it holds a slot in Core's connection pool. A few such connections can starve Core until the node returns.
+
+```yaml
+spec:
+  database:
+    socketTimeoutSeconds: 30   # recommended for a multi-node cluster
+```
+
+A value of `30` released every stuck connection within about 40 seconds in a node-loss test. Set it above your longest legitimate query (at most 86400, a day): the driver gives up on any statement silent for longer and closes its connection, while the database may still complete it.
+
+**Schema migrations are not cut off by it.** Core (Flyway) and the scheduler (Liquibase) migrate their schema at start-up, and a migration can run for many minutes. So whenever the timeout is set, the operator gives the migrations their own connection without it: `SPRING_FLYWAY_URL` on Core and `SPRING_LIQUIBASE_URL` on the scheduler, with the user and password from the same credentials Secret. If you take a component's connection over yourself, through `JDBC_URL` in its `env` or through `JDBC_URL`, `JDBC_USERNAME` or `JDBC_PASSWORD` set by a keyed `secretRefs` or `configMapRefs` entry of type `env`, the operator leaves that component's migrations on your connection and renders no migration connection for it.
+
 ## Managed engine versions
 
 Each managed dependency has its own `version`, selecting the **upstream operator's container image** for that engine:
