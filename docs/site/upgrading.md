@@ -386,7 +386,7 @@ The operator does not change an external broker. To give an external RabbitMQ th
      --destination core.events --routing-key event
    ```
 
-   `time-quality.config` and `time-quality.config-request` also keep `"x-max-length": 1, "x-overflow": "drop-head"`.
+   `time-quality.config` and `time-quality.config-request` also keep `"x-max-length": 1, "x-overflow": "drop-head"`. They may still hold their one retained message, which `--if-empty` refuses: empty them first with `rabbitmqctl purge_queue --vhost / <queue>`. Core publishes its configuration again when it starts.
    The routing keys from `ilm` are `audit-logs`, `notification`, `action`, `scheduler`, `validation` and `event` for the `core.*` queues. Every other queue uses its own name, and `core` has no binding from `ilm`.
 5. **Re-declare the remote proxies' and Core's per-pod queues the same way**, with their own saved arguments (for example `x-expires` on a per-pod queue) and nothing else, so the provisioning service's later declarations stay equivalent. These queues keep RabbitMQ's default delivery limit of 20. A remote proxy's queue is deleted only once its proxy has drained it. Core's per-pod queues are the ones bound from `ilm-proxy` with `proxymessage.*.<pod>`. An untyped declaration onto a surviving classic queue fails once the default changes.
 6. **Make quorum the virtual host's default queue type:**
