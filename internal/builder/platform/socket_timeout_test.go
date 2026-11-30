@@ -106,3 +106,29 @@ func TestSocketTimeoutUserEnvOverrideWins(t *testing.T) {
 	}
 	assert.Equal(t, "jdbc:postgresql://other/db", last, "the user's entry comes last and wins")
 }
+
+func TestSocketTimeoutLeavesMigrationsToAnOverriddenDatasource(t *testing.T) {
+	p := basePlatform()
+	p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
+	p.Spec.Core.Env = []otilmv1alpha1.EnvVar{{Name: "JDBC_URL", Value: "jdbc:postgresql://other/db"}}
+	jdbcPassword := "JDBC_PASSWORD"
+	p.Spec.Scheduler.SecretRefs = []otilmv1alpha1.SecretRef{{
+		Name: "other-db", Type: otilmv1alpha1.RefTypeEnv,
+		Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: "password", EnvVar: &jdbcPassword}},
+	}}
+
+	core := ResolveCore(p)
+	_, ok := envValue(core.Env, flywayURLEnv)
+	assert.False(t, ok, "Core's own JDBC_URL keeps Flyway on the main datasource")
+	_, ok = secretEnvFor(core.SecretEnv, "SPRING_FLYWAY_USER")
+	assert.False(t, ok)
+
+	sched := ResolveScheduler(p)
+	_, ok = envValue(sched.Env, liquibaseURLEnv)
+	assert.False(t, ok, "the scheduler's own JDBC_PASSWORD keeps Liquibase on the main datasource")
+
+	p.Spec.AdditionalEnv = []otilmv1alpha1.EnvVar{{Name: "JDBC_USERNAME", Value: "other"}}
+	p.Spec.Scheduler.SecretRefs = nil
+	_, ok = envValue(ResolveScheduler(p).Env, liquibaseURLEnv)
+	assert.False(t, ok, "a fleet-wide JDBC_USERNAME keeps Liquibase on the main datasource")
+}

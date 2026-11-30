@@ -14,6 +14,7 @@ package platform
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -277,9 +278,10 @@ func socketTimeoutQuery(p *otilmv1alpha1.Platform, w bom.WiringProfile) string {
 // spec.database.socketTimeoutSeconds is set: the same URL with the wiring's migration suffix
 // (no socket timeout), and the user/password by secretKeyRef from the database credentials
 // Secret, which Spring Boot requires alongside a migration URL. Nothing is rendered without the
-// timeout, so the migrations keep using the main connection.
-func migrationEnv(p *otilmv1alpha1.Platform, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
-	if p.Spec.Database.SocketTimeoutSeconds == nil {
+// timeout, or when the user overrides the component's datasource (its URL or credentials env),
+// so the migrations keep using the main connection.
+func migrationEnv(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
+	if p.Spec.Database.SocketTimeoutSeconds == nil || overridesDatasource(p, spec, w) {
 		return nil, nil
 	}
 	db := ResolveDatabaseConnection(p)
@@ -292,6 +294,32 @@ func migrationEnv(p *otilmv1alpha1.Platform, m bom.MigrationEnv, w bom.WiringPro
 		}
 	}
 	return env, refs
+}
+
+// overridesDatasource reports whether the user sets the database URL or credential env of a
+// component, fleet-wide or on the component itself (plain env or a keyed Secret/ConfigMap ref).
+func overridesDatasource(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, w bom.WiringProfile) bool {
+	names := []string{w.DatabaseURLEnv, w.DatabaseCred.UsernameEnv, w.DatabaseCred.PasswordEnv}
+	for _, e := range append(slices.Clone(p.Spec.AdditionalEnv), spec.Env...) {
+		if slices.Contains(names, e.Name) {
+			return true
+		}
+	}
+	for _, ref := range spec.SecretRefs {
+		for _, k := range ref.Keys {
+			if k.EnvVar != nil && slices.Contains(names, *k.EnvVar) {
+				return true
+			}
+		}
+	}
+	for _, ref := range spec.ConfigMapRefs {
+		for _, k := range ref.Keys {
+			if k.EnvVar != nil && slices.Contains(names, *k.EnvVar) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sharedCredSecretEnv returns the secretKeyRef wiring for the database and messaging
@@ -362,7 +390,7 @@ func coreEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.EnvPair {
 	// Splice shared DB/messaging env at a stable position (after the header env,
 	// before the proxy env) for a deterministic env ordering.
 	env = append(env[:2], append(sharedEnv, env[2:]...)...)
-	migEnv, _ := migrationEnv(p, w.CoreMigration, w)
+	migEnv, _ := migrationEnv(p, p.Spec.Core.ComponentSpec, w.CoreMigration, w)
 	env = append(env, migEnv...)
 
 	// Time-quality integration (2.19.0+). The wiring name is EMPTY in earlier bundles and
@@ -433,7 +461,7 @@ func addNoProxyHosts(noProxy string, hosts []string) string {
 // bootstrap is enabled) admin-certificate on top.
 func coreSecretEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.SecretEnvRef {
 	refs := sharedCredSecretEnv(p, w)
-	_, migRefs := migrationEnv(p, w.CoreMigration, w)
+	_, migRefs := migrationEnv(p, p.Spec.Core.ComponentSpec, w.CoreMigration, w)
 	refs = append(refs, migRefs...)
 	refs = append(refs, trustedCertsSecretEnv(p, w)...)
 	if ref := provisioningAPIKeySecretRef(p); ref != "" {
@@ -606,7 +634,7 @@ func ResolveScheduler(p *otilmv1alpha1.Platform) common.Component {
 		{Name: w.LoggingLevelEnv, Value: logLevel},
 	}
 	env = append(env, sharedEnv...)
-	migEnv, migRefs := migrationEnv(p, w.SchedulerMigration, w)
+	migEnv, migRefs := migrationEnv(p, p.Spec.Scheduler.ComponentSpec, w.SchedulerMigration, w)
 	env = append(env, migEnv...)
 
 	c := common.Component{
