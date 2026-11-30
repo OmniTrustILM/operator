@@ -308,22 +308,19 @@ func overridesDatasource(spec otilmv1alpha1.ComponentSpec, w bom.WiringProfile) 
 	return slices.ContainsFunc(keyedRefEnvNames(spec), func(n string) bool { return slices.Contains(names, n) })
 }
 
-// keyedRefEnvNames lists the env var names a component's keyed Secret and ConfigMap refs set.
+// keyedRefEnvNames lists the env var names a component's Secret and ConfigMap refs render, as
+// the ref builders name them. A ref without keys renders envFrom, which explicit env outranks.
 func keyedRefEnvNames(spec otilmv1alpha1.ComponentSpec) []string {
-	var names []string
-	for _, ref := range spec.SecretRefs {
-		for _, k := range ref.Keys {
-			if k.EnvVar != nil {
-				names = append(names, *k.EnvVar)
-			}
-		}
+	var env []corev1.EnvVar
+	for i := range spec.SecretRefs {
+		env = append(env, common.BuildSecretRef(&spec.SecretRefs[i]).Env...)
 	}
-	for _, ref := range spec.ConfigMapRefs {
-		for _, k := range ref.Keys {
-			if k.EnvVar != nil {
-				names = append(names, *k.EnvVar)
-			}
-		}
+	for i := range spec.ConfigMapRefs {
+		env = append(env, common.BuildConfigMapRef(&spec.ConfigMapRefs[i]).Env...)
+	}
+	names := make([]string, 0, len(env))
+	for _, e := range env {
+		names = append(names, e.Name)
 	}
 	return names
 }

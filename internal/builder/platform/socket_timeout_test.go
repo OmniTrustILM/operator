@@ -143,3 +143,25 @@ func TestSocketTimeoutIgnoresShadowedDatasourceEnv(t *testing.T) {
 	_, ok = envValue(ResolveScheduler(p).Env, liquibaseURLEnv)
 	assert.True(t, ok, "a plain JDBC_USERNAME is shadowed by the generated Secret reference")
 }
+
+// A keyed ref names its env var after the key when it maps none, and a volume ref renders no
+// env; the override check follows the rendered names.
+func TestSocketTimeoutOverrideFollowsRenderedRefNames(t *testing.T) {
+	p := basePlatform()
+	p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
+	p.Spec.Core.SecretRefs = []otilmv1alpha1.SecretRef{{
+		Name: "my-db", Type: otilmv1alpha1.RefTypeEnv,
+		Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: "JDBC_PASSWORD"}},
+	}}
+	jdbcURL := "JDBC_URL"
+	mountPath := "/etc/db"
+	p.Spec.Scheduler.ConfigMapRefs = []otilmv1alpha1.ConfigMapRef{{
+		Name: "db-files", Type: otilmv1alpha1.RefTypeVolume, MountPath: &mountPath,
+		Keys: []otilmv1alpha1.ConfigMapKeyMapping{{ConfigMapKey: "url", EnvVar: &jdbcURL}},
+	}}
+
+	_, ok := envValue(ResolveCore(p).Env, flywayURLEnv)
+	assert.False(t, ok, "a keyed ref without envVar renders JDBC_PASSWORD and takes the datasource over")
+	_, ok = envValue(ResolveScheduler(p).Env, liquibaseURLEnv)
+	assert.True(t, ok, "a volume ref renders no env, so the migration connection stays")
+}

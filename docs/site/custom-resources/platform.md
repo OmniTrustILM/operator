@@ -551,7 +551,7 @@ spec:
 
 A value of `30` released every stuck connection within about 40 seconds in a node-loss test. Set it above your longest legitimate query (at most 86400, a day): the driver gives up on any statement silent for longer and closes its connection, while the database may still complete it.
 
-**Schema migrations are not cut off by it.** Core (Flyway) and the scheduler (Liquibase) migrate their schema at start-up, and a migration can run for many minutes. So whenever the timeout is set, the operator gives the migrations their own connection without it: `SPRING_FLYWAY_URL` on Core and `SPRING_LIQUIBASE_URL` on the scheduler, with the user and password from the same credentials Secret. If you take a component's connection over yourself, through `JDBC_URL` in its `env` or through `JDBC_URL`, `JDBC_USERNAME` or `JDBC_PASSWORD` mapped from its keyed `secretRefs` or `configMapRefs`, the operator leaves that component's migrations on your connection and renders no migration connection for it.
+**Schema migrations are not cut off by it.** Core (Flyway) and the scheduler (Liquibase) migrate their schema at start-up, and a migration can run for many minutes. So whenever the timeout is set, the operator gives the migrations their own connection without it: `SPRING_FLYWAY_URL` on Core and `SPRING_LIQUIBASE_URL` on the scheduler, with the user and password from the same credentials Secret. If you take a component's connection over yourself, through `JDBC_URL` in its `env` or through `JDBC_URL`, `JDBC_USERNAME` or `JDBC_PASSWORD` set by a keyed `secretRefs` or `configMapRefs` entry of type `env`, the operator leaves that component's migrations on your connection and renders no migration connection for it.
 
 ## Managed engine versions
 
