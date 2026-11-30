@@ -365,7 +365,7 @@ The cutover then continues as usual: the scheduler and provisioning come back, C
 
 The operator does not change an external broker. To give an external RabbitMQ the same quorum topology as a managed one, convert it by hand in a maintenance window. The steps use [rabbitmqadmin v2](https://github.com/rabbitmq/rabbitmqadmin-ng) and `rabbitmqctl` on the platform's virtual host, shown as `/`. With `brokerType: servicebus` there is nothing to do.
 
-1. **Stop the producers.** Stop the API gateway, the scheduler, the provisioning service and the time-quality monitor. Keep Core and the remote proxies running, so they drain the queues.
+1. **Stop the producers.** Stop the API gateway, the scheduler, the provisioning service and the time-quality monitor; if the monitor runs as Core's sidecar, disable `spec.core.timeQualityMonitor` first. Keep Core and the remote proxies running, so they drain the queues.
 2. **Wait until the ILM queues are empty**, with no ready and no unacknowledged messages. The two latest-only queues, `time-quality.config` and `time-quality.config-request`, may keep one message; Core publishes its configuration again when it starts. Then stop Core.
 3. **Save the runtime bindings and arguments.** These are the bindings from `ilm-proxy` to `core`, to each remote proxy's queue (named after its proxy code) and to Core's per-pod queues, and those queues' arguments:
 
