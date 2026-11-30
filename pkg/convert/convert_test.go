@@ -221,9 +221,26 @@ global:
 	assert.Contains(t, joinedCustom, "global.database.jdbcParameters.Password")
 	assert.Contains(t, joinedCustom, "global.database.jdbcParameters.host")
 	assert.NotContains(t, joinedCustom, "example-secret")
+	assert.Less(t, strings.Index(joinedCustom, ".Password"), strings.Index(joinedCustom, ".host"), "notes in key order")
 
 	unset := Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace)
 	assert.Nil(t, unset.Platform.Spec.Database.JDBCParameters)
+}
+
+// TestConvert_JDBCParametersAdmissionWouldRefuse asserts a malformed key is left out and flagged,
+// and a map larger than admission accepts is flagged.
+func TestConvert_JDBCParametersAdmissionWouldRefuse(t *testing.T) {
+	r := Convert(decode(t, "global:\n  database:\n    host: db\n    jdbcParameters:\n      \"1bad\": x\n      ok: y\n"), "ilm", testNamespace)
+	assert.Equal(t, map[string]string{"ok": "y"}, r.Platform.Spec.Database.JDBCParameters)
+	assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.jdbcParameters.1bad")
+
+	var b strings.Builder
+	b.WriteString("global:\n  database:\n    host: db\n    jdbcParameters:\n")
+	for i := range 33 {
+		fmt.Fprintf(&b, "      p%d: x\n", i)
+	}
+	r = Convert(decode(t, b.String()), "ilm", testNamespace)
+	assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.jdbcParameters: 33 parameters")
 }
 
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every
