@@ -342,9 +342,14 @@ func buildRabbitmqCluster(p *otilmv1alpha1.Platform) *unstructured.Unstructured 
 // nodes the queues simply have one member per node, and three voters tolerate the loss of one.
 const quorumTargetGroupSize = 3
 
+// quorumWALMaxSizeBytes caps the Raft write-ahead log quorum queues share at 32 MiB (the default is
+// 512 MiB), so a small broker volume, such as an appliance's, cannot fill up with it. ILM's message
+// rate is low, so the smaller log costs nothing noticeable. The Helm chart sets the same value.
+const quorumWALMaxSizeBytes = 32 << 20
+
 // brokerAdditionalConfig composes the operator-owned rabbitmq.conf lines in a stable order: the
-// management path prefix when the UI is exposed, then continuous membership reconciliation when the
-// bundle's queues are quorum. Empty when neither applies, so older bundles render unchanged.
+// management path prefix when the UI is exposed, then continuous membership reconciliation and the
+// write-ahead log cap when the bundle's queues are quorum. Empty when neither applies, so older bundles render unchanged.
 func brokerAdditionalConfig(p *otilmv1alpha1.Platform) string {
 	var cfg string
 	if p.Spec.Messaging.Management.Expose {
@@ -352,7 +357,8 @@ func brokerAdditionalConfig(p *otilmv1alpha1.Platform) string {
 	}
 	if resolveBundle(p).Messaging.QueueType == bom.QueueTypeQuorum {
 		cfg += "quorum_queue.continuous_membership_reconciliation.enabled = true\n" +
-			fmt.Sprintf("quorum_queue.continuous_membership_reconciliation.target_group_size = %d\n", quorumTargetGroupSize)
+			fmt.Sprintf("quorum_queue.continuous_membership_reconciliation.target_group_size = %d\n", quorumTargetGroupSize) +
+			fmt.Sprintf("raft.wal_max_size_bytes = %d\n", quorumWALMaxSizeBytes)
 	}
 	return cfg
 }

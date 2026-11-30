@@ -99,9 +99,8 @@ func holdQueueFor(queue string) string {
 
 // Queue argument names and values the conversion declares.
 const (
-	queueArgType          = "x-queue-type"
-	queueArgDeliveryLimit = "x-delivery-limit"
-	queueTypeClassic      = "classic"
+	queueArgType     = "x-queue-type"
+	queueTypeClassic = "classic"
 )
 
 // conversionTarget is what the conversion needs to talk to the broker: the client, the vhost, the

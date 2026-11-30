@@ -16,9 +16,11 @@ import (
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 )
 
-// quorumCMRConfig is the continuous membership reconciliation the 2.21.0 broker is configured with.
+// quorumCMRConfig is the quorum configuration of the 2.21.0 broker: continuous membership
+// reconciliation and the write-ahead log cap.
 const quorumCMRConfig = "quorum_queue.continuous_membership_reconciliation.enabled = true\n" +
-	"quorum_queue.continuous_membership_reconciliation.target_group_size = 3\n"
+	"quorum_queue.continuous_membership_reconciliation.target_group_size = 3\n" +
+	"raft.wal_max_size_bytes = 33554432\n"
 
 func brokerConfig(t *testing.T, p *otilmv1alpha1.Platform) (string, bool) {
 	t.Helper()

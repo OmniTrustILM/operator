@@ -326,7 +326,7 @@ kubectl get platform ilm -n ilm -w   # observedVersion 2.19.0 to 2.20.0, READY T
 
 ## Worked example: 2.20.0 to 2.21.0 (quorum queues)
 
-From 2.21.0 every ILM queue is a **quorum queue**, replicated across the broker's nodes, whether the broker runs one node or three. Each queue carries `x-delivery-limit: -1`, so a message is redelivered for as long as it takes, as classic queues did, and the virtual host's default queue type is quorum. The managed `RabbitmqCluster` also turns on continuous membership reconciliation with a fixed target of three members, so growing the broker from one node to three only changes `replicas`.
+From 2.21.0 every ILM queue is a **quorum queue**, replicated across the broker's nodes, whether the broker runs one node or three. Each queue carries `x-delivery-limit: -1`, so a message is redelivered for as long as it takes, as classic queues did, and the virtual host's default queue type is quorum. The managed `RabbitmqCluster` also turns on continuous membership reconciliation with a fixed target of three members, so growing the broker from one node to three only changes `replicas`, and caps the quorum write-ahead log at 32 MiB so a small broker volume does not fill with it.
 
 The virtual host, the exchanges and every queue name stay the same. The Messaging Topology Operator cannot change an existing queue's type, so on a **managed** broker the operator converts the queues in place, inside the [messaging-migration engine](#the-four-phases), and keeps remote proxies enrolled:
 
@@ -388,7 +388,7 @@ The operator does not change an external broker. To give an external RabbitMQ th
 
    `time-quality.config` and `time-quality.config-request` also keep `"x-max-length": 1, "x-overflow": "drop-head"`.
    The routing keys from `ilm` are `audit-logs`, `notification`, `action`, `scheduler`, `validation` and `event` for the `core.*` queues. Every other queue uses its own name, and `core` has no binding from `ilm`.
-5. **Re-declare the remote proxies' and Core's per-pod queues the same way**, with their own saved arguments (for example `x-expires` on a per-pod queue) and no delivery limit. A remote proxy's queue is deleted only once its proxy has drained it. Core's per-pod queues are the ones bound from `ilm-proxy` with `proxymessage.*.<pod>`. An untyped declaration onto a surviving classic queue fails once the default changes.
+5. **Re-declare the remote proxies' and Core's per-pod queues the same way**, with their own saved arguments (for example `x-expires` on a per-pod queue) and nothing else, so the provisioning service's later declarations stay equivalent. These queues keep RabbitMQ's default delivery limit of 20. A remote proxy's queue is deleted only once its proxy has drained it. Core's per-pod queues are the ones bound from `ilm-proxy` with `proxymessage.*.<pod>`. An untyped declaration onto a surviving classic queue fails once the default changes.
 6. **Make quorum the virtual host's default queue type:**
 
    ```bash
