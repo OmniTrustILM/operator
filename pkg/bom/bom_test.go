@@ -699,31 +699,10 @@ func TestMCPServerOnlyFrom2210(t *testing.T) {
 	}
 }
 
-func TestJDBCQuery(t *testing.T) {
-	tests := []struct {
-		name   string
-		params map[string]string
-		want   string
-	}{
-		{name: "nil", params: nil, want: ""},
-		{name: "empty", params: map[string]string{}, want: ""},
-		{name: "one", params: map[string]string{"socketTimeout": "30"}, want: "&socketTimeout=30"},
-		{name: "sorted by key", params: map[string]string{"b": "2", "a": "1"}, want: "&a=1&b=2"},
-		{name: "escaped", params: map[string]string{"options": "-c statement_timeout=0&x"}, want: "&options=-c+statement_timeout%3D0%26x"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, JDBCQuery(tt.params))
-		})
-	}
-}
-
-func TestMigrationParameters(t *testing.T) {
-	assert.Equal(t, map[string]string{"socketTimeout": "0", "logServerErrorDetail": "false"}, MigrationParameters(map[string]string{}))
-
-	in := map[string]string{"socketTimeout": "30", "ssl": "true", "logServerErrorDetail": "true"}
-	assert.Equal(t, map[string]string{"socketTimeout": "0", "ssl": "true", "logServerErrorDetail": "false"}, MigrationParameters(in))
-	assert.Equal(t, "30", in["socketTimeout"], "the input map is not mutated")
+func TestWiringProfileRendersSocketTimeoutAndMigrationQuery(t *testing.T) {
+	w := Wiring()
+	assert.Equal(t, "&socketTimeout=30", w.SocketTimeoutQuery(30))
+	assert.Equal(t, "&logServerErrorDetail=false&socketTimeout=0", w.MigrationURLQuery)
 }
 
 func TestWiringProfileNamesMigrationEnv(t *testing.T) {

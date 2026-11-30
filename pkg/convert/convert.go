@@ -25,11 +25,8 @@ package convert
 
 import (
 	"fmt"
-	"maps"
-	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
@@ -232,49 +229,10 @@ func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
 			spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: true}
 		}
 	}
-	r.mapJDBCParameters(db, spec)
-}
-
-// jdbcParameterKey is the key pattern admission accepts for spec.database.jdbcParameters.
-var jdbcParameterKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
-
-// maxJDBCParameters is the number of spec.database.jdbcParameters admission accepts.
-const maxJDBCParameters = 32
-
-// mapJDBCParameters carries global.database.jdbcParameters over as strings, rendering an
-// unquoted YAML number such as socketTimeout: 30 the way the chart does. A key admission
-// refuses is left out and flagged, without its value, which may be a credential; a map larger
-// than admission accepts is flagged.
-func (r *Result) mapJDBCParameters(db vals, spec *otilmv1alpha1.PlatformSpec) {
-	params := mapOf(db["jdbcParameters"])
-	for _, k := range slices.Sorted(maps.Keys(params)) {
-		v := params[k]
-		if v == nil {
-			continue
-		}
-		if slices.Contains(otilmv1alpha1.ReservedJDBCParameterKeys, strings.ToLower(k)) || !jdbcParameterKey.MatchString(k) {
-			r.customization = append(r.customization, fmt.Sprintf(
-				"global.database.jdbcParameters.%s: not carried over; keys must match %s, credentials and the connection target come from spec.database, and logServerErrorDetail stays off", k, jdbcParameterKey))
-			continue
-		}
-		if spec.Database.JDBCParameters == nil {
-			spec.Database.JDBCParameters = map[string]string{}
-		}
-		spec.Database.JDBCParameters[k] = scalarString(v)
+	// The database socket timeout carries over as is (seconds, a positive integer).
+	if n, ok := intOf(db["socketTimeoutSeconds"]); ok && n > 0 {
+		spec.Database.SocketTimeoutSeconds = &n
 	}
-	if n := len(spec.Database.JDBCParameters); n > maxJDBCParameters {
-		r.customization = append(r.customization, fmt.Sprintf(
-			"global.database.jdbcParameters: %d parameters, admission accepts at most %d; remove some from spec.database.jdbcParameters", n, maxJDBCParameters))
-	}
-}
-
-// scalarString renders a decoded YAML scalar as text; a float64 (how a decoder may hold any
-// YAML number) is written in plain decimal, never in exponent form.
-func scalarString(v interface{}) string {
-	if f, ok := v.(float64); ok {
-		return strconv.FormatFloat(f, 'f', -1, 64)
-	}
-	return fmt.Sprint(v)
 }
 
 // mapMessaging maps global.messaging onto spec.messaging (external mode). Passwords are

@@ -199,48 +199,15 @@ global:
 		"Helm pgBouncer.enabled must map to CR pgBouncer.managed=true (pooler ON)")
 }
 
-// TestConvert_JDBCParameters asserts global.database.jdbcParameters converts to
-// spec.database.jdbcParameters, with unquoted YAML scalars rendered as strings.
-func TestConvert_JDBCParameters(t *testing.T) {
-	values := decode(t, `
-global:
-  database:
-    host: db.example.com
-    name: ilmdb
-    jdbcParameters:
-      socketTimeout: 30
-      receiveBufferSize: 1048576
-      ssl: "true"
-      Password: example-secret
-      host: other-db
-`)
-	r := Convert(values, "ilm", testNamespace)
-	assert.Equal(t, map[string]string{"socketTimeout": "30", "receiveBufferSize": "1048576", "ssl": "true"},
-		r.Platform.Spec.Database.JDBCParameters)
-	joinedCustom := strings.Join(r.customization, "\n")
-	assert.Contains(t, joinedCustom, "global.database.jdbcParameters.Password")
-	assert.Contains(t, joinedCustom, "global.database.jdbcParameters.host")
-	assert.NotContains(t, joinedCustom, "example-secret")
-	assert.Less(t, strings.Index(joinedCustom, ".Password"), strings.Index(joinedCustom, ".host"), "notes in key order")
+// TestConvert_SocketTimeoutSeconds asserts global.database.socketTimeoutSeconds converts to
+// spec.database.socketTimeoutSeconds, and stays unset when absent.
+func TestConvert_SocketTimeoutSeconds(t *testing.T) {
+	spec := Convert(decode(t, "global:\n  database:\n    host: db\n    socketTimeoutSeconds: 30\n"), "ilm", testNamespace).Platform.Spec
+	require.NotNil(t, spec.Database.SocketTimeoutSeconds)
+	assert.Equal(t, int32(30), *spec.Database.SocketTimeoutSeconds)
 
-	unset := Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace)
-	assert.Nil(t, unset.Platform.Spec.Database.JDBCParameters)
-}
-
-// TestConvert_JDBCParametersAdmissionWouldRefuse asserts a malformed key is left out and flagged,
-// and a map larger than admission accepts is flagged.
-func TestConvert_JDBCParametersAdmissionWouldRefuse(t *testing.T) {
-	r := Convert(decode(t, "global:\n  database:\n    host: db\n    jdbcParameters:\n      \"1bad\": x\n      ok: y\n"), "ilm", testNamespace)
-	assert.Equal(t, map[string]string{"ok": "y"}, r.Platform.Spec.Database.JDBCParameters)
-	assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.jdbcParameters.1bad")
-
-	var b strings.Builder
-	b.WriteString("global:\n  database:\n    host: db\n    jdbcParameters:\n")
-	for i := range 33 {
-		fmt.Fprintf(&b, "      p%d: x\n", i)
-	}
-	r = Convert(decode(t, b.String()), "ilm", testNamespace)
-	assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.jdbcParameters: 33 parameters")
+	spec = Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace).Platform.Spec
+	assert.Nil(t, spec.Database.SocketTimeoutSeconds)
 }
 
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every

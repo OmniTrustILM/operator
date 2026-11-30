@@ -174,7 +174,7 @@ func variants() []variant {
 		gatewayOptionsVariant(),
 		managedDBVariant(),
 		managedDBNoPoolerVariant(),
-		databaseJDBCParametersVariant(),
+		databaseSocketTimeoutVariant(),
 		version2190Variant(),
 		version2200Variant(),
 		version2210Variant(),
@@ -364,13 +364,13 @@ func managedDBNoPoolerVariant() variant {
 	return variant{name: "managed-db-no-pooler", platform: platformFor(spec)}
 }
 
-// databaseJDBCParametersVariant: the managed database with the pooler and
-// spec.database.jdbcParameters set. Locks the parameters on Core's and the scheduler's JDBC_URL
+// databaseSocketTimeoutVariant: the managed database with the pooler and
+// spec.database.socketTimeoutSeconds set. Locks the timeout on Core's and the scheduler's JDBC_URL
 // and the migration connection (Flyway on Core, Liquibase on the scheduler) with socketTimeout=0.
-func databaseJDBCParametersVariant() variant {
+func databaseSocketTimeoutVariant() variant {
 	spec := managedDBSpec()
-	spec.Database.JDBCParameters = map[string]string{"socketTimeout": "30"}
-	return variant{name: "database-jdbc-parameters", platform: platformFor(spec)}
+	spec.Database.SocketTimeoutSeconds = ptr(int32(30))
+	return variant{name: "database-socket-timeout", platform: platformFor(spec)}
 }
 
 // version2190Variant: a platform PINNED to the 2.19.0 bundle, with proxy support on so

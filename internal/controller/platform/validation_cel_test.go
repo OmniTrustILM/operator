@@ -8,7 +8,6 @@ package platform
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2" //nolint:revive // dot import is standard Ginkgo pattern
@@ -135,21 +134,19 @@ var _ = Describe("Platform CEL validation", func() {
 		}
 	}
 
-	Context("database.jdbcParameters", func() {
-		for i, key := range []string{"password", "User", "sslpassword", "host", "PGHOST", "dbname", "port", "logServerErrorDetail", "1bad", "bad key"} {
-			It("rejects the key "+strconv.Quote(key), func() {
-				ns := freshNS("cel-jdbc-bad-" + strconv.Itoa(i))
-				p := platformIn(ns)
-				p.Spec.Database.JDBCParameters = map[string]string{key: "x"}
-				err := k8sClient.Create(ctx, p)
-				Expect(err).To(HaveOccurred())
-				Expect(err.Error()).To(ContainSubstring("database.jdbcParameters"))
-			})
-		}
-		It("accepts socketTimeout", func() {
-			ns := freshNS("cel-jdbc-good")
+	Context("database.socketTimeoutSeconds", func() {
+		It("rejects 0", func() {
+			ns := freshNS("cel-sockettimeout-bad")
 			p := platformIn(ns)
-			p.Spec.Database.JDBCParameters = map[string]string{"socketTimeout": "30", "ssl.mode": "verify-full"}
+			p.Spec.Database.SocketTimeoutSeconds = ptr(int32(0))
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("socketTimeoutSeconds"))
+		})
+		It("accepts 30", func() {
+			ns := freshNS("cel-sockettimeout-good")
+			p := platformIn(ns)
+			p.Spec.Database.SocketTimeoutSeconds = ptr(int32(30))
 			Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		})
 	})

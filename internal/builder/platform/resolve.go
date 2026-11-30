@@ -254,7 +254,7 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 	// managed → the operator-provisioned vhost (spec.messaging.virtualHost or the default).
 	mq := ResolveMessagingConnection(p)
 	env := []common.EnvPair{
-		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + bom.JDBCQuery(p.Spec.Database.JDBCParameters)},
+		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + socketTimeoutQuery(p, w)},
 		{Name: w.MessagingVHostEnv, Value: mq.VirtualHost},
 	}
 	cmEnv := []common.ConfigMapEnvRef{
@@ -264,20 +264,26 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 	return env, cmEnv
 }
 
+// socketTimeoutQuery renders spec.database.socketTimeoutSeconds as the wiring's URL suffix, or
+// "" when it is unset.
+func socketTimeoutQuery(p *otilmv1alpha1.Platform, w bom.WiringProfile) string {
+	if p.Spec.Database.SocketTimeoutSeconds == nil {
+		return ""
+	}
+	return w.SocketTimeoutQuery(*p.Spec.Database.SocketTimeoutSeconds)
+}
+
 // migrationEnv returns the connection a component's start-up schema migrations use when
-// spec.database.jdbcParameters is set: the same URL with the parameters adjusted by
-// bom.MigrationParameters (socketTimeout=0), and the user/password by secretKeyRef from the
-// database credentials Secret, which Spring Boot requires alongside a migration URL. Nothing is
-// rendered without jdbcParameters, so the migrations keep using the main connection.
+// spec.database.socketTimeoutSeconds is set: the same URL with the wiring's migration suffix
+// (no socket timeout), and the user/password by secretKeyRef from the database credentials
+// Secret, which Spring Boot requires alongside a migration URL. Nothing is rendered without the
+// timeout, so the migrations keep using the main connection.
 func migrationEnv(p *otilmv1alpha1.Platform, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
-	params := p.Spec.Database.JDBCParameters
-	if len(params) == 0 {
+	if p.Spec.Database.SocketTimeoutSeconds == nil {
 		return nil, nil
 	}
 	db := ResolveDatabaseConnection(p)
-	env := []common.EnvPair{{
-		Name: m.URLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + bom.JDBCQuery(bom.MigrationParameters(params)),
-	}}
+	env := []common.EnvPair{{Name: m.URLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + w.MigrationURLQuery}}
 	var refs []common.SecretEnvRef
 	if db.CredentialsSecretName != "" {
 		refs = []common.SecretEnvRef{

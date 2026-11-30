@@ -736,12 +736,10 @@ func (in *DatabaseSpec) DeepCopyInto(out *DatabaseSpec) {
 		*out = new(PgBouncerSpec)
 		(*in).DeepCopyInto(*out)
 	}
-	if in.JDBCParameters != nil {
-		in, out := &in.JDBCParameters, &out.JDBCParameters
-		*out = make(map[string]string, len(*in))
-		for key, val := range *in {
-			(*out)[key] = val
-		}
+	if in.SocketTimeoutSeconds != nil {
+		in, out := &in.SocketTimeoutSeconds, &out.SocketTimeoutSeconds
+		*out = new(int32)
+		**out = **in
 	}
 }
 

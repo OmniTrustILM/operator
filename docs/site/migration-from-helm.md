@@ -109,7 +109,7 @@ Take that string from your chart's `appVersion`, or from the image tags in your 
 | `global.database.name` | `spec.database.name` | COVERED |
 | `global.database.username` / `password` | `spec.database.credentials.secretRef` → **`ilm-db`** | SECRET → REF |
 | `global.database.pgBouncer.enabled` | `spec.database.pgBouncer.managed` | COVERED (managed-DB Pooler is a managed-mode decision) |
-| `global.database.jdbcParameters` | `spec.database.jdbcParameters` | COVERED |
+| `global.database.socketTimeoutSeconds` | `spec.database.socketTimeoutSeconds` | COVERED |
 | `pgBouncer.section.*` (raw `pgbouncer.ini`) | — | PARTIAL (`# TODO(customization)` — not a CR field; see the pooling note) |
 
 :::warning[External database and connection pooling]

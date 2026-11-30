@@ -13,6 +13,7 @@ import (
 	"github.com/OmniTrustILM/operator/internal/builder/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/utils/ptr"
 )
 
 const (
@@ -35,32 +36,27 @@ func assertMigrationCredsMirrorJDBC(t *testing.T, refs []common.SecretEnvRef, us
 	}
 }
 
-func TestJDBCParametersUnsetRendersNoMigrationEnv(t *testing.T) {
-	for name, params := range map[string]map[string]string{"nil": nil, "empty": {}} {
-		t.Run(name, func(t *testing.T) {
-			p := basePlatform()
-			p.Spec.Database.JDBCParameters = params
+func TestSocketTimeoutUnsetRendersNoMigrationEnv(t *testing.T) {
+	p := basePlatform()
 
-			core := ResolveCore(p)
-			url, _ := envValue(core.Env, "JDBC_URL")
-			assert.Equal(t, testJDBCURL, url)
-			_, ok := envValue(core.Env, flywayURLEnv)
-			assert.False(t, ok)
-			_, ok = secretEnvFor(core.SecretEnv, "SPRING_FLYWAY_USER")
-			assert.False(t, ok)
+	core := ResolveCore(p)
+	url, _ := envValue(core.Env, "JDBC_URL")
+	assert.Equal(t, testJDBCURL, url)
+	_, ok := envValue(core.Env, flywayURLEnv)
+	assert.False(t, ok)
+	_, ok = secretEnvFor(core.SecretEnv, "SPRING_FLYWAY_USER")
+	assert.False(t, ok)
 
-			sched := ResolveScheduler(p)
-			_, ok = envValue(sched.Env, liquibaseURLEnv)
-			assert.False(t, ok)
-			_, ok = secretEnvFor(sched.SecretEnv, "SPRING_LIQUIBASE_PASSWORD")
-			assert.False(t, ok)
-		})
-	}
+	sched := ResolveScheduler(p)
+	_, ok = envValue(sched.Env, liquibaseURLEnv)
+	assert.False(t, ok)
+	_, ok = secretEnvFor(sched.SecretEnv, "SPRING_LIQUIBASE_PASSWORD")
+	assert.False(t, ok)
 }
 
-func TestJDBCParametersRenderOnCoreAndScheduler(t *testing.T) {
+func TestSocketTimeoutRendersOnCoreAndScheduler(t *testing.T) {
 	p := basePlatform()
-	p.Spec.Database.JDBCParameters = map[string]string{"socketTimeout": "30"}
+	p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
 
 	core := ResolveCore(p)
 	url, _ := envValue(core.Env, "JDBC_URL")
@@ -79,10 +75,10 @@ func TestJDBCParametersRenderOnCoreAndScheduler(t *testing.T) {
 	assertMigrationCredsMirrorJDBC(t, sched.SecretEnv, "SPRING_LIQUIBASE_USER", "SPRING_LIQUIBASE_PASSWORD")
 }
 
-func TestJDBCParametersFollowTheManagedPooler(t *testing.T) {
+func TestSocketTimeoutFollowsTheManagedPooler(t *testing.T) {
 	p := managedDBPlatform(func(p *otilmv1alpha1.Platform) {
 		p.Spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: true}
-		p.Spec.Database.JDBCParameters = map[string]string{"socketTimeout": "30"}
+		p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
 	})
 	db := ResolveDatabaseConnection(p)
 	base := wiringFor(p).DatabaseURL(db.Host, db.Port, db.Name)
@@ -96,9 +92,9 @@ func TestJDBCParametersFollowTheManagedPooler(t *testing.T) {
 	assertMigrationCredsMirrorJDBC(t, core.SecretEnv, "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD")
 }
 
-func TestJDBCParametersUserEnvOverrideWins(t *testing.T) {
+func TestSocketTimeoutUserEnvOverrideWins(t *testing.T) {
 	p := basePlatform()
-	p.Spec.Database.JDBCParameters = map[string]string{"socketTimeout": "30"}
+	p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
 	p.Spec.Core.Env = []otilmv1alpha1.EnvVar{{Name: flywayURLEnv, Value: "jdbc:postgresql://other/db"}}
 
 	core := ResolveCore(p)

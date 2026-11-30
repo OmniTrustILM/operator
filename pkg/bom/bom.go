@@ -19,7 +19,6 @@ package bom
 
 import (
 	"maps"
-	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -513,10 +512,14 @@ type WiringProfile struct {
 	DatabaseURLEnv      string // env var that receives the rendered connection URL
 	DatabaseURLTemplate string // rendered with {host} {port} {name}
 	DatabaseURLQuery    string // query suffix appended to the rendered URL (e.g. "?characterEncoding=UTF-8")
-	DatabaseCred        CredentialEnv
+	// DatabaseSocketTimeoutQuery continues DatabaseURLQuery with the driver's socket timeout,
+	// rendered with {seconds}; MigrationURLQuery continues it for the migration connection.
+	DatabaseSocketTimeoutQuery string
+	MigrationURLQuery          string
+	DatabaseCred               CredentialEnv
 	// CoreMigration / SchedulerMigration name the env vars that point a component's
 	// start-up schema migrations (Core: Flyway, scheduler: Liquibase) at their own
-	// connection. They are rendered only when spec.database.jdbcParameters is set.
+	// connection. They are rendered only when spec.database.socketTimeoutSeconds is set.
 	CoreMigration      MigrationEnv
 	SchedulerMigration MigrationEnv
 
@@ -678,27 +681,9 @@ func (w WiringProfile) DatabaseURL(host string, port int32, name string) string 
 	).Replace(w.DatabaseURLTemplate) + w.DatabaseURLQuery
 }
 
-// JDBCQuery renders JDBC connection parameters as a query suffix that continues the
-// profile's DatabaseURLQuery: "&k=v" per parameter, sorted by key, keys and values
-// query-escaped. An empty map renders "".
-func JDBCQuery(params map[string]string) string {
-	var b strings.Builder
-	for _, k := range slices.Sorted(maps.Keys(params)) {
-		b.WriteString("&" + url.QueryEscape(k) + "=" + url.QueryEscape(params[k]))
-	}
-	return b.String()
-}
-
-// MigrationParameters returns a copy of params for the migration connection: a
-// socketTimeout would abort a long-running schema migration, so it is disabled, and
-// logServerErrorDetail is turned off because the migration connection does not get the
-// components' pool setting that keeps failing-row values out of the log.
-func MigrationParameters(params map[string]string) map[string]string {
-	out := make(map[string]string, len(params)+2)
-	maps.Copy(out, params)
-	out["socketTimeout"] = "0"
-	out["logServerErrorDetail"] = "false"
-	return out
+// SocketTimeoutQuery renders DatabaseSocketTimeoutQuery for the given number of seconds.
+func (w WiringProfile) SocketTimeoutQuery(seconds int32) string {
+	return strings.ReplaceAll(w.DatabaseSocketTimeoutQuery, "{seconds}", strconv.Itoa(int(seconds)))
 }
 
 // wiring2180 is the wiring profile for platform version 2.18.0. Renaming an env var on a
@@ -709,6 +694,11 @@ var wiring2180 = WiringProfile{
 	DatabaseURLEnv:      "JDBC_URL",
 	DatabaseURLTemplate: "jdbc:postgresql://{host}:{port}/{name}",
 	DatabaseURLQuery:    "?characterEncoding=UTF-8",
+	// The migration connection keeps no socket timeout, so a long migration is never cut off,
+	// and turns logServerErrorDetail off itself: the components' pool setting that keeps
+	// failing-row values out of the log does not reach a migration tool's own connection.
+	DatabaseSocketTimeoutQuery: "&socketTimeout={seconds}",
+	MigrationURLQuery:          "&logServerErrorDetail=false&socketTimeout=0",
 	DatabaseCred: CredentialEnv{ //nolint:gosec // G101: Kubernetes Secret key names, not credential values
 		UsernameKey: "username", UsernameEnv: "JDBC_USERNAME",
 		PasswordKey: "password", PasswordEnv: "JDBC_PASSWORD",

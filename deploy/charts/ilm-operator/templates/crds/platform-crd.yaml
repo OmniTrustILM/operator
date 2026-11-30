@@ -2824,31 +2824,6 @@ spec:
                       defence in depth for the generated wiring the operator renders it into.
                     pattern: ^[a-zA-Z0-9._:\[\]-]{1,253}$
                     type: string
-                  jdbcParameters:
-                    additionalProperties:
-                      type: string
-                    description: |-
-                      JDBCParameters are PostgreSQL JDBC driver (pgjdbc) connection parameters appended to the
-                      connection URL of Core and the scheduler, sorted by key, for example
-                      socketTimeout: "30" to release connections stuck on a lost database or pooler node.
-                      When set, the components' start-up schema migrations get their own connection with the
-                      same parameters but socketTimeout=0, so a long migration is never cut off. Credentials
-                      and the connection target do not belong here, and logServerErrorDetail stays off: the
-                      keys user, password, sslpassword, host, port, dbname, PGHOST, PGPORT, PGDBNAME and
-                      logServerErrorDetail are refused.
-                    maxProperties: 32
-                    type: object
-                    x-kubernetes-validations:
-                    - message: database.jdbcParameters keys must start with a letter
-                        and contain only letters, digits, '.', '_' and '-'
-                      rule: self.all(k, k.matches('^[A-Za-z][A-Za-z0-9._-]*$'))
-                    - message: 'database.jdbcParameters must not set user, password,
-                        sslpassword, host, port, dbname, PGHOST, PGPORT, PGDBNAME
-                        or logServerErrorDetail: credentials and the connection target
-                        come from database, and logServerErrorDetail stays off'
-                      rule: self.all(k, !(k.lowerAscii() in ['user', 'password', 'sslpassword',
-                        'host', 'port', 'dbname', 'pghost', 'pgport', 'pgdbname',
-                        'logservererrordetail']))
                   managed:
                     description: |-
                       Managed configures the operator-provisioned PostgreSQL cluster (CloudNativePG).
@@ -3039,6 +3014,15 @@ spec:
                     description: Port is the database server port.
                     format: int32
                     maximum: 65535
+                    minimum: 1
+                    type: integer
+                  socketTimeoutSeconds:
+                    description: |-
+                      SocketTimeoutSeconds is how long Core and the scheduler wait for a database reply before
+                      they give up on the connection, for example 30 to release connections stuck on a lost
+                      database or pooler node. Their start-up schema migrations get their own connection without
+                      this timeout, so a long migration is never cut off. Unset means no timeout.
+                    format: int32
                     minimum: 1
                     type: integer
                 type: object

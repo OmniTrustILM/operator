@@ -164,8 +164,9 @@ spec:
       # already uses those keys; set them to read e.g. POSTGRES_USER / POSTGRES_PASSWORD.
       usernameKey: username
       passwordKey: password
-    # Optional pgjdbc connection parameters for Core and the scheduler (both modes); no credentials.
-    # jdbcParameters: { socketTimeout: "30" }
+    # Optional: how long Core and the scheduler wait for a database reply (both modes); their
+    # migrations keep no timeout. Unset = no timeout.
+    # socketTimeoutSeconds: 30
     # [IMPLEMENTED] managed database (mode: managed) — operator-provisioned via the
     # CloudNativePG operator (must be installed; serves postgresql.cnpg.io). When managed,
     # host/name/credentials above are NOT required — the operator reads back the generated
