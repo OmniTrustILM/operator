@@ -209,10 +209,11 @@ func TestConvert_SocketTimeoutSeconds(t *testing.T) {
 	spec = Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace).Platform.Spec
 	assert.Nil(t, spec.Database.SocketTimeoutSeconds)
 
-	for _, value := range []string{"86401", "30.5", "0"} {
+	for _, value := range []string{"86401", "30.5", "0", "s3cret"} {
 		r := Convert(decode(t, "global:\n  database:\n    host: db\n    socketTimeoutSeconds: "+value+"\n"), "ilm", testNamespace)
 		assert.Nil(t, r.Platform.Spec.Database.SocketTimeoutSeconds, value)
 		assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.socketTimeoutSeconds", value)
+		assert.NotContains(t, strings.Join(r.customization, "\n"), "s3cret", "the note never echoes the value")
 	}
 }
 
