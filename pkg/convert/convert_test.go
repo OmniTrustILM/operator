@@ -217,6 +217,32 @@ func TestConvert_SocketTimeoutSeconds(t *testing.T) {
 	}
 }
 
+// TestConvert_PerChartSocketTimeouts asserts the chart's precedence (global, then the chart's
+// own value) and that the single operator field takes Core's value over the scheduler's,
+// with a note when a value it cannot hold differs.
+func TestConvert_PerChartSocketTimeouts(t *testing.T) {
+	tests := []struct {
+		name   string
+		values string
+		want   int32
+		note   bool
+	}{
+		{name: "global wins", values: "global:\n  database:\n    host: db\n    socketTimeoutSeconds: 30\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 30, note: true},
+		{name: "Core's own value", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 40},
+		{name: "scheduler's own value", values: "global:\n  database:\n    host: db\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 50},
+		{name: "Core over scheduler", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 40, note: true},
+		{name: "equal values", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\nschedulerService:\n  database:\n    socketTimeoutSeconds: 40\n", want: 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Convert(decode(t, tt.values), "ilm", testNamespace)
+			require.NotNil(t, r.Platform.Spec.Database.SocketTimeoutSeconds)
+			assert.Equal(t, tt.want, *r.Platform.Spec.Database.SocketTimeoutSeconds)
+			assert.Equal(t, tt.note, strings.Contains(strings.Join(r.customization, "\n"), "socketTimeoutSeconds"))
+		})
+	}
+}
+
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every
 // inline secret must become a Secret REFERENCE plus a "# TODO: create" line, with no
 // plaintext anywhere in the output.

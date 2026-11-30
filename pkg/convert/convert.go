@@ -134,6 +134,7 @@ func Convert(values vals, name, namespace string) *Result {
 	r.mapImage(values, spec)
 	r.mapHostName(values, global, spec)
 	r.mapDatabase(global, spec)
+	r.mapSocketTimeout(values, spec)
 	r.mapMessaging(global, spec)
 	r.mapKeycloak(global, spec)
 	r.mapTrustedCertificates(global, spec)
@@ -196,17 +197,52 @@ func (r *Result) mapHostName(values, global vals, spec *otilmv1alpha1.PlatformSp
 	}
 }
 
-// mapSocketTimeout carries global.database.socketTimeoutSeconds over as is; a value admission
-// refuses (not a whole number from 1 to maxSocketTimeoutSeconds) is flagged instead.
-func (r *Result) mapSocketTimeout(db vals, spec *otilmv1alpha1.PlatformSpec) {
-	if v, set := db["socketTimeoutSeconds"]; set && v != nil && v != "" {
-		if n, ok := intOf(v); ok && isWholeNumber(v) && n >= 1 && n <= maxSocketTimeoutSeconds {
-			spec.Database.SocketTimeoutSeconds = &n
-		} else {
+// socketTimeoutSources are the chart values that set the database socket timeout, in the order
+// the operator takes them: the global value wins, as in the charts, then Core's own value, then
+// the scheduler's. The single operator field applies one value to both components.
+var socketTimeoutSources = []struct {
+	path string
+	keys []string
+}{
+	{"global.database.socketTimeoutSeconds", []string{"global", "database"}},
+	{"database.socketTimeoutSeconds", []string{"database"}},
+	{"schedulerService.database.socketTimeoutSeconds", []string{"schedulerService", "database"}},
+}
+
+// mapSocketTimeout carries the chart's database socket timeout over (see socketTimeoutSources).
+// A value admission refuses (not a whole number from 1 to maxSocketTimeoutSeconds) is flagged
+// instead, and so is a lower-precedence value that differs from the one taken. Notes never
+// repeat the values.
+func (r *Result) mapSocketTimeout(values vals, spec *otilmv1alpha1.PlatformSpec) {
+	chosen := ""
+	var chosenValue interface{}
+	for _, src := range socketTimeoutSources {
+		m := values
+		for _, k := range src.keys {
+			m = mapOf(m[k])
+		}
+		v := m["socketTimeoutSeconds"]
+		if v == nil || v == "" {
+			continue
+		}
+		if chosen == "" {
+			chosen, chosenValue = src.path, v
+			continue
+		}
+		if fmt.Sprint(v) != fmt.Sprint(chosenValue) {
 			r.customization = append(r.customization, fmt.Sprintf(
-				"global.database.socketTimeoutSeconds: not carried over; spec.database.socketTimeoutSeconds takes a whole number from 1 to %d", maxSocketTimeoutSeconds))
+				"%s: not carried over; it differs from %s, and spec.database.socketTimeoutSeconds applies one value to Core and the scheduler", src.path, chosen))
 		}
 	}
+	if chosen == "" {
+		return
+	}
+	if n, ok := intOf(chosenValue); ok && isWholeNumber(chosenValue) && n >= 1 && n <= maxSocketTimeoutSeconds {
+		spec.Database.SocketTimeoutSeconds = &n
+		return
+	}
+	r.customization = append(r.customization, fmt.Sprintf(
+		"%s: not carried over; spec.database.socketTimeoutSeconds takes a whole number from 1 to %d", chosen, maxSocketTimeoutSeconds))
 }
 
 // isWholeNumber reports whether a decoded YAML number has no fractional part (intOf truncates).
@@ -252,7 +288,6 @@ func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
 			spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: true}
 		}
 	}
-	r.mapSocketTimeout(db, spec)
 }
 
 // mapMessaging maps global.messaging onto spec.messaging (external mode). Passwords are
