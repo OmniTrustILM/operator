@@ -541,3 +541,21 @@ func TestConversionAcrossRenameNamesTheSteppingStone(t *testing.T) {
 	assert.Equal(t, reasonSteppingStoneRequired, got.Reason)
 	assert.Contains(t, got.Message, "upgrade to "+platformVersion220+" first")
 }
+
+// TestDynamicQueuesOnConfiguredProvisioningExchange: Core's per-instance queues bound on an
+// exchange the provisioning service is configured with are converted too.
+func TestDynamicQueuesOnConfiguredProvisioningExchange(t *testing.T) {
+	p := conversionPlatform(t)
+	p.Spec.Provisioning = &otilmv1alpha1.ProvisioningSpec{Mode: "deploy",
+		Deploy: &otilmv1alpha1.ProvisioningDeploySpec{BootstrapSecretRef: provisioningBootstrapSecret, Exchange: "custom-proxy"}}
+	b := classicBroker(t)
+	b.addQueue("core-0", "")
+	b.bind("custom-proxy", "topic", "core-0", "proxymessage.*.core-0")
+	r := conversionFixture(t, p, b)
+
+	got := runConversion(t, r, b, nil)
+
+	assert.Contains(t, dynamicNames(got.Status.Upgrade.QueueConversion), "core-0")
+	typ, _, _ := b.queueState("core-0")
+	assert.Equal(t, bom.QueueTypeQuorum, typ)
+}

@@ -311,7 +311,8 @@ func runtimeBindings(ctx context.Context, t conversionTarget, names []string, by
 }
 
 // dynamicQueues finds the classic queues created at runtime that the conversion re-declares: a
-// queue the topology does not declare and that is bound from the proxy exchange either with the
+// queue the topology does not declare and that is bound from a proxy exchange (the topology's
+// topic exchange, or the one the provisioning service is configured with) either with the
 // routing key Core's per-instance queue is provisioned with, or with a key ending in ".<queue>",
 // as the provisioning service binds an enrolled proxy's queue. Any other queue is left alone.
 func (r *Reconciler) dynamicQueues(ctx context.Context, p *otilmv1alpha1.Platform, t conversionTarget, byName map[string]rabbitmq.QueueState) ([]rabbitmq.QueueState, error) {
@@ -321,11 +322,24 @@ func (r *Reconciler) dynamicQueues(ctx context.Context, p *otilmv1alpha1.Platfor
 	}
 	proxyExchanges := map[string]bool{}
 	for _, e := range t.topo.Exchanges {
-		proxyExchanges[e.Name] = e.Type == bom.ExchangeTypeTopic
+		if e.Type == bom.ExchangeTypeTopic {
+			proxyExchanges[e.Name] = true
+		}
 	}
-	bound, err := boundProxyQueues(ctx, t.admin, bom.Bundle{Messaging: t.topo}, t.vhost)
-	if err != nil {
-		return nil, err
+	if e := platformbuilder.ProvisioningExchange(p); e != "" {
+		proxyExchanges[e] = true
+	}
+	var bound []string
+	for e := range proxyExchanges {
+		queues, err := t.admin.BoundQueues(ctx, t.vhost, e)
+		if err != nil {
+			return nil, fmt.Errorf("listing the queues bound to a proxy exchange: %w", err)
+		}
+		for _, q := range queues {
+			if !slices.Contains(bound, q) {
+				bound = append(bound, q)
+			}
+		}
 	}
 	var dynamic []rabbitmq.QueueState
 	for _, q := range bound {
