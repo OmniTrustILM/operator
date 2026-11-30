@@ -422,10 +422,8 @@ func (r *Reconciler) deleteTopologyQueue(ctx context.Context, p *otilmv1alpha1.P
 	if live.exists && live.typ == t.topo.QueueType {
 		return true, nil // already re-declared: never delete it again
 	}
-	for _, b := range bindingObjs {
-		if err := r.deleteTopologyObject(ctx, b); err != nil {
-			return false, err
-		}
+	if err := r.deleteTopologyObjects(ctx, bindingObjs); err != nil {
+		return false, err
 	}
 	if s, exists := byName[queue]; exists && queueType(s) != t.topo.QueueType {
 		gone, err := emptyAndDeleteQueue(ctx, t, p.Status.Upgrade.QueueConversion.HoldToken, s)
@@ -439,8 +437,23 @@ func (r *Reconciler) deleteTopologyQueue(ctx context.Context, p *otilmv1alpha1.P
 		}
 		return false, nil
 	}
-	for _, b := range bindingObjs {
-		if exists, err := r.topologyObjectExists(ctx, p.Namespace, b); err != nil || exists {
+	return r.topologyObjectsGone(ctx, p.Namespace, bindingObjs)
+}
+
+// deleteTopologyObjects deletes topology objects; ones already gone are not an error.
+func (r *Reconciler) deleteTopologyObjects(ctx context.Context, objs []client.Object) error {
+	for _, obj := range objs {
+		if err := r.deleteTopologyObject(ctx, obj); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// topologyObjectsGone reports whether none of the objects exists any more, finalizers included.
+func (r *Reconciler) topologyObjectsGone(ctx context.Context, namespace string, objs []client.Object) (bool, error) {
+	for _, obj := range objs {
+		if exists, err := r.topologyObjectExists(ctx, namespace, obj); err != nil || exists {
 			return false, err
 		}
 	}

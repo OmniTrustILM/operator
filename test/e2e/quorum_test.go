@@ -120,6 +120,13 @@ spec:
       replicas: 1
       version: "4.0"
       drainTimeout: "30m"
+      # Small enough that three broker pods fit on one Kind node when the broker grows.
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
+        limits:
+          memory: 1Gi
       storage:
         size: 1Gi
   keycloak:
