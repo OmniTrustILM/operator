@@ -165,3 +165,18 @@ func TestSocketTimeoutOverrideFollowsRenderedRefNames(t *testing.T) {
 	_, ok = envValue(ResolveScheduler(p).Env, liquibaseURLEnv)
 	assert.True(t, ok, "a volume ref renders no env, so the migration connection stays")
 }
+
+// Without a credentials Secret the migration connection could not log in, so none is rendered.
+func TestSocketTimeoutRendersNoMigrationConnectionWithoutCredentials(t *testing.T) {
+	p := basePlatform()
+	p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
+	p.Spec.Database.Credentials = nil
+
+	core := ResolveCore(p)
+	url, _ := envValue(core.Env, "JDBC_URL")
+	assert.Equal(t, testJDBCURL+"&socketTimeout=30", url, "the timeout itself still applies")
+	_, ok := envValue(core.Env, flywayURLEnv)
+	assert.False(t, ok)
+	_, ok = envValue(ResolveScheduler(p).Env, liquibaseURLEnv)
+	assert.False(t, ok)
+}

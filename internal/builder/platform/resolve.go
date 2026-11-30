@@ -278,20 +278,20 @@ func socketTimeoutQuery(p *otilmv1alpha1.Platform, w bom.WiringProfile) string {
 // spec.database.socketTimeoutSeconds is set: the same URL with the wiring's migration suffix
 // (no socket timeout), and the user/password by secretKeyRef from the database credentials
 // Secret, which Spring Boot requires alongside a migration URL. Nothing is rendered without the
-// timeout, or when the user's env takes the component's datasource over, so the migrations keep
-// using the main connection.
+// timeout, without a credentials Secret, or when the user's env takes the component's datasource
+// over, so the migrations keep using the main connection.
 func migrationEnv(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
 	if p.Spec.Database.SocketTimeoutSeconds == nil || overridesDatasource(spec, w) {
 		return nil, nil
 	}
 	db := ResolveDatabaseConnection(p)
+	if db.CredentialsSecretName == "" {
+		return nil, nil
+	}
 	env := []common.EnvPair{{Name: m.URLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + w.MigrationURLQuery}}
-	var refs []common.SecretEnvRef
-	if db.CredentialsSecretName != "" {
-		refs = []common.SecretEnvRef{
-			{EnvVar: m.UsernameEnv, SecretName: db.CredentialsSecretName, SecretKey: db.UsernameKey},
-			{EnvVar: m.PasswordEnv, SecretName: db.CredentialsSecretName, SecretKey: db.PasswordKey},
-		}
+	refs := []common.SecretEnvRef{
+		{EnvVar: m.UsernameEnv, SecretName: db.CredentialsSecretName, SecretKey: db.UsernameKey},
+		{EnvVar: m.PasswordEnv, SecretName: db.CredentialsSecretName, SecretKey: db.PasswordKey},
 	}
 	return env, refs
 }
