@@ -196,6 +196,19 @@ func (r *Result) mapHostName(values, global vals, spec *otilmv1alpha1.PlatformSp
 	}
 }
 
+// mapSocketTimeout carries global.database.socketTimeoutSeconds over as is; a value admission
+// refuses (not a whole number from 1 to maxSocketTimeoutSeconds) is flagged instead.
+func (r *Result) mapSocketTimeout(db vals, spec *otilmv1alpha1.PlatformSpec) {
+	if v, set := db["socketTimeoutSeconds"]; set && v != nil && v != "" {
+		if n, ok := intOf(v); ok && isWholeNumber(v) && n >= 1 && n <= maxSocketTimeoutSeconds {
+			spec.Database.SocketTimeoutSeconds = &n
+		} else {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"global.database.socketTimeoutSeconds: %v not carried over; spec.database.socketTimeoutSeconds takes 1 to %d", v, maxSocketTimeoutSeconds))
+		}
+	}
+}
+
 // isWholeNumber reports whether a decoded YAML number has no fractional part (intOf truncates).
 func isWholeNumber(v interface{}) bool {
 	f, isFloat := v.(float64)
@@ -239,16 +252,7 @@ func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
 			spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: true}
 		}
 	}
-	// The database socket timeout carries over as is (seconds); a value admission refuses is
-	// flagged instead.
-	if v, set := db["socketTimeoutSeconds"]; set && v != nil && v != "" {
-		if n, ok := intOf(v); ok && isWholeNumber(v) && n >= 1 && n <= maxSocketTimeoutSeconds {
-			spec.Database.SocketTimeoutSeconds = &n
-		} else {
-			r.customization = append(r.customization, fmt.Sprintf(
-				"global.database.socketTimeoutSeconds: %v not carried over; spec.database.socketTimeoutSeconds takes 1 to %d", v, maxSocketTimeoutSeconds))
-		}
-	}
+	r.mapSocketTimeout(db, spec)
 }
 
 // mapMessaging maps global.messaging onto spec.messaging (external mode). Passwords are
