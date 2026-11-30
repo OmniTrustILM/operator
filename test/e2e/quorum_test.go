@@ -212,9 +212,13 @@ spec:
 					g.Expect(out).To(ContainSubstring(`"routed":true`))
 				}, 2*time.Minute, 10*time.Second).Should(Succeed())
 
-				By("verifying the latest-only queue still holds its message")
+				By("verifying the latest-only queue still holds the parked message itself")
 				Eventually(func(g Gomega) {
 					g.Expect(brokerQueueDepth(g, ns, quorumMQClusterName, quorumVhostPath, quorumRetainedQueue)).To(Equal(1))
+					out := brokerManagementRequest(g, ns, quorumMQClusterName, "POST",
+						"/api/queues/"+quorumVhostPath+"/"+quorumRetainedQueue+"/get",
+						`{"count":1,"ackmode":"ack_requeue_true","encoding":"auto"}`)
+					g.Expect(out).To(ContainSubstring(`"payload":"e2e-migration"`), "the parked message survived, not a replacement")
 				}, 2*time.Minute, 10*time.Second).Should(Succeed())
 			})
 
