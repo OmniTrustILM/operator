@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -390,6 +391,67 @@ func TestQueueConversionStartsFromLiveQueueObjects(t *testing.T) {
 	assert.Equal(t, platformVersion221, u.ToVersion)
 	require.NotNil(t, u.QueueConversion)
 	assert.Len(t, u.QueueConversion.Queues, 12)
+}
+
+// TestQueueConversionRefusedWhenCRDPrunesIt: a Platform CRD older than the operator drops
+// status.upgrade.queueConversion, so the migration is not started and the platform reports the
+// outdated CRD instead of cutting over without converting.
+func TestQueueConversionRefusedWhenCRDPrunesIt(t *testing.T) {
+	p := migrationGatePlatform()
+	p.Spec.Version, p.Status.ObservedVersion = platformVersion221, platformVersion221
+	objs := append(producerWorkloads(1, 1), declaredTargetTopology(atSourceVersion(p))...)
+	pruneConversion := interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			if pl, ok := obj.(*otilmv1alpha1.Platform); ok && pl.Status.Upgrade != nil {
+				pl.Status.Upgrade.QueueConversion = nil
+			}
+			return c.SubResource(sub).Update(ctx, obj, opts...)
+		},
+	}
+	r, _ := cutoverReconciler(t, p, pruneConversion, objs...)
+
+	_, handled, res, err := r.gateMessagingMigration(context.Background(), storedPlatform(t, r),
+		bundleFor(t, platformVersion221), platformVersion221)
+	require.NoError(t, err)
+	assert.True(t, handled)
+	assert.Equal(t, migrationCRDOutdatedRequeue, res.RequeueAfter)
+
+	stored := storedPlatform(t, r)
+	assert.Nil(t, stored.Status.Upgrade)
+	assert.Equal(t, otilmv1alpha1.PlatformPhaseDegraded, stored.Status.Phase)
+	c := meta.FindStatusCondition(stored.Status.Conditions, conditionMessagingMigration)
+	require.NotNil(t, c)
+	assert.Equal(t, reasonMigrationCRDOutdated, c.Reason)
+	assert.Contains(t, c.Message, "status.upgrade.queueConversion")
+
+	var gateway appsv1.Deployment
+	require.NoError(t, r.Get(context.Background(), client.ObjectKey{Namespace: migrationTestNS, Name: gatewayWorkloadName}, &gateway))
+	assert.Equal(t, int32(1), *gateway.Spec.Replicas, "nothing is fenced")
+}
+
+// TestQueueConversionNotStartedWhenProbeFails: a dry-run status write that fails records nothing and
+// leaves the producers running.
+func TestQueueConversionNotStartedWhenProbeFails(t *testing.T) {
+	p := migrationGatePlatform()
+	p.Spec.Version, p.Status.ObservedVersion = platformVersion221, platformVersion221
+	objs := append(producerWorkloads(1, 1), declaredTargetTopology(atSourceVersion(p))...)
+	failProbe := interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			o := &client.SubResourceUpdateOptions{}
+			o.ApplyOptions(opts)
+			if len(o.DryRun) > 0 {
+				return apierrors.NewServiceUnavailable("probe")
+			}
+			return c.SubResource(sub).Update(ctx, obj, opts...)
+		},
+	}
+	r, _ := cutoverReconciler(t, p, failProbe, objs...)
+
+	_, handled, _, err := r.gateMessagingMigration(context.Background(), storedPlatform(t, r),
+		bundleFor(t, platformVersion221), platformVersion221)
+	assert.Error(t, err)
+	assert.True(t, handled)
+	assert.Nil(t, storedPlatform(t, r).Status.Upgrade)
 }
 
 // TestQueueConversionNotStartedOnQuorumObjects: once the Queue objects are quorum the same
