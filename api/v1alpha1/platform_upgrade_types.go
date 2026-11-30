@@ -127,10 +127,6 @@ type QueueConversionStatus struct {
 	// declare (created at runtime as proxies enrol), re-created after the queues are re-declared.
 	// +optional
 	PreservedBindings []PreservedBinding `json:"preservedBindings,omitempty"`
-	// Deleted lists the queues whose deletion has started, so a restart never deletes one that
-	// has already been re-declared.
-	// +optional
-	Deleted []string `json:"deleted,omitempty"`
 	// QueuesDeleted records that every queue to convert is gone from the broker, so the target
 	// topology may be declared.
 	// +optional

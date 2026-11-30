@@ -9544,13 +9544,6 @@ spec:
                         description: BindingsCaptured records that PreservedBindings
                           was taken, before anything was deleted.
                         type: boolean
-                      deleted:
-                        description: |-
-                          Deleted lists the queues whose deletion has started, so a restart never deletes one that
-                          has already been re-declared.
-                        items:
-                          type: string
-                        type: array
                       dynamicQueues:
                         description: |-
                           DynamicQueues are the queues created at runtime (remote proxies' queues and Core's

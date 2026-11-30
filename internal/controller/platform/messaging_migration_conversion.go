@@ -319,9 +319,6 @@ func (r *Reconciler) deleteQueuesToConvert(ctx context.Context, p *otilmv1alpha1
 	for _, d := range conv.DynamicQueues {
 		names = append(names, d.Name)
 	}
-	if err := r.recordQueuesDeleted(ctx, p, names); err != nil {
-		return err
-	}
 	states, err := t.admin.Queues(ctx, t.vhost)
 	if err != nil {
 		return err
@@ -358,25 +355,6 @@ func (r *Reconciler) deleteQueuesToConvert(ctx context.Context, p *otilmv1alpha1
 	}
 	log.FromContext(ctx).Info("messaging queue conversion: the queues to convert are deleted; declaring them with the target type",
 		"queues", len(names))
-	return nil
-}
-
-// recordQueuesDeleted persists that the deletion of these queues starts, before the first delete.
-func (r *Reconciler) recordQueuesDeleted(ctx context.Context, p *otilmv1alpha1.Platform, queues []string) error {
-	conv := p.Status.Upgrade.QueueConversion
-	previous := slices.Clone(conv.Deleted)
-	for _, q := range queues {
-		if !slices.Contains(conv.Deleted, q) {
-			conv.Deleted = append(conv.Deleted, q)
-		}
-	}
-	if len(conv.Deleted) == len(previous) {
-		return nil
-	}
-	if err := r.writeStatus(ctx, p); err != nil {
-		conv.Deleted = previous
-		return err
-	}
 	return nil
 }
 
@@ -595,7 +573,7 @@ func moveMessages(ctx context.Context, t conversionTarget, queue string, dropUnr
 // holdCopy is a message moved into the hold, marked with the queue it came from and the
 // conversion's token.
 func holdCopy(m *rabbitmq.Message, queue, token string) rabbitmq.Message {
-	props := cloneMap(m.Properties)
+	props := withoutUserID(m.Properties)
 	headers := cloneMap(mapValue(props["headers"]))
 	headers[headerHeldQueue] = queue
 	headers[headerHeldToken] = token
@@ -606,10 +584,9 @@ func holdCopy(m *rabbitmq.Message, queue, token string) rabbitmq.Message {
 // releaseCopy is a held message returned to where it belongs. One the conversion moved carries
 // its queue and the conversion's token, and goes straight back to that queue; any other message
 // was caught by the alternate exchange and is published again with its own exchange and routing
-// key. A validated user-id cannot be published again under the operator's user, so it is dropped.
+// key.
 func releaseCopy(m *rabbitmq.Message, token string) (string, rabbitmq.Message) {
-	props := cloneMap(m.Properties)
-	delete(props, "user_id")
+	props := withoutUserID(m.Properties)
 	headers := cloneMap(mapValue(props["headers"]))
 	exchange, routingKey := m.Exchange, m.RoutingKey
 	if queue, held := headers[headerHeldQueue].(string); held && token != "" && headers[headerHeldToken] == token {
@@ -837,6 +814,14 @@ func jsonMap(j *apiextensionsv1.JSON) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// withoutUserID copies message properties without the user-id: the broker validates it against
+// the publishing user, so a copy the operator publishes cannot carry another user's.
+func withoutUserID(props map[string]any) map[string]any {
+	out := cloneMap(props)
+	delete(out, "user_id")
+	return out
 }
 
 func mapValue(v any) map[string]any {

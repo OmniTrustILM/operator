@@ -201,7 +201,6 @@ func TestQueueConversionResumesAfterPartialDeletion(t *testing.T) {
 	p := conversionPlatform(t)
 	conv := p.Status.Upgrade.QueueConversion
 	conv.BindingsCaptured, conv.HoldToken = true, "tok"
-	conv.Deleted = append([]string(nil), conv.Queues...)
 	b := classicBroker(t)
 	b.addQueue(coreQueue, bom.QueueTypeQuorum, "keep")
 
@@ -356,6 +355,7 @@ func TestHeldMessageKeepsItsRoute(t *testing.T) {
 		Properties: map[string]any{"headers": map[string]any{"a": "b"}, "delivery_mode": float64(2), "user_id": "core"}, Payload: "eA=="}
 	held := holdCopy(original, queueTimeQuality, "tok")
 	held.Exchange = conversionHoldName
+	assert.NotContains(t, held.Properties, "user_id", "the operator cannot publish under another user's id")
 
 	exchange, released := releaseCopy(&held, "tok")
 	assert.Equal(t, "", exchange, "back through the default exchange")
