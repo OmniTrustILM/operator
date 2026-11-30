@@ -250,6 +250,15 @@ func provisioningTokenSigningKeyKey(p *otilmv1alpha1.Platform, pw bom.Provisioni
 	return pw.TokenSigningKey.Key
 }
 
+// ProvisioningExchange is the exchange the provisioning service binds remote proxies' queues and
+// Core's per-instance queues on: spec.provisioning.deploy.exchange, else the bundle default.
+func ProvisioningExchange(p *otilmv1alpha1.Platform) string {
+	if p.Spec.Provisioning == nil {
+		return wiringFor(p).Provisioning.DefaultExchange
+	}
+	return provisioningExchange(p, wiringFor(p).Provisioning)
+}
+
 // provisioningExchange resolves the bootstrap proxy exchange: deploy.exchange when set, else
 // the bundle default ("czertainly-proxy").
 func provisioningExchange(p *otilmv1alpha1.Platform, pw bom.ProvisioningWiring) string {

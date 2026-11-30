@@ -1108,6 +1108,16 @@ func provisionQueueRoutingKey(p *otilmv1alpha1.Platform) string {
 	return defaultInstanceQueueRoutingKey
 }
 
+// InstanceQueueRoutingKey is the binding key Core's per-instance queue named queue is bound under
+// on the proxy exchange: how a queue on the broker is recognised as one Core provisioned for a pod.
+func InstanceQueueRoutingKey(p *otilmv1alpha1.Platform, queue string) string {
+	key := defaultInstanceQueueRoutingKey
+	if p.Spec.Provisioning != nil {
+		key = provisionQueueRoutingKey(p)
+	}
+	return strings.ReplaceAll(key, hostnamePlaceholder, queue)
+}
+
 // provisionQueueProperties resolves the queue arguments sent with the registration request:
 // spec.provisioning.deploy.queueArguments when set — REPLACING the default outright, since a
 // provisioning service ignores arguments it does not recognise and falls back to its own

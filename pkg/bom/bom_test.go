@@ -10,6 +10,7 @@ import (
 	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -434,6 +435,21 @@ func TestQueueArgumentsNotShared(t *testing.T) {
 	}
 }
 
+// TestQueueTypeNotShared pins that deriving the 2.21.0 quorum topology leaves the earlier bundles
+// classic.
+func TestQueueTypeNotShared(t *testing.T) {
+	for _, v := range AllVersions() {
+		b, _ := BundleFor(v)
+		if v == testVersion2210 {
+			continue
+		}
+		assert.Empty(t, b.Messaging.QueueType, v)
+		for _, q := range b.Messaging.Queues {
+			assert.NotContains(t, q.Arguments, queueArgDeliveryLimit, v+"/"+q.Name)
+		}
+	}
+}
+
 // TestLatestOnlyRetentionQueues pins which queues a consumer of this data may treat as DESIGNED
 // to sit non-empty — the exemption a messaging migration's drain must not wait on, derived from
 // the declared arguments so a future bundle's retention queue inherits it. Getting this wrong in
@@ -682,7 +698,24 @@ func TestBundle2210(t *testing.T) {
 	want.KeycloakVersion = "26.8.1"
 	want.Components = maps.Clone(b200.Components)
 	want.Components[testComponentMCPServer] = Image{Name: testComponentMCPServer, Tag: "1.0.0"}
-	assert.Equal(t, want, b, "2.21.0 is 2.20.0 plus the MCP server image and the Keycloak 26.8.1 pin")
+	want.Messaging = newMessagingTopology2210()
+	assert.Equal(t, want, b, "2.21.0 is 2.20.0 plus the MCP server image, the Keycloak 26.8.1 pin and quorum queues")
+
+	// The quorum topology is 2.20.0's apart from the queue type and the delivery limit.
+	quorum := b.Messaging
+	assert.Equal(t, QueueTypeQuorum, quorum.QueueType)
+	quorum.QueueType = ""
+	quorum.Queues = slices.Clone(quorum.Queues)
+	for i := range quorum.Queues {
+		args := maps.Clone(quorum.Queues[i].Arguments)
+		assert.Equal(t, int64(-1), args[queueArgDeliveryLimit], quorum.Queues[i].Name)
+		delete(args, queueArgDeliveryLimit)
+		if len(args) == 0 {
+			args = nil
+		}
+		quorum.Queues[i].Arguments = args
+	}
+	assert.Equal(t, b200.Messaging, quorum)
 
 	assert.Equal(t, "26.6.3", b200.KeycloakVersion, "the released 2.20.0 keeps its Keycloak pin")
 }

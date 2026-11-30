@@ -59,7 +59,17 @@ const (
 	// the source topology. So the decision is handed to the gate, which asks the cluster — see
 	// Reconciler.guardMigrationVirtualHostPin.
 	migrationActionVerifyPin migrationAction = "verifyPin"
+	// migrationActionConvert means the platform's live queues are of a different type than the
+	// requested bundle declares, in the same virtual host: a migration must begin that re-declares
+	// them in place (status.upgrade.queueConversion). It runs the same fence and drain, and it is
+	// needed even when the version does not change (a develop platform moving onto a bundle whose
+	// queue type changed under it).
+	migrationActionConvert migrationAction = "convert"
 )
+
+// liveQueueTypes maps a topology queue name to the type its live Queue object declares ("" is
+// classic, the broker default). A queue with no live object is absent.
+type liveQueueTypes map[string]string
 
 // Condition/Event reasons the trigger layer produces. They are identity-free labels.
 const (
@@ -112,11 +122,11 @@ func migrationInFlight(p *otilmv1alpha1.Platform) bool {
 // the only question is whether the user still wants it (resume), has reverted it (abort or, past
 // the point of no return, refuse), or has asked for something else entirely (refuse). Only with
 // no migration recorded does the requested move itself get evaluated.
-func decideMigration(p *otilmv1alpha1.Platform, from, to bom.Bundle) migrationDecision {
+func decideMigration(p *otilmv1alpha1.Platform, from, to bom.Bundle, live liveQueueTypes) migrationDecision {
 	if migrationInFlight(p) {
 		return decideInFlightMigration(p)
 	}
-	return decideMigrationStart(p, from, to)
+	return decideMigrationStart(p, from, to, live)
 }
 
 // decideInFlightMigration decides the fate of the migration recorded on status.upgrade against
@@ -161,10 +171,16 @@ func decideInFlightMigration(p *otilmv1alpha1.Platform) migrationDecision {
 // Only a version CHANGE of a platform that is already running can rename the topology: a fresh
 // install renders the requested version's topology directly, and a reconcile that keeps the
 // version cannot move the vhost.
-func decideMigrationStart(p *otilmv1alpha1.Platform, from, to bom.Bundle) migrationDecision {
+func decideMigrationStart(p *otilmv1alpha1.Platform, from, to bom.Bundle, live liveQueueTypes) migrationDecision {
 	running := p.Status.ObservedVersion
 	requested := effectivePlatformVersion(p)
-	if running == "" || requested == "" || running == requested {
+	if running == "" || requested == "" {
+		return migrationDecision{Action: migrationActionNone}
+	}
+	if running == requested {
+		if queueConversionNeeded(p, from, to, live) {
+			return migrationDecision{Action: migrationActionConvert}
+		}
 		return migrationDecision{Action: migrationActionNone}
 	}
 
@@ -177,6 +193,9 @@ func decideMigrationStart(p *otilmv1alpha1.Platform, from, to bom.Bundle) migrat
 	if platformbuilder.ManagedVirtualHostFor(p, from) == platformbuilder.ManagedVirtualHostFor(p, to) {
 		if virtualHostPinSuppressesRename(p, from, to) {
 			return migrationDecision{Action: migrationActionVerifyPin}
+		}
+		if queueConversionNeeded(p, from, to, live) {
+			return migrationDecision{Action: migrationActionConvert}
 		}
 		return migrationDecision{Action: migrationActionNone}
 	}
@@ -268,4 +287,64 @@ func messagingExchangesRenamed(from, to bom.Bundle) bool {
 		}
 	}
 	return false
+}
+
+// queueConversionNeeded reports whether a managed platform's queues must be re-declared with the
+// target bundle's queue type in place: the effective virtual host is unchanged and a target queue's
+// type differs from what the broker has. The live Queue objects answer that; a queue with no live
+// object falls back to the source bundle's declaration, so a fresh install (nothing live, nothing
+// running) never converts.
+//
+// An external broker never converts: the operator does not own its queues, and the platform runs on
+// whatever type they have (Core only consumes them).
+func queueConversionNeeded(p *otilmv1alpha1.Platform, from, to bom.Bundle, live liveQueueTypes) bool {
+	return len(queuesToConvert(p, from, to, live)) > 0
+}
+
+// queuesToConvert names the target bundle's queues whose live type differs from the declared one.
+func queuesToConvert(p *otilmv1alpha1.Platform, from, to bom.Bundle, live liveQueueTypes) []string {
+	if !platformbuilder.MessagingManaged(p) ||
+		platformbuilder.ManagedVirtualHostFor(p, from) != platformbuilder.ManagedVirtualHostFor(p, to) {
+		return nil
+	}
+	source := make(map[string]struct{}, len(from.Messaging.Queues))
+	for _, q := range from.Messaging.Queues {
+		source[q.Name] = struct{}{}
+	}
+	var names []string
+	for _, q := range to.Messaging.Queues {
+		current, found := live[q.Name]
+		if !found {
+			if _, declared := source[q.Name]; !declared || p.Status.ObservedVersion == "" {
+				continue
+			}
+			current = from.Messaging.QueueType
+		}
+		if current != to.Messaging.QueueType {
+			names = append(names, q.Name)
+		}
+	}
+	return names
+}
+
+// conversionAcrossRenameRefusal refuses a move on a pinned vhost that both renames the exchanges
+// and changes the queue type: the in-place conversion keeps the exchanges, so the platform first
+// moves to the newest version that already uses the target's exchanges with its current queue type.
+func conversionAcrossRenameRefusal(p *otilmv1alpha1.Platform, target bom.Bundle, requested string) migrationDecision {
+	from, _ := bom.BundleFor(p.Status.ObservedVersion)
+	via := ""
+	for _, v := range bom.AllVersions() { // semver-ascending
+		if v == requested {
+			break
+		}
+		b, _ := bom.BundleFor(v)
+		if !messagingExchangesRenamed(b, target) && b.Messaging.QueueType == from.Messaging.QueueType {
+			via = v
+		}
+	}
+	return migrationDecision{
+		Action: migrationActionRefuse, Reason: reasonSteppingStoneRequired,
+		Message: fmt.Sprintf("moving from %s to %s renames the messaging exchanges and changes the queue type, which cannot be converted "+
+			"in one step on a pinned virtual host; upgrade to %s first, then to %s", p.Status.ObservedVersion, requested, via, requested),
+	}
 }

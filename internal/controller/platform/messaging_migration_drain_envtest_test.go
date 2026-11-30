@@ -63,8 +63,9 @@ func (b *brokerAdminRegistry) factory(_, username, _ string) rabbitmq.BrokerAdmi
 }
 
 // unreachableBroker is a broker nothing can be learned from — every call fails, so a drain
-// pointed at it can only ever fail closed.
-type unreachableBroker struct{}
+// pointed at it can only ever fail closed. The embedded fake answers the topology writes, which
+// a drain never makes.
+type unreachableBroker struct{ *fakeBrokerAdmin }
 
 func (unreachableBroker) Queues(context.Context, string) ([]rabbitmq.QueueState, error) {
 	return nil, errors.New(errNoBrokerReachable)

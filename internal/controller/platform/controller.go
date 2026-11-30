@@ -183,6 +183,9 @@ type Reconciler struct {
 	// defaults to the real HTTP client; tests inject a factory returning a scripted broker so
 	// the drain is exercised without one.
 	BrokerAdmins brokerAdminFactory
+	// BrokerMovers connects to the managed broker over AMQP to move messages during an in-place
+	// queue conversion. When nil it defaults to rabbitmq.DialMover; tests inject an in-memory one.
+	BrokerMovers brokerMoverFactory
 	// OperatorNamespace is the namespace the operator runs in. The platform's ingress
 	// default-deny admits the operator's pods from it, so the operator reaches Core when a
 	// Connector registers through the in-cluster address. Empty admits no operator.

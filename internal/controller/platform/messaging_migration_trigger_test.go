@@ -75,6 +75,7 @@ func TestDecideMigration(t *testing.T) {
 		wantAction   migrationAction
 		wantReason   string
 		messageParts []string
+		live         liveQueueTypes
 	}{
 		{
 			name:       "managed: the effective vhost is unchanged across the version bump",
@@ -275,7 +276,7 @@ func TestDecideMigration(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := decideMigration(c.platform, bundleFor(t, c.from), bundleFor(t, c.to))
+			got := decideMigration(c.platform, bundleFor(t, c.from), bundleFor(t, c.to), c.live)
 
 			assert.Equal(t, c.wantAction, got.Action)
 			assert.Equal(t, c.wantReason, got.Reason)
@@ -338,4 +339,118 @@ func TestMessagingExchangesRenamed(t *testing.T) {
 	assert.False(t, messagingExchangesRenamed(b217, b218), "adding an exchange is not a rename")
 	assert.False(t, messagingExchangesRenamed(b219, bundleFor(t, platformVersion220)), "adding a queue is not a rename")
 	assert.False(t, messagingExchangesRenamed(b218, b218), "a bundle is never a rename of itself")
+}
+
+// classicLiveQueues is a live 2.20.0 topology: every queue the 2.21.0 bundle declares, untyped.
+func classicLiveQueues(t *testing.T) liveQueueTypes {
+	t.Helper()
+	live := liveQueueTypes{}
+	for _, q := range bundleFor(t, platformVersion221).Messaging.Queues {
+		live[q.Name] = ""
+	}
+	return live
+}
+
+// quorumLiveQueues is a live, already converted 2.21.0 topology.
+func quorumLiveQueues(t *testing.T) liveQueueTypes {
+	t.Helper()
+	live := classicLiveQueues(t)
+	for name := range live {
+		live[name] = bom.QueueTypeQuorum
+	}
+	return live
+}
+
+// TestQueueConversionTriggersOnTypeChange: 2.20.0 -> 2.21.0 keeps the vhost and every queue name but
+// changes their type, which is a conversion, not a no-op and not a vhost migration.
+func TestQueueConversionTriggersOnTypeChange(t *testing.T) {
+	p := migrationPlatform(modeManaged, platformVersion220, platformVersion221)
+	from, to := bundleFor(t, platformVersion220), bundleFor(t, platformVersion221)
+
+	assert.Equal(t, migrationActionConvert, decideMigration(p, from, to, classicLiveQueues(t)).Action)
+	// With no live objects read the source bundle's declaration still answers.
+	assert.Equal(t, migrationActionConvert, decideMigration(p, from, to, nil).Action)
+	assert.Len(t, queuesToConvert(p, from, to, nil), 12)
+}
+
+// TestQueueConversionTriggersOnLiveTypeAtEqualVersion: a develop platform already reports 2.21.0
+// while its live queues are still classic; no version moves, yet it must convert.
+func TestQueueConversionTriggersOnLiveTypeAtEqualVersion(t *testing.T) {
+	p := migrationPlatform(modeManaged, platformVersion221, platformVersion221)
+	b := bundleFor(t, platformVersion221)
+
+	assert.Equal(t, migrationActionConvert, decideMigration(p, b, b, classicLiveQueues(t)).Action)
+
+	partly := quorumLiveQueues(t)
+	partly["core"] = ""
+	assert.Equal(t, []string{"core"}, queuesToConvert(p, b, b, partly))
+}
+
+// TestQueueConversionNotNeededWhenLiveMatches: converted queues, a fresh install and an
+// unconverted queue's absence never start a conversion.
+func TestQueueConversionNotNeededWhenLiveMatches(t *testing.T) {
+	b := bundleFor(t, platformVersion221)
+	cases := map[string]struct {
+		observed string
+		live     liveQueueTypes
+	}{
+		"already quorum":             {platformVersion221, quorumLiveQueues(t)},
+		"no live queues at 2.21.0":   {platformVersion221, nil},
+		"fresh install":              {"", nil},
+		"2.20.0 -> 2.20.0 unchanged": {platformVersion220, classicLiveQueues(t)},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			requested := platformVersion221
+			target := b
+			if c.observed == platformVersion220 {
+				requested, target = platformVersion220, bundleFor(t, platformVersion220)
+			}
+			p := migrationPlatform(modeManaged, c.observed, requested)
+			from := target
+			if c.observed != "" {
+				from = bundleFor(t, c.observed)
+			}
+			assert.Equal(t, migrationActionNone, decideMigration(p, from, target, c.live).Action)
+		})
+	}
+}
+
+// TestVhostRenameTakesMigrationPath: a move that also renames the vhost is the ordinary migration;
+// its target topology is created with the target type, so nothing converts in place.
+func TestVhostRenameTakesMigrationPath(t *testing.T) {
+	p := migrationPlatform(modeManaged, platformVersion218, platformVersion221)
+	from, to := bundleFor(t, platformVersion218), bundleFor(t, platformVersion221)
+
+	assert.Equal(t, migrationActionStart, decideMigration(p, from, to, nil).Action)
+	assert.Empty(t, queuesToConvert(p, from, to, nil))
+}
+
+// TestExternalBrokerTypeOnlyChangeNeedsNoAck: the operator owns no queue of an external broker, and
+// 2.21.0 runs on classic queues, so a type-only move is neither refused nor acknowledged.
+func TestExternalBrokerTypeOnlyChangeNeedsNoAck(t *testing.T) {
+	p := migrationPlatform(modeExternal, platformVersion220, platformVersion221)
+	from, to := bundleFor(t, platformVersion220), bundleFor(t, platformVersion221)
+
+	got := decideMigration(p, from, to, classicLiveQueues(t))
+	assert.Equal(t, migrationActionNone, got.Action)
+	assert.Empty(t, got.Reason)
+}
+
+// TestServiceBusNeedsNoConversion: Azure Service Bus has no RabbitMQ queues to convert.
+func TestServiceBusNeedsNoConversion(t *testing.T) {
+	p := migrationPlatform(modeExternal, platformVersion220, platformVersion221)
+	p.Spec.Messaging.BrokerType = "servicebus"
+	from, to := bundleFor(t, platformVersion220), bundleFor(t, platformVersion221)
+
+	assert.Equal(t, migrationActionNone, decideMigration(p, from, to, nil).Action)
+}
+
+// TestQueueConversionKeepsSteppingStone: a 2.17.0 platform still has to pass through 2.18.0.
+func TestQueueConversionKeepsSteppingStone(t *testing.T) {
+	p := migrationPlatform(modeManaged, platformVersion217, platformVersion221)
+	got := decideMigration(p, bundleFor(t, platformVersion217), bundleFor(t, platformVersion221), nil)
+
+	assert.Equal(t, migrationActionRefuse, got.Action)
+	assert.Equal(t, reasonSteppingStoneRequired, got.Reason)
 }

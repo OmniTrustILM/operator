@@ -937,7 +937,12 @@ const (
 	queueArgMaxLength = "x-max-length"
 	// queueArgOverflow selects what the broker does once that bound is reached.
 	queueArgOverflow = "x-overflow"
+	// queueArgDeliveryLimit bounds how often a quorum queue redelivers a message; -1 is unlimited.
+	queueArgDeliveryLimit = "x-delivery-limit"
 )
+
+// QueueTypeQuorum is the RabbitMQ queue type of a replicated quorum queue.
+const QueueTypeQuorum = "quorum"
 
 // IsLatestOnlyRetention reports whether the queue is declared as a LATEST-ONLY RETENTION
 // queue: one bounded to a single message, whose publisher keeps refreshing it so consumers
@@ -981,6 +986,9 @@ type MessagingTopology struct {
 	Queues []MessagingQueue
 	// Bindings are the bundle's direct-exchange→queue bindings (one per queue's routing key).
 	Bindings []MessagingBinding
+	// QueueType is the type every queue is declared with and the virtual host's default queue
+	// type: "" for classic (the broker default), QueueTypeQuorum from 2.21.0.
+	QueueType string
 }
 
 // HasUserRole reports whether the topology provisions a broker user in the given role. It is
@@ -1215,9 +1223,25 @@ func newMessagingTopology2200() MessagingTopology {
 	return t
 }
 
-// messagingTopology2210 is the 2.21.0 topology: 2.20.0's, unchanged, so 2.20.0 -> 2.21.0 is no
-// messaging migration.
-var messagingTopology2210 = newMessagingTopology2200()
+// messagingTopology2210 is the 2.21.0 topology: 2.20.0's queues, exchanges and bindings, every
+// queue declared quorum with no delivery limit. The names and the vhost are unchanged, so moving
+// a live broker from 2.20.0 converts its queues in place rather than migrating a virtual host.
+var messagingTopology2210 = newMessagingTopology2210()
+
+// newMessagingTopology2210 returns a fresh 2.21.0 topology on every call.
+func newMessagingTopology2210() MessagingTopology {
+	t := newMessagingTopology2200()
+	t.QueueType = QueueTypeQuorum
+	for i := range t.Queues {
+		if t.Queues[i].Arguments == nil {
+			t.Queues[i].Arguments = map[string]interface{}{}
+		}
+		// A quorum queue drops a message after 20 failed deliveries by default; with no
+		// dead-letter exchange that would lose messages classic queues kept redelivering.
+		t.Queues[i].Arguments[queueArgDeliveryLimit] = int64(-1)
+	}
+	return t
+}
 
 // messagingTopology2170 is the platform's managed-RabbitMQ topology for platform version
 // 2.17.0: a SINGLE broker user (2.17.0 used one messaging credential, not the five-user 2.18.0

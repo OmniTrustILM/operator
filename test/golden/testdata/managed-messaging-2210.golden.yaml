@@ -1215,10 +1215,13 @@ metadata:
   name: ilm-messaging-default-queue-core
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1233,10 +1236,13 @@ metadata:
   name: ilm-messaging-default-queue-core-actions
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core.actions
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1251,10 +1257,13 @@ metadata:
   name: ilm-messaging-default-queue-core-audit-logs
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core.audit-logs
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1269,10 +1278,13 @@ metadata:
   name: ilm-messaging-default-queue-core-events
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core.events
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1287,10 +1299,13 @@ metadata:
   name: ilm-messaging-default-queue-core-notifications
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core.notifications
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1305,10 +1320,13 @@ metadata:
   name: ilm-messaging-default-queue-core-scheduler
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core.scheduler
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1323,10 +1341,13 @@ metadata:
   name: ilm-messaging-default-queue-core-validation
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: core.validation
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1341,10 +1362,13 @@ metadata:
   name: ilm-messaging-default-queue-provider-discovery-work
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: provider.discovery-work
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1359,10 +1383,13 @@ metadata:
   name: ilm-messaging-default-queue-provider-status-poll
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: provider.status-poll
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1378,12 +1405,14 @@ metadata:
   namespace: ilm
 spec:
   arguments:
+    x-delivery-limit: -1
     x-max-length: 1
     x-overflow: drop-head
   durable: true
   name: time-quality.config
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1399,12 +1428,14 @@ metadata:
   namespace: ilm
 spec:
   arguments:
+    x-delivery-limit: -1
     x-max-length: 1
     x-overflow: drop-head
   durable: true
   name: time-quality.config-request
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1419,10 +1450,13 @@ metadata:
   name: ilm-messaging-default-queue-time-quality-results
   namespace: ilm
 spec:
+  arguments:
+    x-delivery-limit: -1
   durable: true
   name: time-quality.results
   rabbitmqClusterReference:
     name: ilm-messaging
+  type: quorum
   vhost: /
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1442,6 +1476,9 @@ spec:
   rabbitmq:
     additionalConfig: |
       management.path_prefix = /mq
+      quorum_queue.continuous_membership_reconciliation.enabled = true
+      quorum_queue.continuous_membership_reconciliation.target_group_size = 3
+      raft.wal_max_size_bytes = 33554432
   replicas: 1
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -1535,6 +1572,7 @@ metadata:
   name: ilm-messaging-default-vhost
   namespace: ilm
 spec:
+  defaultQueueType: quorum
   name: /
   rabbitmqClusterReference:
     name: ilm-messaging

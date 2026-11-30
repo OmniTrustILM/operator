@@ -742,6 +742,7 @@ spec:
 	platformVersionMatrixUpgradeSpecs()
 	platformVersionMatrixPreviewSpecs()
 	platformVersionMatrixMigrationSpecs()
+	platformVersionMatrixQuorumSpecs()
 })
 
 // -------------------------------------------------------------------------
