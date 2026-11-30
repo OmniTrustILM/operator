@@ -212,18 +212,16 @@ var socketTimeoutSources = []struct {
 
 // mapSocketTimeout carries the chart's database socket timeout over (see socketTimeoutSources).
 // A value admission refuses (not a whole number from 1 to maxSocketTimeoutSeconds) is flagged
-// instead, and so is a lower-precedence value that differs from the one taken. Notes never
-// repeat the values.
+// instead, and so is a lower-precedence value that differs from the one taken, and a chart-local
+// value that now also applies to the other component. Notes never repeat the values.
 func (r *Result) mapSocketTimeout(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	chosen := ""
 	var chosenValue interface{}
-	for _, src := range socketTimeoutSources {
-		m := values
-		for _, k := range src.keys {
-			m = mapOf(m[k])
-		}
-		v := m["socketTimeoutSeconds"]
+	unsetLocal := false
+	for i, src := range socketTimeoutSources {
+		v := nestedValue(values, src.keys, "socketTimeoutSeconds")
 		if v == nil || v == "" {
+			unsetLocal = unsetLocal || i > 0
 			continue
 		}
 		if chosen == "" {
@@ -240,10 +238,23 @@ func (r *Result) mapSocketTimeout(values vals, spec *otilmv1alpha1.PlatformSpec)
 	}
 	if n, ok := intOf(chosenValue); ok && isWholeNumber(chosenValue) && n >= 1 && n <= maxSocketTimeoutSeconds {
 		spec.Database.SocketTimeoutSeconds = &n
+		if chosen != socketTimeoutSources[0].path && unsetLocal {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"%s: the chart applied it to one component only; spec.database.socketTimeoutSeconds applies it to Core and the scheduler", chosen))
+		}
 		return
 	}
 	r.customization = append(r.customization, fmt.Sprintf(
 		"%s: not carried over; spec.database.socketTimeoutSeconds takes a whole number from 1 to %d", chosen, maxSocketTimeoutSeconds))
+}
+
+// nestedValue returns values[keys...][leaf], or nil when any level is missing.
+func nestedValue(values vals, keys []string, leaf string) interface{} {
+	m := values
+	for _, k := range keys {
+		m = mapOf(m[k])
+	}
+	return m[leaf]
 }
 
 // flagUnmappedDatabaseKeys reports every key of Core's own database block other than

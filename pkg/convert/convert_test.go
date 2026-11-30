@@ -218,8 +218,8 @@ func TestConvert_SocketTimeoutSeconds(t *testing.T) {
 }
 
 // TestConvert_PerChartSocketTimeouts asserts the chart's precedence (global, then the chart's
-// own value) and that the single operator field takes Core's value over the scheduler's,
-// with a note when a value it cannot hold differs.
+// own value) and that the single operator field takes Core's value over the scheduler's, with a
+// note when a value it cannot hold differs or when one component's own value now applies to both.
 func TestConvert_PerChartSocketTimeouts(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -228,8 +228,8 @@ func TestConvert_PerChartSocketTimeouts(t *testing.T) {
 		note   bool
 	}{
 		{name: "global wins", values: "global:\n  database:\n    host: db\n    socketTimeoutSeconds: 30\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 30, note: true},
-		{name: "Core's own value", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 40},
-		{name: "scheduler's own value", values: "global:\n  database:\n    host: db\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 50},
+		{name: "Core's own value", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\n", want: 40, note: true},
+		{name: "scheduler's own value", values: "global:\n  database:\n    host: db\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 50, note: true},
 		{name: "Core over scheduler", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\nschedulerService:\n  database:\n    socketTimeoutSeconds: 50\n", want: 40, note: true},
 		{name: "equal values", values: "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\nschedulerService:\n  database:\n    socketTimeoutSeconds: 40\n", want: 40},
 	}
