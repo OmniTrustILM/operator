@@ -17,13 +17,10 @@ package platform
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -82,23 +79,23 @@ func (r *Reconciler) liveQueueTypes(ctx context.Context, p *otilmv1alpha1.Platfo
 	return live, nil
 }
 
-// Names of the temporary objects that hold messages while queues are re-declared. The alternate
-// exchange policy routes anything the platform's exchanges cannot route (a remote proxy publishing
-// to a queue that is momentarily gone) into the hold queue, which is classic so it can be deleted
-// only while empty.
+// Holding messages while a queue is re-declared: each converted queue gets its own classic hold
+// queue, bound with the converted queue's bindings before the converted queue is unbound, so
+// everything routed to it while it is gone waits there and goes back to it afterwards.
 const (
-	conversionHoldName   = "ilm-operator.conversion-hold"
-	conversionPolicyName = "ilm-operator-conversion-hold"
-	// conversionPolicyPriority outranks a policy a user may have put on the same exchanges.
-	conversionPolicyPriority = 100
-	// Headers marking a message the conversion moved out of a queue into the hold: the queue it
-	// returns to, and the conversion's token, without which the queue header is not trusted.
-	headerHeldQueue = "x-otilm-held-queue"
-	headerHeldToken = "x-otilm-held-token" //nolint:gosec // G101: a header name, not a credential
+	holdQueuePrefix = "ilm-operator.hold."
 	// conversionMovesPerPass bounds the messages one reconcile moves, so a long queue spreads its
 	// move across passes instead of holding a reconcile open.
 	conversionMovesPerPass = 200
 )
+
+// brokerMoverFactory connects to a broker over AMQP: the host, AMQP port, vhost and credentials.
+type brokerMoverFactory func(host string, port int32, vhost, username, password string) (rabbitmq.Mover, error)
+
+// holdQueueFor names the hold queue of a converted queue.
+func holdQueueFor(queue string) string {
+	return holdQueuePrefix + queue
+}
 
 // Queue argument names and values the conversion declares.
 const (
@@ -113,6 +110,19 @@ type conversionTarget struct {
 	admin rabbitmq.BrokerAdmin
 	vhost string
 	topo  bom.MessagingTopology
+	// dial connects over AMQP to move messages.
+	dial func() (rabbitmq.Mover, error)
+}
+
+// move moves up to conversionMovesPerPass messages from one queue to another over its own
+// connection and reports whether the source is empty.
+func (t conversionTarget) move(ctx context.Context, from, to string) (bool, error) {
+	mover, err := t.dial()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = mover.Close() }()
+	return mover.Move(ctx, from, to, conversionMovesPerPass)
 }
 
 // convertQueuesInPlace runs the conversion's next step and reports whether it is complete. Each
@@ -161,7 +171,20 @@ func (r *Reconciler) conversionTarget(ctx context.Context, p *otilmv1alpha1.Plat
 	if err != nil {
 		return conversionTarget{}, err
 	}
-	return conversionTarget{admin: admin, vhost: platformbuilder.ManagedVirtualHostFor(p, target), topo: target.Messaging}, nil
+	vhost := platformbuilder.ManagedVirtualHostFor(p, target)
+	dial := r.BrokerMovers
+	if dial == nil {
+		dial = rabbitmq.DialMover
+	}
+	conn := platformbuilder.ResolveMessagingConnection(p)
+	host := fmt.Sprintf("%s.%s.svc", conn.Host, p.Namespace)
+	return conversionTarget{admin: admin, vhost: vhost, topo: target.Messaging, dial: func() (rabbitmq.Mover, error) {
+		username, password, err := r.brokerAdministratorCredentials(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return dial(host, conn.Port, vhost, username, password)
+	}}, nil
 }
 
 // stopCoreForConversion fences Core and reports whether its pods are gone. Core is the drain's
@@ -249,12 +272,8 @@ func (r *Reconciler) captureConversionBindings(ctx context.Context, p *otilmv1al
 	if err != nil {
 		return err
 	}
-	token, err := randomToken()
-	if err != nil {
-		return err
-	}
 	previous := *conv
-	conv.DynamicQueues, conv.PreservedBindings, conv.HoldToken, conv.BindingsCaptured = converted, preserved, token, true
+	conv.DynamicQueues, conv.PreservedBindings, conv.BindingsCaptured = converted, preserved, true
 	if err := r.writeStatus(ctx, p); err != nil {
 		*conv = previous
 		return err
@@ -328,17 +347,11 @@ func (r *Reconciler) dynamicQueues(ctx context.Context, p *otilmv1alpha1.Platfor
 	return dynamic, nil
 }
 
-// deleteQueuesToConvert installs the hold, empties and deletes every queue to convert, and records
+// deleteQueuesToConvert empties and deletes every queue to convert, and records
 // once everything is gone. A queue already of the target type is never deleted.
 func (r *Reconciler) deleteQueuesToConvert(ctx context.Context, p *otilmv1alpha1.Platform, t conversionTarget) error {
 	conv := p.Status.Upgrade.QueueConversion
-	if err := installConversionHold(ctx, t); err != nil {
-		return err
-	}
-	names := slices.Clone(conv.Queues)
-	for _, d := range conv.DynamicQueues {
-		names = append(names, d.Name)
-	}
+	names := convertedNames(conv)
 	states, err := t.admin.Queues(ctx, t.vhost)
 	if err != nil {
 		return err
@@ -385,7 +398,7 @@ func deleteDynamicQueues(ctx context.Context, t conversionTarget, conv *otilmv1a
 			continue
 		}
 		left++
-		if _, err := emptyAndDeleteQueue(ctx, t, conv.HoldToken, s); err != nil {
+		if _, err := emptyAndDeleteQueue(ctx, t, conv, s); err != nil {
 			return left, err
 		}
 	}
@@ -426,7 +439,7 @@ func (r *Reconciler) deleteTopologyQueue(ctx context.Context, p *otilmv1alpha1.P
 		return false, err
 	}
 	if s, exists := byName[queue]; exists && queueType(s) != t.topo.QueueType {
-		gone, err := emptyAndDeleteQueue(ctx, t, p.Status.Upgrade.QueueConversion.HoldToken, s)
+		gone, err := emptyAndDeleteQueue(ctx, t, p.Status.Upgrade.QueueConversion, s)
 		if err != nil || !gone {
 			return false, err
 		}
@@ -530,63 +543,90 @@ func topologyObjectsFor(p *otilmv1alpha1.Platform, queue string) (client.Object,
 	return queueObj, bindings
 }
 
-// installConversionHold declares the hold exchange and queue and points the platform's exchanges
-// at it as their alternate exchange. Every call re-asserts all three.
-func installConversionHold(ctx context.Context, t conversionTarget) error {
-	if err := t.admin.DeclareExchange(ctx, t.vhost, conversionHoldName, "fanout"); err != nil {
-		return err
+// holdBindings are the bindings a converted queue's hold queue takes over while the queue is gone:
+// the topology's own bindings to it and the runtime ones captured for it.
+func holdBindings(t conversionTarget, conv *otilmv1alpha1.QueueConversionStatus, queue string) ([]rabbitmq.Binding, error) {
+	var bindings []rabbitmq.Binding
+	for _, b := range t.topo.Bindings {
+		if b.Destination == queue {
+			bindings = append(bindings, rabbitmq.Binding{Source: b.Source, Destination: holdQueueFor(queue), RoutingKey: b.RoutingKey})
+		}
 	}
-	if err := t.admin.DeclareQueue(ctx, t.vhost, conversionHoldName, map[string]any{queueArgType: queueTypeClassic}); err != nil {
-		return err
+	for _, pb := range conv.PreservedBindings {
+		if pb.Destination != queue {
+			continue
+		}
+		b, err := brokerBinding(pb)
+		if err != nil {
+			return nil, err
+		}
+		b.Destination = holdQueueFor(queue)
+		bindings = append(bindings, b)
 	}
-	if err := t.admin.CreateBinding(ctx, t.vhost, rabbitmq.Binding{Source: conversionHoldName, Destination: conversionHoldName}); err != nil {
-		return err
-	}
-	names := make([]string, 0, len(t.topo.Exchanges))
-	for _, e := range t.topo.Exchanges {
-		names = append(names, regexp.QuoteMeta(e.Name))
-	}
-	return t.admin.PutPolicy(ctx, t.vhost, conversionPolicyName, rabbitmq.Policy{
-		Pattern: "^(" + strings.Join(names, "|") + ")$", ApplyTo: "exchanges", Priority: conversionPolicyPriority,
-		Definition: map[string]any{"alternate-exchange": conversionHoldName},
-	})
+	return bindings, nil
 }
 
-// emptyAndDeleteQueue empties a queue and deletes it, reporting whether it is gone. Its bindings
-// are removed first, so anything published for it from then on goes to the hold. A queue with a
-// consumer attached (a connected remote proxy) is left to that consumer to drain; only a queue no
-// one consumes has its messages moved into the hold, one at a time. It is deleted once it holds no
-// ready and no unacknowledged message, and the delete is if-empty.
-func emptyAndDeleteQueue(ctx context.Context, t conversionTarget, token string, s rabbitmq.QueueState) (bool, error) {
-	bindings, err := t.admin.QueueBindings(ctx, t.vhost, s.Name)
+// emptyAndDeleteQueue moves a queue's routing onto its hold queue, empties it and deletes it,
+// reporting whether it is gone. The hold queue is bound with the queue's bindings before the queue
+// is unbound, so a message routed to it lands in the hold whatever else its key matches. A queue
+// with a consumer attached (a connected remote proxy) is left to that consumer to drain; only a
+// queue no one consumes has its messages moved, over AMQP, each one acknowledged only once its
+// copy is confirmed. It is deleted once it holds no ready and no unacknowledged message, if-empty.
+func emptyAndDeleteQueue(ctx context.Context, t conversionTarget, conv *otilmv1alpha1.QueueConversionStatus, s rabbitmq.QueueState) (bool, error) {
+	if err := ensureHoldQueue(ctx, t, conv, s.Name); err != nil {
+		return false, err
+	}
+	if err := unbindQueue(ctx, t, s.Name); err != nil {
+		return false, err
+	}
+	if s.MessagesUnacked > 0 || (s.MessagesReady > 0 && s.Consumers > 0) {
+		return false, nil // its consumer is still settling or draining it
+	}
+	if s.MessagesReady > 0 {
+		_, err := t.move(ctx, s.Name, holdQueueFor(s.Name))
+		return false, err // deleted on a later pass, from a fresh listing
+	}
+	err := t.admin.DeleteQueue(ctx, t.vhost, s.Name, true)
+	var bErr *rabbitmq.Error
+	if errors.As(err, &bErr) && bErr.StatusCode == http.StatusBadRequest {
+		return false, nil // a message arrived after the listing: emptied again on the next pass
+	}
+	return err == nil, err
+}
+
+// ensureHoldQueue declares a converted queue's classic hold queue and binds it with the queue's
+// bindings. Both are idempotent.
+func ensureHoldQueue(ctx context.Context, t conversionTarget, conv *otilmv1alpha1.QueueConversionStatus, queue string) error {
+	if err := t.admin.DeclareQueue(ctx, t.vhost, holdQueueFor(queue), map[string]any{queueArgType: queueTypeClassic}); err != nil {
+		return err
+	}
+	bindings, err := holdBindings(t, conv, queue)
 	if err != nil {
-		return false, ignoreMissingQueue(err)
+		return err
+	}
+	for _, b := range bindings {
+		if err := t.admin.CreateBinding(ctx, t.vhost, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unbindQueue removes every binding of a queue but the default exchange's.
+func unbindQueue(ctx context.Context, t conversionTarget, queue string) error {
+	bindings, err := t.admin.QueueBindings(ctx, t.vhost, queue)
+	if err != nil {
+		return ignoreMissingQueue(err)
 	}
 	for _, b := range bindings {
 		if b.Source == "" {
 			continue
 		}
 		if err := t.admin.DeleteBinding(ctx, t.vhost, b); err != nil {
-			return false, err
+			return err
 		}
 	}
-	if s.MessagesUnacked > 0 || (s.MessagesReady > 0 && s.Consumers > 0) {
-		return false, nil // its consumer is still settling or draining it
-	}
-	if s.MessagesReady > 0 {
-		if _, err := moveMessages(ctx, t, s.Name, false, func(m *rabbitmq.Message) (string, rabbitmq.Message) {
-			return conversionHoldName, holdCopy(m, s.Name, token)
-		}); err != nil {
-			return false, err
-		}
-		return false, nil // deleted on a later pass, from a fresh listing
-	}
-	err = t.admin.DeleteQueue(ctx, t.vhost, s.Name, true)
-	var bErr *rabbitmq.Error
-	if errors.As(err, &bErr) && bErr.StatusCode == http.StatusBadRequest {
-		return false, nil // a message arrived after the listing: emptied again on the next pass
-	}
-	return err == nil, err
+	return nil
 }
 
 // ignoreMissingQueue treats a queue that is already gone as nothing to do.
@@ -598,119 +638,30 @@ func ignoreMissingQueue(err error) error {
 	return err
 }
 
-// moveMessages moves up to conversionMovesPerPass messages out of a queue no one consumes, at
-// least once: each one is read and left in place, its copy published, and only then removed. It
-// reports whether the queue is empty; a queue that no longer exists is empty. With dropUnrouted, a
-// copy the broker cannot route anywhere is dropped (when it leaves the hold: the broker would have
-// dropped it on arrival had the hold not caught it); otherwise an unrouted copy stops the move and
-// the original stays.
-func moveMessages(ctx context.Context, t conversionTarget, queue string, dropUnrouted bool, route func(*rabbitmq.Message) (string, rabbitmq.Message)) (bool, error) {
-	for range conversionMovesPerPass {
-		m, err := t.admin.PeekMessage(ctx, t.vhost, queue)
-		if err != nil {
-			return ignoreMissingQueue(err) == nil, ignoreMissingQueue(err)
-		}
-		if m == nil {
-			return true, nil
-		}
-		exchange, copied := route(m)
-		routed, err := t.admin.Publish(ctx, t.vhost, exchange, copied)
-		if err != nil {
-			return false, err
-		}
-		if !routed && !dropUnrouted {
-			return false, fmt.Errorf("a message moved out of queue %q was not routed to the hold queue", queue)
-		}
-		if !routed {
-			log.FromContext(ctx).Info("messaging queue conversion: a held message has no route any more and is dropped")
-		}
-		if err := t.admin.DropMessage(ctx, t.vhost, queue); err != nil {
-			return false, err
-		}
-	}
-	return false, nil
-}
-
-// holdCopy is a message moved into the hold, marked with the queue it came from and the
-// conversion's token.
-func holdCopy(m *rabbitmq.Message, queue, token string) rabbitmq.Message {
-	props := withoutUserID(m.Properties)
-	headers := cloneMap(mapValue(props["headers"]))
-	headers[headerHeldQueue] = queue
-	headers[headerHeldToken] = token
-	props["headers"] = headers
-	return rabbitmq.Message{RoutingKey: m.RoutingKey, Properties: props, Payload: m.Payload}
-}
-
-// releaseCopy is a held message returned to where it belongs. One the conversion moved carries
-// its queue and the conversion's token, and goes straight back to that queue; any other message
-// was caught by the alternate exchange and is published again with its own exchange and routing
-// key.
-func releaseCopy(m *rabbitmq.Message, token string) (string, rabbitmq.Message) {
-	props := withoutUserID(m.Properties)
-	headers := cloneMap(mapValue(props["headers"]))
-	exchange, routingKey := m.Exchange, m.RoutingKey
-	if queue, held := headers[headerHeldQueue].(string); held && token != "" && headers[headerHeldToken] == token {
-		exchange, routingKey = "", queue
-		delete(headers, headerHeldQueue)
-		delete(headers, headerHeldToken)
-	}
-	if exchange == conversionHoldName {
-		exchange, routingKey = "", "" // only a forged copy points back at the hold: it has no route
-	}
-	if len(headers) == 0 {
-		delete(props, "headers")
-	} else {
-		props["headers"] = headers
-	}
-	return exchange, rabbitmq.Message{RoutingKey: routingKey, Properties: props, Payload: m.Payload}
-}
-
 // restoreAfterConversion declares the runtime queues with the target type, re-creates the captured
-// bindings, verifies both on the broker, removes the alternate exchange, returns the held messages
-// and deletes the hold. It reports whether all of that is done; every step may be repeated, so a
-// restart at any point resumes it.
+// bindings and verifies both on the broker, then unbinds each hold queue, moves its messages back
+// to its queue and deletes it. It reports whether all of that is done; every step may be repeated,
+// so a restart at any point resumes it. Between a queue being bound again and its hold being
+// unbound, a message can reach both: the move is at least once.
 func (r *Reconciler) restoreAfterConversion(ctx context.Context, p *otilmv1alpha1.Platform, t conversionTarget) (bool, error) {
 	conv := p.Status.Upgrade.QueueConversion
-	for _, d := range conv.DynamicQueues {
-		args, err := jsonMap(d.Arguments)
-		if err != nil {
-			return false, err
-		}
-		if args == nil {
-			args = map[string]any{}
-		}
-		args[queueArgType] = t.topo.QueueType
-		if err := t.admin.DeclareQueue(ctx, t.vhost, d.Name, args); err != nil {
-			return false, err
-		}
-	}
-	for _, pb := range conv.PreservedBindings {
-		b, err := brokerBinding(pb)
-		if err != nil {
-			return false, err
-		}
-		if err := t.admin.CreateBinding(ctx, t.vhost, b); err != nil {
-			return false, err
-		}
+	if err := redeclareRuntimeQueues(ctx, t, conv); err != nil {
+		return false, err
 	}
 	if err := verifyConversion(ctx, t, conv); err != nil {
 		return false, err
 	}
-	if err := t.admin.DeletePolicy(ctx, t.vhost, conversionPolicyName); err != nil {
-		return false, err
-	}
-	empty, err := moveMessages(ctx, t, conversionHoldName, true, func(m *rabbitmq.Message) (string, rabbitmq.Message) {
-		return releaseCopy(m, conv.HoldToken)
-	})
-	if err != nil || !empty {
-		return false, err
-	}
-	if err := t.admin.DeleteQueue(ctx, t.vhost, conversionHoldName, true); err != nil {
-		return false, err
-	}
-	if err := t.admin.DeleteExchange(ctx, t.vhost, conversionHoldName); err != nil {
-		return false, err
+	for _, q := range convertedNames(conv) {
+		if err := unbindQueue(ctx, t, holdQueueFor(q)); err != nil {
+			return false, err
+		}
+		empty, err := t.move(ctx, holdQueueFor(q), q)
+		if err != nil || !empty {
+			return false, err
+		}
+		if err := t.admin.DeleteQueue(ctx, t.vhost, holdQueueFor(q), true); err != nil {
+			return false, err
+		}
 	}
 	conv.Restored = true
 	if err := r.writeStatus(ctx, p); err != nil {
@@ -721,6 +672,43 @@ func (r *Reconciler) restoreAfterConversion(ctx context.Context, p *otilmv1alpha
 	return true, nil
 }
 
+// redeclareRuntimeQueues declares the runtime queues with the target type and their own arguments,
+// and re-creates the captured bindings.
+func redeclareRuntimeQueues(ctx context.Context, t conversionTarget, conv *otilmv1alpha1.QueueConversionStatus) error {
+	for _, d := range conv.DynamicQueues {
+		args, err := jsonMap(d.Arguments)
+		if err != nil {
+			return err
+		}
+		if args == nil {
+			args = map[string]any{}
+		}
+		args[queueArgType] = t.topo.QueueType
+		if err := t.admin.DeclareQueue(ctx, t.vhost, d.Name, args); err != nil {
+			return err
+		}
+	}
+	for _, pb := range conv.PreservedBindings {
+		b, err := brokerBinding(pb)
+		if err != nil {
+			return err
+		}
+		if err := t.admin.CreateBinding(ctx, t.vhost, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// convertedNames lists every queue the conversion re-declares.
+func convertedNames(conv *otilmv1alpha1.QueueConversionStatus) []string {
+	names := slices.Clone(conv.Queues)
+	for _, d := range conv.DynamicQueues {
+		names = append(names, d.Name)
+	}
+	return names
+}
+
 // verifyConversion checks on the broker that every converted queue has the target type and that
 // every captured binding is back.
 func verifyConversion(ctx context.Context, t conversionTarget, conv *otilmv1alpha1.QueueConversionStatus) error {
@@ -729,10 +717,7 @@ func verifyConversion(ctx context.Context, t conversionTarget, conv *otilmv1alph
 		return err
 	}
 	byName := queuesByName(states)
-	names := slices.Clone(conv.Queues)
-	for _, d := range conv.DynamicQueues {
-		names = append(names, d.Name)
-	}
+	names := convertedNames(conv)
 	for _, q := range names {
 		if s, ok := byName[q]; !ok || queueType(s) != t.topo.QueueType {
 			return fmt.Errorf("the broker does not report queue %q as %s yet", q, t.topo.QueueType)
@@ -823,15 +808,6 @@ func convertedQueue(s rabbitmq.QueueState) (otilmv1alpha1.ConvertedQueue, error)
 	return cq, nil
 }
 
-// randomToken returns a fresh random hex token.
-func randomToken() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("generating the queue conversion's hold token: %w", err)
-	}
-	return hex.EncodeToString(b), nil
-}
-
 // declaredBindings indexes the topology's own bindings.
 func declaredBindings(topo bom.MessagingTopology) map[string]bool {
 	declared := make(map[string]bool, len(topo.Bindings))
@@ -877,19 +853,6 @@ func jsonMap(j *apiextensionsv1.JSON) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
-}
-
-// withoutUserID copies message properties without the user-id: the broker validates it against
-// the publishing user, so a copy the operator publishes cannot carry another user's.
-func withoutUserID(props map[string]any) map[string]any {
-	out := cloneMap(props)
-	delete(out, "user_id")
-	return out
-}
-
-func mapValue(v any) map[string]any {
-	m, _ := v.(map[string]any)
-	return m
 }
 
 func cloneMap(m map[string]any) map[string]any {

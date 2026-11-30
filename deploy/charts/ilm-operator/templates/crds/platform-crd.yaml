@@ -8649,11 +8649,6 @@ spec:
                           - name
                           type: object
                         type: array
-                      holdToken:
-                        description: |-
-                          HoldToken marks the messages the conversion itself moved into the hold, so a header a
-                          publisher set can never steer where a held message is returned.
-                        type: string
                       preservedBindings:
                         description: |-
                           PreservedBindings are the bindings on the converted queues that the topology does not

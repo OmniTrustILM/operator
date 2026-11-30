@@ -97,6 +97,9 @@ func conversionFixture(t *testing.T, p *otilmv1alpha1.Platform, broker rabbitmq.
 	objs = append(objs, declaredTargetTopology(atSourceVersion(p))...)
 	r, _ := cutoverReconciler(t, p, interceptor.Funcs{}, objs...)
 	r.BrokerAdmins = func(string, string, string) rabbitmq.BrokerAdmin { return broker }
+	if b, ok := broker.(*memBroker); ok {
+		r.BrokerMovers = b.mover()
+	}
 	return r
 }
 
@@ -153,12 +156,15 @@ func runConversion(t *testing.T, r *Reconciler, b *memBroker, during func(*otilm
 func TestQueueConversionRestoresDynamicBindings(t *testing.T) {
 	p := conversionPlatform(t)
 	b := classicBroker(t)
+	// A queue outside the topology whose binding overlaps core's proxy replies.
+	b.addQueue("audit-tap", "")
+	b.bind(exchangeIlmProxy, "topic", "audit-tap", "proxymessage.#")
 	r := conversionFixture(t, p, b)
 
 	published := false
 	got := runConversion(t, r, b, func(*otilmv1alpha1.Platform) {
 		if _, _, exists := b.queueState(coreQueue); !exists && !published {
-			assert.True(t, b.publish(exchangeIlmProxy, proxyResponseKey, conversionPayload), "the hold catches it")
+			assert.True(t, b.publish(exchangeIlmProxy, proxyResponseKey, conversionPayload), "core's hold takes it")
 			published = true
 		}
 	})
@@ -190,9 +196,12 @@ func TestQueueConversionRestoresDynamicBindings(t *testing.T) {
 		_, payloads, _ := b.queueState(queue)
 		assert.Equal(t, want, payloads, queue)
 	}
-	_, _, holdLeft := b.queueState(conversionHoldName)
-	assert.False(t, holdLeft, "the hold queue is removed")
-	assert.Empty(t, b.policies, "the alternate exchange policy is removed")
+	for _, q := range append(conv.Queues, proxyQueue, instanceQueue) {
+		_, _, holdLeft := b.queueState(holdQueueFor(q))
+		assert.False(t, holdLeft, "the hold queue of %s is removed", q)
+	}
+	_, tapped, _ := b.queueState("audit-tap")
+	assert.Equal(t, []string{conversionPayload}, tapped, "an overlapping queue keeps its own copy")
 }
 
 // TestQueueConversionResumesAfterPartialDeletion: an operator restarted mid-deletion finds a queue
@@ -200,7 +209,7 @@ func TestQueueConversionRestoresDynamicBindings(t *testing.T) {
 func TestQueueConversionResumesAfterPartialDeletion(t *testing.T) {
 	p := conversionPlatform(t)
 	conv := p.Status.Upgrade.QueueConversion
-	conv.BindingsCaptured, conv.HoldToken = true, "tok"
+	conv.BindingsCaptured = true
 	b := classicBroker(t)
 	b.addQueue(coreQueue, bom.QueueTypeQuorum, "keep")
 
@@ -349,34 +358,6 @@ func TestQueueConversionWithholdsQuorumTopologyUntilDeleted(t *testing.T) {
 	assert.Empty(t, conversionWithheld(p))
 }
 
-// TestHeldMessageKeepsItsRoute: a message the conversion moved returns to its queue without the
-// hold's headers; one the alternate exchange caught keeps its own route; and a publisher's own
-// copy of the hold's headers, without the conversion's token, steers nothing.
-func TestHeldMessageKeepsItsRoute(t *testing.T) {
-	original := &rabbitmq.Message{Exchange: exchangeIlm, RoutingKey: queueTimeQuality,
-		Properties: map[string]any{"headers": map[string]any{"a": "b"}, "delivery_mode": float64(2), "user_id": "core"}, Payload: "eA=="}
-	held := holdCopy(original, queueTimeQuality, "tok")
-	held.Exchange = conversionHoldName
-	assert.NotContains(t, held.Properties, "user_id", "the operator cannot publish under another user's id")
-
-	exchange, released := releaseCopy(&held, "tok")
-	assert.Equal(t, "", exchange, "back through the default exchange")
-	assert.Equal(t, rabbitmq.Message{RoutingKey: queueTimeQuality, Payload: "eA==",
-		Properties: map[string]any{"headers": map[string]any{"a": "b"}, "delivery_mode": float64(2)}}, released)
-
-	caught := &rabbitmq.Message{Exchange: exchangeIlmProxy, RoutingKey: proxyResponseKey}
-	exchange, released = releaseCopy(caught, "tok")
-	assert.Equal(t, exchangeIlmProxy, exchange)
-	assert.Equal(t, proxyResponseKey, released.RoutingKey)
-	assert.NotContains(t, released.Properties, "headers")
-
-	spoofed := &rabbitmq.Message{Exchange: exchangeIlmProxy, RoutingKey: proxyResponseKey,
-		Properties: map[string]any{"headers": map[string]any{headerHeldQueue: "core.audit-logs", headerHeldToken: "guess"}}}
-	exchange, released = releaseCopy(spoofed, "tok")
-	assert.Equal(t, exchangeIlmProxy, exchange)
-	assert.Equal(t, proxyResponseKey, released.RoutingKey)
-}
-
 // TestPreservedBindingArgumentsRoundTrip: binding arguments survive the status record.
 func TestPreservedBindingArgumentsRoundTrip(t *testing.T) {
 	b := rabbitmq.Binding{Source: exchangeIlmProxy, Destination: coreQueue, RoutingKey: "k", Arguments: map[string]any{"x-match": "all"}}
@@ -504,6 +485,7 @@ func TestQueueConversionRetainsStaleQueueObject(t *testing.T) {
 	objs := append([]client.Object{administratorSecret(), core}, declaredTargetTopology(atSourceVersion(p))...)
 	r, _ := cutoverReconciler(t, p, funcs, objs...)
 	r.BrokerAdmins = func(string, string, string) rabbitmq.BrokerAdmin { return b }
+	r.BrokerMovers = b.mover()
 
 	runConversion(t, r, b, nil)
 

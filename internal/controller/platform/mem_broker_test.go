@@ -17,18 +17,22 @@ import (
 )
 
 // memBroker is an in-memory RabbitMQ vhost for the queue-conversion tests: queues with a type and
-// messages, exchanges with bindings (direct, topic and fanout routing), and alternate-exchange
-// policies. It models what the conversion relies on — an unroutable publish reaching the alternate
-// exchange with its original route, if-empty deletes, and a queue's bindings going with it — and
-// nothing more. Every method ignores the vhost.
+// messages, exchanges with bindings (direct, topic and fanout routing), and moves between queues.
+// It models what the conversion relies on — routing to every matching binding, if-empty
+// deletes, and a queue's bindings going with it — and nothing more. Every method ignores the vhost.
 type memBroker struct {
 	mu        sync.Mutex
 	queues    map[string]*memQueue
 	exchanges map[string]string
 	bindings  []rabbitmq.Binding
-	policies  map[string]rabbitmq.Policy
 	// failDeclare, when set, fails every queue declaration (a broker refusing the step).
 	failDeclare bool
+}
+
+// memMessage is one message: the routing key it was published with and its payload.
+type memMessage struct {
+	RoutingKey string
+	Payload    string
 }
 
 // memQueue is one queue: its type ("" is classic), arguments, messages (head first), attached
@@ -36,13 +40,13 @@ type memBroker struct {
 type memQueue struct {
 	typ       string
 	args      map[string]any
-	messages  []rabbitmq.Message
+	messages  []memMessage
 	consumers int64
 	unacked   int64
 }
 
 func newMemBroker() *memBroker {
-	return &memBroker{queues: map[string]*memQueue{}, exchanges: map[string]string{}, policies: map[string]rabbitmq.Policy{}}
+	return &memBroker{queues: map[string]*memQueue{}, exchanges: map[string]string{}}
 }
 
 // addQueue declares a queue of the given type holding the given payloads.
@@ -51,7 +55,7 @@ func (b *memBroker) addQueue(name, typ string, payloads ...string) {
 	defer b.mu.Unlock()
 	q := &memQueue{typ: typ}
 	for _, p := range payloads {
-		q.messages = append(q.messages, rabbitmq.Message{RoutingKey: name, Payload: p})
+		q.messages = append(q.messages, memMessage{RoutingKey: name, Payload: p})
 	}
 	b.queues[name] = q
 }
@@ -101,8 +105,9 @@ func (b *memBroker) hasProxyBinding(queue, key string) bool {
 
 // publish routes a message as a producer would.
 func (b *memBroker) publish(exchange, key, payload string) bool {
-	routed, _ := b.Publish(context.Background(), "", exchange, rabbitmq.Message{RoutingKey: key, Payload: payload})
-	return routed
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.route(exchange, memMessage{RoutingKey: key, Payload: payload})
 }
 
 func (b *memBroker) Queues(context.Context, string) ([]rabbitmq.QueueState, error) {
@@ -192,21 +197,6 @@ func (b *memBroker) DeleteBinding(_ context.Context, _ string, x rabbitmq.Bindin
 	return nil
 }
 
-func (b *memBroker) DeclareExchange(_ context.Context, _, name, kind string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.exchanges[name] = kind
-	return nil
-}
-
-func (b *memBroker) DeleteExchange(_ context.Context, _, name string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.exchanges, name)
-	b.bindings = slices.DeleteFunc(b.bindings, func(x rabbitmq.Binding) bool { return x.Source == name })
-	return nil
-}
-
 func (b *memBroker) DeclareQueue(_ context.Context, _, name string, args map[string]any) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -248,53 +238,38 @@ func (b *memBroker) DeleteQueue(_ context.Context, _, name string, ifEmpty bool)
 	return nil
 }
 
-func (b *memBroker) PutPolicy(_ context.Context, _, name string, p rabbitmq.Policy) error {
+// Move implements rabbitmq.Mover: messages go from the head of one queue to the tail of another.
+func (b *memBroker) Move(_ context.Context, from, to string, limit int) (bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.policies[name] = p
-	return nil
-}
-
-func (b *memBroker) DeletePolicy(_ context.Context, _, name string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.policies, name)
-	return nil
-}
-
-func (b *memBroker) PeekMessage(_ context.Context, _, queue string) (*rabbitmq.Message, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	q, ok := b.queues[queue]
+	src, ok := b.queues[from]
 	if !ok {
-		return nil, &rabbitmq.Error{StatusCode: http.StatusNotFound, Message: "no queue"}
+		return true, nil
 	}
-	if len(q.messages) == 0 {
-		return nil, nil
+	dst, ok := b.queues[to]
+	if !ok && len(src.messages) > 0 {
+		return false, &rabbitmq.Error{Message: "a moved message had no queue to go to"}
 	}
-	m := q.messages[0]
-	return &m, nil
+	for range limit {
+		if len(src.messages) == 0 {
+			return true, nil
+		}
+		dst.messages = append(dst.messages, src.messages[0])
+		src.messages = src.messages[1:]
+	}
+	return len(src.messages) == 0, nil
 }
 
-func (b *memBroker) DropMessage(_ context.Context, _, queue string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if q, ok := b.queues[queue]; ok && len(q.messages) > 0 {
-		q.messages = q.messages[1:]
-	}
-	return nil
+// Close implements rabbitmq.Mover.
+func (b *memBroker) Close() error { return nil }
+
+// mover returns the broker as the reconciler's AMQP mover factory.
+func (b *memBroker) mover() brokerMoverFactory {
+	return func(string, int32, string, string, string) (rabbitmq.Mover, error) { return b, nil }
 }
 
-func (b *memBroker) Publish(_ context.Context, _, exchange string, m rabbitmq.Message) (bool, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.route(exchange, exchange, m), nil
-}
-
-// route delivers m from exchange, falling back to the exchange's alternate exchange; the message
-// keeps the exchange it was originally published to.
-func (b *memBroker) route(original, exchange string, m rabbitmq.Message) bool {
-	m.Exchange = original
+// route delivers m to every queue a binding of exchange matches; "" is the default exchange.
+func (b *memBroker) route(exchange string, m memMessage) bool {
 	if exchange == "" {
 		if q, ok := b.queues[m.RoutingKey]; ok {
 			q.messages = append(q.messages, m)
@@ -312,15 +287,7 @@ func (b *memBroker) route(original, exchange string, m rabbitmq.Message) bool {
 			routed = true
 		}
 	}
-	if routed {
-		return true
-	}
-	for _, p := range b.policies {
-		if ae, ok := p.Definition["alternate-exchange"].(string); ok && policyMatches(p.Pattern, exchange) && ae != exchange {
-			return b.route(original, ae, m)
-		}
-	}
-	return false
+	return routed
 }
 
 // matches applies an exchange type's routing rule.
@@ -352,15 +319,4 @@ func topicMatches(pattern, words []string) bool {
 	default:
 		return len(words) > 0 && words[0] == pattern[0] && topicMatches(pattern[1:], words[1:])
 	}
-}
-
-// policyMatches understands the conversion's own "^(a|b)$" pattern shape.
-func policyMatches(pattern, name string) bool {
-	inner := strings.TrimSuffix(strings.TrimPrefix(pattern, "^("), ")$")
-	for _, alt := range strings.Split(inner, "|") {
-		if strings.ReplaceAll(alt, `\`, "") == name {
-			return true
-		}
-	}
-	return false
 }

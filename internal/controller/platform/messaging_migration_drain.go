@@ -349,18 +349,31 @@ func (r *Reconciler) sourceBrokerAdmin(ctx context.Context, p *otilmv1alpha1.Pla
 		return nil, errors.New("the managed broker has no administrator user to poll its management API as")
 	}
 
+	username, secretValue, err := r.brokerAdministratorCredentials(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return r.newBrokerAdmin()(endpoint, username, secretValue), nil
+}
+
+// brokerAdministratorCredentials reads the managed broker's administrator user from its generated
+// credentials Secret.
+//
+// SECURITY: the values are returned in memory for the length of the caller's use and go nowhere else.
+func (r *Reconciler) brokerAdministratorCredentials(ctx context.Context, p *otilmv1alpha1.Platform) (string, string, error) {
+	mq := platformbuilder.ResolveMessagingConnection(p)
 	var secret corev1.Secret
 	if err := r.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: mq.AdministratorCredentialsSecretName}, &secret); err != nil {
-		return nil, fmt.Errorf("reading the managed broker's administrator credentials Secret %q: %w",
+		return "", "", fmt.Errorf("reading the managed broker's administrator credentials Secret %q: %w",
 			mq.AdministratorCredentialsSecretName, err)
 	}
 	username := secret.Data[mq.UsernameKey]
 	secretValue := secret.Data[mq.PasswordKey]
 	if len(username) == 0 || len(secretValue) == 0 {
-		return nil, fmt.Errorf("the managed broker's administrator credentials Secret %q is incomplete",
+		return "", "", fmt.Errorf("the managed broker's administrator credentials Secret %q is incomplete",
 			mq.AdministratorCredentialsSecretName)
 	}
-	return r.newBrokerAdmin()(endpoint, string(username), string(secretValue)), nil
+	return string(username), string(secretValue), nil
 }
 
 // boundProxyQueues returns the queues currently bound to the source topology's PROXY

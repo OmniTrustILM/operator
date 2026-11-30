@@ -197,7 +197,9 @@ spec:
 						g.Expect(queues).To(HaveKey(name))
 						g.Expect(queues[name].Type).To(Equal("quorum"), name)
 					}
-					g.Expect(queues).NotTo(HaveKey("ilm-operator.conversion-hold"))
+					for name := range queues {
+						g.Expect(name).NotTo(HavePrefix("ilm-operator.hold."), "every hold queue is removed")
+					}
 				}, 5*time.Minute, 10*time.Second).Should(Succeed())
 
 				By("verifying the proxy's runtime bindings were restored and route again")

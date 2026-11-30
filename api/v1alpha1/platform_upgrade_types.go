@@ -116,10 +116,6 @@ type QueueConversionStatus struct {
 	// found when the bindings were captured.
 	// +optional
 	DynamicQueues []ConvertedQueue `json:"dynamicQueues,omitempty"`
-	// HoldToken marks the messages the conversion itself moved into the hold, so a header a
-	// publisher set can never steer where a held message is returned.
-	// +optional
-	HoldToken string `json:"holdToken,omitempty"`
 	// BindingsCaptured records that PreservedBindings was taken, before anything was deleted.
 	// +optional
 	BindingsCaptured bool `json:"bindingsCaptured,omitempty"`
