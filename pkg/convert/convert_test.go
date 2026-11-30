@@ -208,6 +208,10 @@ func TestConvert_SocketTimeoutSeconds(t *testing.T) {
 
 	spec = Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace).Platform.Spec
 	assert.Nil(t, spec.Database.SocketTimeoutSeconds)
+
+	r := Convert(decode(t, "global:\n  database:\n    host: db\n    socketTimeoutSeconds: 86401\n"), "ilm", testNamespace)
+	assert.Nil(t, r.Platform.Spec.Database.SocketTimeoutSeconds)
+	assert.Contains(t, strings.Join(r.customization, "\n"), "global.database.socketTimeoutSeconds")
 }
 
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every

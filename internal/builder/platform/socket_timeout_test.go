@@ -127,8 +127,19 @@ func TestSocketTimeoutLeavesMigrationsToAnOverriddenDatasource(t *testing.T) {
 	_, ok = envValue(sched.Env, liquibaseURLEnv)
 	assert.False(t, ok, "the scheduler's own JDBC_PASSWORD keeps Liquibase on the main datasource")
 
-	p.Spec.AdditionalEnv = []otilmv1alpha1.EnvVar{{Name: "JDBC_USERNAME", Value: "other"}}
-	p.Spec.Scheduler.SecretRefs = nil
+}
+
+// Entries the generated datasource env shadows do not change the datasource, so the migration
+// connection stays: fleet-wide env renders before it, and a component's plain credential env
+// before the generated Secret references.
+func TestSocketTimeoutIgnoresShadowedDatasourceEnv(t *testing.T) {
+	p := basePlatform()
+	p.Spec.Database.SocketTimeoutSeconds = ptr.To[int32](30)
+	p.Spec.AdditionalEnv = []otilmv1alpha1.EnvVar{{Name: "JDBC_URL", Value: "jdbc:postgresql://other/db"}}
+	p.Spec.Scheduler.Env = []otilmv1alpha1.EnvVar{{Name: "JDBC_USERNAME", Value: "other"}}
+
+	_, ok := envValue(ResolveCore(p).Env, flywayURLEnv)
+	assert.True(t, ok, "a fleet-wide JDBC_URL is shadowed by Core's generated one")
 	_, ok = envValue(ResolveScheduler(p).Env, liquibaseURLEnv)
-	assert.False(t, ok, "a fleet-wide JDBC_USERNAME keeps Liquibase on the main datasource")
+	assert.True(t, ok, "a plain JDBC_USERNAME is shadowed by the generated Secret reference")
 }

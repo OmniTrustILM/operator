@@ -278,10 +278,10 @@ func socketTimeoutQuery(p *otilmv1alpha1.Platform, w bom.WiringProfile) string {
 // spec.database.socketTimeoutSeconds is set: the same URL with the wiring's migration suffix
 // (no socket timeout), and the user/password by secretKeyRef from the database credentials
 // Secret, which Spring Boot requires alongside a migration URL. Nothing is rendered without the
-// timeout, or when the user overrides the component's datasource (its URL or credentials env),
-// so the migrations keep using the main connection.
+// timeout, or when the user's env takes the component's datasource over, so the migrations keep
+// using the main connection.
 func migrationEnv(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
-	if p.Spec.Database.SocketTimeoutSeconds == nil || overridesDatasource(p, spec, w) {
+	if p.Spec.Database.SocketTimeoutSeconds == nil || overridesDatasource(spec, w) {
 		return nil, nil
 	}
 	db := ResolveDatabaseConnection(p)
@@ -296,30 +296,36 @@ func migrationEnv(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, m
 	return env, refs
 }
 
-// overridesDatasource reports whether the user sets the database URL or credential env of a
-// component, fleet-wide or on the component itself (plain env or a keyed Secret/ConfigMap ref).
-func overridesDatasource(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, w bom.WiringProfile) bool {
-	names := []string{w.DatabaseURLEnv, w.DatabaseCred.UsernameEnv, w.DatabaseCred.PasswordEnv}
-	for _, e := range append(slices.Clone(p.Spec.AdditionalEnv), spec.Env...) {
-		if slices.Contains(names, e.Name) {
-			return true
-		}
+// overridesDatasource reports whether the user's env takes the component's datasource over. Only
+// entries that win in the rendered container count: a plain env JDBC_URL (rendered after the
+// generated one), and a keyed Secret/ConfigMap ref for the URL or credentials (rendered after
+// the generated Secret references). Fleet-wide env and plain credential env are shadowed.
+func overridesDatasource(spec otilmv1alpha1.ComponentSpec, w bom.WiringProfile) bool {
+	if slices.ContainsFunc(spec.Env, func(e otilmv1alpha1.EnvVar) bool { return e.Name == w.DatabaseURLEnv }) {
+		return true
 	}
+	names := []string{w.DatabaseURLEnv, w.DatabaseCred.UsernameEnv, w.DatabaseCred.PasswordEnv}
+	return slices.ContainsFunc(keyedRefEnvNames(spec), func(n string) bool { return slices.Contains(names, n) })
+}
+
+// keyedRefEnvNames lists the env var names a component's keyed Secret and ConfigMap refs set.
+func keyedRefEnvNames(spec otilmv1alpha1.ComponentSpec) []string {
+	var names []string
 	for _, ref := range spec.SecretRefs {
 		for _, k := range ref.Keys {
-			if k.EnvVar != nil && slices.Contains(names, *k.EnvVar) {
-				return true
+			if k.EnvVar != nil {
+				names = append(names, *k.EnvVar)
 			}
 		}
 	}
 	for _, ref := range spec.ConfigMapRefs {
 		for _, k := range ref.Keys {
-			if k.EnvVar != nil && slices.Contains(names, *k.EnvVar) {
-				return true
+			if k.EnvVar != nil {
+				names = append(names, *k.EnvVar)
 			}
 		}
 	}
-	return false
+	return names
 }
 
 // sharedCredSecretEnv returns the secretKeyRef wiring for the database and messaging

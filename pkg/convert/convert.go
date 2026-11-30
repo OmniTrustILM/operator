@@ -195,6 +195,9 @@ func (r *Result) mapHostName(values, global vals, spec *otilmv1alpha1.PlatformSp
 	}
 }
 
+// maxSocketTimeoutSeconds is the largest spec.database.socketTimeoutSeconds admission accepts.
+const maxSocketTimeoutSeconds = 86400
+
 // mapDatabase maps global.database onto spec.database (external mode). The password is
 // NEVER copied: it becomes a credentials.secretRef + a create-secret TODO.
 func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
@@ -229,9 +232,15 @@ func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
 			spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: true}
 		}
 	}
-	// The database socket timeout carries over as is (seconds, a positive integer).
-	if n, ok := intOf(db["socketTimeoutSeconds"]); ok && n > 0 {
-		spec.Database.SocketTimeoutSeconds = &n
+	// The database socket timeout carries over as is (seconds); a value admission refuses is
+	// flagged instead.
+	if v, set := db["socketTimeoutSeconds"]; set && v != nil && v != "" {
+		if n, ok := intOf(v); ok && n >= 1 && n <= maxSocketTimeoutSeconds {
+			spec.Database.SocketTimeoutSeconds = &n
+		} else {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"global.database.socketTimeoutSeconds: %v not carried over; spec.database.socketTimeoutSeconds takes 1 to %d", v, maxSocketTimeoutSeconds))
+		}
 	}
 }
 
