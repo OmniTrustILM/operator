@@ -169,30 +169,8 @@ func (r *Reconciler) conversionTarget(ctx context.Context, p *otilmv1alpha1.Plat
 // publishes and consumes on the queues about to be deleted. The cutover releases it at its Core
 // stage.
 func (r *Reconciler) stopCoreForConversion(ctx context.Context, p *otilmv1alpha1.Platform) (bool, error) {
-	kind := string(otilmv1alpha1.WorkloadKindDeployment)
-	if p.Spec.Core.WorkloadType == otilmv1alpha1.WorkloadKindStatefulSet {
-		kind = string(otilmv1alpha1.WorkloadKindStatefulSet)
-	}
-	if _, fenced := fencedWorkloadFor(p, coreDeploymentName); !fenced {
-		obj, err := workloadObject(kind)
-		if err != nil {
-			return false, err
-		}
-		entry := otilmv1alpha1.FencedWorkload{Name: coreDeploymentName, Kind: kind}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: coreDeploymentName}, obj); err != nil {
-			if !apierrors.IsNotFound(err) {
-				return false, fmt.Errorf("reading %s %q to stop it for the queue conversion: %w", kind, coreDeploymentName, err)
-			}
-			entry.Absent = true
-		} else {
-			entry.Replicas = workloadReplicaCount(obj)
-		}
-		u := p.Status.Upgrade
-		u.Fenced = append(u.Fenced, entry)
-		if err := r.writeStatus(ctx, p); err != nil {
-			u.Fenced = u.Fenced[:len(u.Fenced)-1]
-			return false, err
-		}
+	if err := r.recordCoreFence(ctx, p); err != nil {
+		return false, err
 	}
 	if err := r.enforceMigrationFence(ctx, p); err != nil {
 		return false, err
@@ -211,6 +189,38 @@ func (r *Reconciler) stopCoreForConversion(ctx context.Context, p *otilmv1alpha1
 	return workloadObservedReplicas(obj) == 0, nil
 }
 
+// recordCoreFence adds Core to the fence's record, at the replica count it is restored to, unless
+// it is already there.
+func (r *Reconciler) recordCoreFence(ctx context.Context, p *otilmv1alpha1.Platform) error {
+	if _, fenced := fencedWorkloadFor(p, coreDeploymentName); fenced {
+		return nil
+	}
+	kind := string(otilmv1alpha1.WorkloadKindDeployment)
+	if p.Spec.Core.WorkloadType == otilmv1alpha1.WorkloadKindStatefulSet {
+		kind = string(otilmv1alpha1.WorkloadKindStatefulSet)
+	}
+	obj, err := workloadObject(kind)
+	if err != nil {
+		return err
+	}
+	entry := otilmv1alpha1.FencedWorkload{Name: coreDeploymentName, Kind: kind}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: coreDeploymentName}, obj); err != nil {
+		if !apierrors.IsNotFound(err) {
+			return fmt.Errorf("reading %s %q to stop it for the queue conversion: %w", kind, coreDeploymentName, err)
+		}
+		entry.Absent = true
+	} else {
+		entry.Replicas = workloadReplicaCount(obj)
+	}
+	u := p.Status.Upgrade
+	u.Fenced = append(u.Fenced, entry)
+	if err := r.writeStatus(ctx, p); err != nil {
+		u.Fenced = u.Fenced[:len(u.Fenced)-1]
+		return err
+	}
+	return nil
+}
+
 // captureConversionBindings records, once and before anything is deleted, every binding on the
 // queues to convert that the topology does not declare, the runtime queues converted with them,
 // and the token that marks the messages the conversion moves into the hold.
@@ -225,8 +235,6 @@ func (r *Reconciler) captureConversionBindings(ctx context.Context, p *otilmv1al
 	if err != nil {
 		return err
 	}
-	declared := declaredBindings(t.topo)
-	var preserved []otilmv1alpha1.PreservedBinding
 	var converted []otilmv1alpha1.ConvertedQueue
 	names := slices.Clone(conv.Queues)
 	for _, d := range dynamic {
@@ -237,24 +245,9 @@ func (r *Reconciler) captureConversionBindings(ctx context.Context, p *otilmv1al
 		converted = append(converted, cq)
 		names = append(names, d.Name)
 	}
-	for _, q := range names {
-		if s, exists := byName[q]; !exists || queueType(s) == t.topo.QueueType {
-			continue
-		}
-		bindings, err := t.admin.QueueBindings(ctx, t.vhost, q)
-		if err != nil {
-			return err
-		}
-		for _, b := range bindings {
-			if b.Source == "" || declared[bindingKey(b.Source, b.Destination, b.RoutingKey)] {
-				continue
-			}
-			pb, err := preservedBinding(b)
-			if err != nil {
-				return err
-			}
-			preserved = append(preserved, pb)
-		}
+	preserved, err := runtimeBindings(ctx, t, names, byName)
+	if err != nil {
+		return err
 	}
 	token, err := randomToken()
 	if err != nil {
@@ -269,6 +262,33 @@ func (r *Reconciler) captureConversionBindings(ctx context.Context, p *otilmv1al
 	log.FromContext(ctx).Info("messaging queue conversion: captured the bindings created at runtime",
 		"bindings", len(preserved), "runtimeQueues", len(converted))
 	return nil
+}
+
+// runtimeBindings lists the bindings on the named classic queues that the topology does not
+// declare, the default exchange's excluded.
+func runtimeBindings(ctx context.Context, t conversionTarget, names []string, byName map[string]rabbitmq.QueueState) ([]otilmv1alpha1.PreservedBinding, error) {
+	declared := declaredBindings(t.topo)
+	var preserved []otilmv1alpha1.PreservedBinding
+	for _, q := range names {
+		if s, exists := byName[q]; !exists || queueType(s) == t.topo.QueueType {
+			continue
+		}
+		bindings, err := t.admin.QueueBindings(ctx, t.vhost, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bindings {
+			if b.Source == "" || declared[bindingKey(b.Source, b.Destination, b.RoutingKey)] {
+				continue
+			}
+			pb, err := preservedBinding(b)
+			if err != nil {
+				return nil, err
+			}
+			preserved = append(preserved, pb)
+		}
+	}
+	return preserved, nil
 }
 
 // dynamicQueues finds the classic queues created at runtime that the conversion re-declares: a
@@ -335,28 +355,15 @@ func (r *Reconciler) deleteQueuesToConvert(ctx context.Context, p *otilmv1alpha1
 			remaining++
 		}
 	}
-	for _, d := range conv.DynamicQueues {
-		s, exists := byName[d.Name]
-		if !exists || queueType(s) == t.topo.QueueType {
-			continue
-		}
-		remaining++
-		if _, err := emptyAndDeleteQueue(ctx, t, conv.HoldToken, s); err != nil {
-			return err
-		}
-	}
-	if remaining > 0 {
-		return nil
-	}
-	// The Topology Operator may have declared a queue again while its object was being deleted:
-	// only a fresh listing with none of them left of the old type lets the target be declared.
-	if again, err := t.admin.Queues(ctx, t.vhost); err != nil {
+	dynamicLeft, err := deleteDynamicQueues(ctx, t, conv, byName)
+	if err != nil {
 		return err
-	} else if left := queuesByName(again); slices.ContainsFunc(names, func(q string) bool {
-		s, exists := left[q]
-		return exists && queueType(s) != t.topo.QueueType
-	}) {
+	}
+	if remaining+dynamicLeft > 0 {
 		return nil
+	}
+	if left, err := oldTypeQueuesLeft(ctx, t, names); err != nil || left {
+		return err
 	}
 	conv.QueuesDeleted = true
 	if err := r.writeStatus(ctx, p); err != nil {
@@ -366,6 +373,37 @@ func (r *Reconciler) deleteQueuesToConvert(ctx context.Context, p *otilmv1alpha1
 	log.FromContext(ctx).Info("messaging queue conversion: the queues to convert are deleted; declaring them with the target type",
 		"queues", len(names))
 	return nil
+}
+
+// deleteDynamicQueues empties and deletes the runtime queues still of the old type, reporting how
+// many are left.
+func deleteDynamicQueues(ctx context.Context, t conversionTarget, conv *otilmv1alpha1.QueueConversionStatus, byName map[string]rabbitmq.QueueState) (int, error) {
+	left := 0
+	for _, d := range conv.DynamicQueues {
+		s, exists := byName[d.Name]
+		if !exists || queueType(s) == t.topo.QueueType {
+			continue
+		}
+		left++
+		if _, err := emptyAndDeleteQueue(ctx, t, conv.HoldToken, s); err != nil {
+			return left, err
+		}
+	}
+	return left, nil
+}
+
+// oldTypeQueuesLeft lists the broker again and reports whether any named queue still has the old
+// type: the Topology Operator may have declared one again while its object was being deleted.
+func oldTypeQueuesLeft(ctx context.Context, t conversionTarget, names []string) (bool, error) {
+	states, err := t.admin.Queues(ctx, t.vhost)
+	if err != nil {
+		return false, err
+	}
+	byName := queuesByName(states)
+	return slices.ContainsFunc(names, func(q string) bool {
+		s, exists := byName[q]
+		return exists && queueType(s) != t.topo.QueueType
+	}), nil
 }
 
 // deleteTopologyQueue removes one topology queue and reports whether it is gone. Its Queue object

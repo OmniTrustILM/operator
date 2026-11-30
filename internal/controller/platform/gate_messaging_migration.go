@@ -184,15 +184,7 @@ func (r *Reconciler) gateMessagingMigration(ctx context.Context, p *otilmv1alpha
 		if handled, res, err := r.guardMigrationVirtualHostPin(ctx, p, targetVersion); handled || err != nil {
 			return render, true, res, err
 		}
-		// The pin keeps the vhost, but the queues may still change type in it.
-		if convert := queuesToConvert(p, source, target, live); len(convert) > 0 {
-			if messagingExchangesRenamed(source, target) {
-				res, err := r.refuseMigration(ctx, p, conversionAcrossRenameRefusal(p, target, targetVersion))
-				return render, true, res, err
-			}
-			return r.startMigrationAction(ctx, p, targetVersion, render, convert)
-		}
-		return render, false, ctrl.Result{}, nil
+		return r.convertOnPinnedVirtualHost(ctx, p, source, target, targetVersion, live, render)
 
 	case migrationActionRefuse:
 		res, err := r.refuseMigration(ctx, p, decision)
@@ -227,6 +219,20 @@ func (r *Reconciler) gateMessagingMigration(ctx context.Context, p *otilmv1alpha
 	default: // migrationActionResume
 		return r.advanceMigration(ctx, p, render)
 	}
+}
+
+// convertOnPinnedVirtualHost handles a move whose vhost a verified pin keeps: the queues may still
+// change type in it. Converting them across an exchange rename is refused.
+func (r *Reconciler) convertOnPinnedVirtualHost(ctx context.Context, p *otilmv1alpha1.Platform, source, target bom.Bundle, targetVersion string, live liveQueueTypes, render migrationRender) (migrationRender, bool, ctrl.Result, error) {
+	convert := queuesToConvert(p, source, target, live)
+	if len(convert) == 0 {
+		return render, false, ctrl.Result{}, nil
+	}
+	if messagingExchangesRenamed(source, target) {
+		res, err := r.refuseMigration(ctx, p, conversionAcrossRenameRefusal(p, target, targetVersion))
+		return render, true, res, err
+	}
+	return r.startMigrationAction(ctx, p, targetVersion, render, convert)
 }
 
 // guardMigrationSourceKnown runs the two guards that must pass before ANY migration decision can
