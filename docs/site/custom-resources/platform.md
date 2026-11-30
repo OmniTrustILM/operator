@@ -564,7 +564,7 @@ spec:
 
 ## Database socket timeout
 
-`database.socketTimeoutSeconds` sets how long Core and the scheduler wait for a reply from the database before they give up on the connection. It applies to an external and a managed database alike. Unset, they wait indefinitely.
+`database.socketTimeoutSeconds` sets how long Core and the scheduler wait for a reply from the database before they give up on the connection. It applies to an external and a managed database alike. Unset, they wait indefinitely. The Helm chart's equivalent is `global.database.socketTimeoutSeconds` (or a chart's own `database.socketTimeoutSeconds`).
 
 **Why set it.** When a node is lost without a clean shutdown, a connection with a statement in flight to a pod on that node (the PgBouncer pooler, or the PostgreSQL primary without a pooler) gets no answer and no reset. The Linux kernel only gives up on it after about 15 minutes, and meanwhile it holds a slot in Core's connection pool. A few such connections can starve Core until the node returns.
 
