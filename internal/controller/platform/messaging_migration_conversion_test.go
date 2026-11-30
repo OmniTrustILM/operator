@@ -93,10 +93,16 @@ func classicBroker(t *testing.T) *memBroker {
 // and the broker.
 func conversionFixture(t *testing.T, p *otilmv1alpha1.Platform, broker rabbitmq.BrokerAdmin) *Reconciler {
 	t.Helper()
+	return conversionFixtureWith(t, p, broker, interceptor.Funcs{})
+}
+
+// conversionFixtureWith is conversionFixture with the client calls intercepted.
+func conversionFixtureWith(t *testing.T, p *otilmv1alpha1.Platform, broker rabbitmq.BrokerAdmin, funcs interceptor.Funcs) *Reconciler {
+	t.Helper()
 	core := cutoverWorkload(coreDeploymentName, coreImageFor(p, platformVersion220), platformVersion220, 2, false)
 	objs := []client.Object{administratorSecret(), core}
 	objs = append(objs, declaredTargetTopology(atSourceVersion(p))...)
-	r, _ := cutoverReconciler(t, p, interceptor.Funcs{}, objs...)
+	r, _ := cutoverReconciler(t, p, funcs, objs...)
 	r.BrokerAdmins = func(string, string, string) rabbitmq.BrokerAdmin { return broker }
 	if b, ok := broker.(*memBroker); ok {
 		r.BrokerMovers = b.mover()
@@ -106,7 +112,7 @@ func conversionFixture(t *testing.T, p *otilmv1alpha1.Platform, broker rabbitmq.
 
 // declareTarget stands in for the gate's apply and the Topology Operator once the conversion lets
 // the target through: every missing target object is created Ready, and the broker declares the
-// topology queues quorum with their bindings.
+// missing topology queues quorum, with their arguments, and their bindings.
 func declareTarget(t *testing.T, r *Reconciler, b *memBroker) {
 	t.Helper()
 	p := storedPlatform(t, r)
@@ -119,12 +125,41 @@ func declareTarget(t *testing.T, r *Reconciler, b *memBroker) {
 	topo := bundleFor(t, platformVersion221).Messaging
 	for _, q := range topo.Queues {
 		if _, _, exists := b.queueState(q.Name); !exists {
-			b.addQueue(q.Name, bom.QueueTypeQuorum)
+			args := cloneMap(q.Arguments)
+			args[queueArgType] = topo.QueueType
+			require.NoError(t, b.DeclareQueue(context.Background(), "", q.Name, args))
 		}
 	}
 	for _, x := range topo.Bindings {
 		b.bind(x.Source, "direct", x.Destination, x.RoutingKey)
 	}
+}
+
+// topologyOperatorRedeclares stands in for the Topology Operator reconciling a patched Queue
+// object that still exists: it declares the object's queue from the object's spec, untyped
+// falling back to the vhost's quorum default. A queue that already exists is left as it is.
+func topologyOperatorRedeclares(b *memBroker) interceptor.Funcs {
+	return interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+		if err := c.Patch(ctx, obj, patch, opts...); err != nil {
+			return err
+		}
+		u, ok := obj.(*unstructured.Unstructured)
+		if !ok || u.GetKind() != platformbuilder.ManagedMessagingQueueGVK().Kind {
+			return nil
+		}
+		name, _, _ := unstructured.NestedString(u.Object, "spec", "name")
+		typ, _, _ := unstructured.NestedString(u.Object, "spec", "type")
+		if typ == "" {
+			typ = bom.QueueTypeQuorum
+		}
+		args, _, _ := unstructured.NestedMap(u.Object, "spec", "arguments")
+		if args == nil {
+			args = map[string]any{}
+		}
+		args[queueArgType] = typ
+		_ = b.DeclareQueue(ctx, "", name, args) // an existing queue of another type is refused and kept
+		return nil
+	}}
 }
 
 // runConversion drives the conversion pass by pass until it reports done, with during called after
@@ -224,6 +259,28 @@ func TestQueueConversionResumesAfterPartialDeletion(t *testing.T) {
 	typ, payloads, _ := b.queueState(coreQueue)
 	assert.Equal(t, bom.QueueTypeQuorum, typ)
 	assert.Equal(t, []string{"keep"}, payloads, "the re-declared queue was never deleted")
+}
+
+// TestQueueConversionOutrunsTopologyOperatorRedeclare: the Topology Operator re-declares a queue
+// from its old Queue object whenever that object is patched, so the object is retained and gone
+// before the broker queue is deleted; otherwise the queue comes back from the old spec, of the
+// vhost's default type without the target's arguments, and the target's declaration is refused.
+func TestQueueConversionOutrunsTopologyOperatorRedeclare(t *testing.T) {
+	p := conversionPlatform(t)
+	b := classicBroker(t)
+	r := conversionFixtureWith(t, p, b, topologyOperatorRedeclares(b))
+
+	got := runConversion(t, r, b, nil)
+
+	for _, q := range bundleFor(t, platformVersion221).Messaging.Queues {
+		typ, _, exists := b.queueState(q.Name)
+		require.True(t, exists, q.Name)
+		assert.Equal(t, bom.QueueTypeQuorum, typ, q.Name)
+		for arg := range q.Arguments {
+			assert.Contains(t, b.queueArgs(q.Name), arg, "queue %s is declared from the target's spec", q.Name)
+		}
+	}
+	assert.True(t, got.Status.Upgrade.QueueConversion.Restored)
 }
 
 // coreQueueObject is the platform's rendered Queue object for the bare core queue, Ready.

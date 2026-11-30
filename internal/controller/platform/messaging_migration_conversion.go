@@ -453,9 +453,11 @@ func oldTypeQueuesLeft(ctx context.Context, t conversionTarget, names []string) 
 }
 
 // deleteTopologyQueue removes one topology queue and reports whether it is gone. Its Queue object
-// is set to retain the broker queue before it is deleted, so its finalizer can never delete a
-// queue that was already re-declared; the classic broker queue is emptied and deleted by the
-// conversion itself.
+// is set to retain the broker queue and deleted first, and the broker queue is emptied and
+// deleted by the conversion only once that object is gone: the Topology Operator declares the
+// queue again from the object's old spec whenever it reconciles a change to it, and a queue it
+// declared after the broker delete would have the vhost's default type without the target's
+// arguments.
 func (r *Reconciler) deleteTopologyQueue(ctx context.Context, p *otilmv1alpha1.Platform, t conversionTarget, queue string, byName map[string]rabbitmq.QueueState) (bool, error) {
 	queueObj, bindingObjs := topologyObjectsFor(p, queue)
 	if queueObj == nil {
@@ -475,17 +477,14 @@ func (r *Reconciler) deleteTopologyQueue(ctx context.Context, p *otilmv1alpha1.P
 	if err := r.deleteTopologyObjects(ctx, bindingObjs); err != nil {
 		return false, err
 	}
+	if live.exists {
+		return false, r.retainAndDeleteQueueObject(ctx, queueObj) // gone, finalizer released, on a later pass
+	}
 	if s, exists := byName[queue]; exists && queueType(s) != t.topo.QueueType {
 		gone, err := emptyAndDeleteQueue(ctx, t, p.Status.Upgrade.QueueConversion, s)
 		if err != nil || !gone {
 			return false, err
 		}
-	}
-	if live.exists {
-		if err := r.retainAndDeleteQueueObject(ctx, queueObj); err != nil {
-			return false, err
-		}
-		return false, nil
 	}
 	return r.topologyObjectsGone(ctx, p.Namespace, bindingObjs)
 }
