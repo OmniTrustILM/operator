@@ -243,6 +243,16 @@ func TestConvert_PerChartSocketTimeouts(t *testing.T) {
 	}
 }
 
+// TestConvert_TopLevelDatabaseKeys asserts Core's own database block is not reported as a
+// whole once its socket timeout is carried over; its other keys are reported one by one.
+func TestConvert_TopLevelDatabaseKeys(t *testing.T) {
+	r := Convert(decode(t, "global:\n  database:\n    host: db\ndatabase:\n  socketTimeoutSeconds: 40\n  existingSecret: core-db\n"), "ilm", testNamespace)
+	assert.NotContains(t, r.unmapped, "database")
+	joined := strings.Join(r.unmapped, "\n")
+	assert.Contains(t, joined, "database.existingSecret")
+	assert.NotContains(t, joined, "database.socketTimeoutSeconds")
+}
+
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every
 // inline secret must become a Secret REFERENCE plus a "# TODO: create" line, with no
 // plaintext anywhere in the output.

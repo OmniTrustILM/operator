@@ -135,6 +135,7 @@ func Convert(values vals, name, namespace string) *Result {
 	r.mapHostName(values, global, spec)
 	r.mapDatabase(global, spec)
 	r.mapSocketTimeout(values, spec)
+	r.flagUnmappedDatabaseKeys(mapOf(values["database"]))
 	r.mapMessaging(global, spec)
 	r.mapKeycloak(global, spec)
 	r.mapTrustedCertificates(global, spec)
@@ -243,6 +244,23 @@ func (r *Result) mapSocketTimeout(values vals, spec *otilmv1alpha1.PlatformSpec)
 	}
 	r.customization = append(r.customization, fmt.Sprintf(
 		"%s: not carried over; spec.database.socketTimeoutSeconds takes a whole number from 1 to %d", chosen, maxSocketTimeoutSeconds))
+}
+
+// flagUnmappedDatabaseKeys reports every key of Core's own database block other than
+// socketTimeoutSeconds: the operator reads the connection from global.database.
+func (r *Result) flagUnmappedDatabaseKeys(db vals) {
+	keys := make([]string, 0, len(db))
+	for key, v := range db {
+		if key == "socketTimeoutSeconds" || isEmpty(v) {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		r.unmapped = append(r.unmapped, "database."+key+
+			" (the operator reads the database connection from global.database -> spec.database; this chart-local key is not consumed)")
+	}
 }
 
 // isWholeNumber reports whether a decoded YAML number has no fractional part (intOf truncates).
@@ -1366,6 +1384,9 @@ var knownTopLevel = func() map[string]bool {
 		// report the whole block even when every key in it was consumed. The difference is owed
 		// back key by key — flagUnmappedMessagingKeys, like flagUnmappedMonitorKeys.
 		"workloadType", "platformInstanceId", "timeQualityMonitor", "messaging",
+		// Core's own "database" block: only socketTimeoutSeconds maps (mapSocketTimeout); the
+		// keys left over are reported one by one (flagUnmappedDatabaseKeys).
+		"database",
 		// bundled infra / sidecars handled with notes:
 		"keycloakInternal", "messagingService", "pgBouncer", "opa", "utilsService",
 	}
