@@ -324,6 +324,82 @@ kubectl get platform ilm -n ilm -w   # observedVersion 2.19.0 to 2.20.0, READY T
 - **A version-less `Platform` lands on 2.20.0 when it is created again.** The pin lives in `status`, so a `Platform` without `spec.version` that is deleted and re-applied, or restored without its status, starts on the new default and migrates a retained database to 2.20.0. Set `spec.version` before you upgrade the operator.
 - **Back up PostgreSQL first.** The Core schema migration is one-way. Verify a restorable backup before applying.
 
+## Worked example: 2.20.0 to 2.21.0 (quorum queues)
+
+From 2.21.0 every ILM queue is a **quorum queue**, replicated across the broker's nodes, whether the broker runs one node or three. Each queue carries `x-delivery-limit: -1`, so a message is redelivered for as long as it takes, as classic queues did, and the virtual host's default queue type is quorum. The managed `RabbitmqCluster` also turns on continuous membership reconciliation with a fixed target of three members, so growing the broker from one node to three only changes `replicas`.
+
+The virtual host, the exchanges and every queue name stay the same. The Messaging Topology Operator cannot change an existing queue's type, so on a **managed** broker the operator converts the queues in place, inside the [messaging-migration engine](#the-four-phases), and keeps remote proxies enrolled:
+
+```yaml
+spec:
+  version: "2.21.0"     # was "2.20.0"
+```
+
+2.21.0 is a preview bundle until ILM 2.21.0 is released. A development platform on `spec.version: develop` that already reports 2.21.0 converts the same way when it meets an operator build carrying quorum queues: its version does not change, but its live queues are classic.
+
+:::warning[Plan a maintenance window]
+As in the [2.18.0 to 2.19.0 migration](#worked-example-2180-to-2190-the-messaging-migration), the API gateway, the scheduler and the bundled provisioning service are fenced, and external traffic is down until the cutover reopens the gateway. After the drain the conversion also stops **Core**, then brings it back at the cutover's Core stage. The broker restarts once when its configuration gains the membership settings.
+:::
+
+### What the conversion does
+
+Fencing and Draining run as for any migration. CuttingOver then converts before it declares the target topology, and records its progress in `status.upgrade.queueConversion`:
+
+1. **Stop Core** and wait until its pods are gone.
+2. **Capture the runtime bindings.** The provisioning service binds each remote proxy at enrollment: `ilm-proxy` to `core` with `proxymessage.<proxyCode>`, and `ilm-proxy` to the proxy's own queue with `coremessage.<proxyCode>`. These bindings are not in the bundle, so they are recorded (exchange, queue and routing key) before anything is deleted.
+3. **Hold.** A policy gives the `ilm` and `ilm-proxy` exchanges an alternate exchange that routes to a temporary classic hold queue, so a proxy that publishes while a queue is gone loses nothing.
+4. **Delete.** Each classic queue is unbound first, so anything published for it from then on goes to the hold. A queue a connected remote proxy consumes is left to the proxy to drain. The messages of a queue no one consumes, including the latest-only time-quality values, move into the hold. The queue is deleted once it holds no ready and no unacknowledged message. Its Queue object is set to `deletionPolicy: retain` before it is deleted, so its finalizer never touches the broker. This covers the 12 topology queues, every remote proxy's queue and Core's per-pod queues. A queue that is already quorum is never deleted, so an operator restart mid-conversion is safe.
+5. **Declare and restore.** The quorum queues, their bindings and the virtual host default are declared. Then the proxies' and Core's per-pod queues are declared quorum with their own arguments, the captured bindings re-created and both verified on the broker. The held messages return to their queues and the hold is removed.
+
+The cutover then continues as usual: the scheduler and provisioning come back, Core rolls, and the gateway reopens last. Moving a message through the hold is at least once: an operator restart in the middle can deliver one message twice. Remote proxies stay enrolled, but each proxy's consumer is cancelled once when its queue is re-declared, and the proxy reconnects to the new queue. A proxy that never settles a delivery keeps its queue, and the conversion, waiting; the wait shows in the condition message.
+
+### What you must decide
+
+- **Disable `spec.core.timeQualityMonitor`** for the move, as for any messaging migration. You can enable it again afterwards.
+- **Aborting.** Reverting `spec.version` to 2.20.0 aborts the conversion while it is still Fencing or Draining. A development platform converting at the same version has no earlier version to revert to: its way out of an expired drain is `spec.messaging.managed.forceCutoverForVersion: "2.21.0"`.
+- **A conversion step that cannot complete yet waits; it does not degrade.** Examples are a broker that does not answer or a queue still being emptied. The step is retried and its cause appears in the `MessagingMigration` condition message (`converting the queues in place; waiting: …`).
+- **Check the result** with `rabbitmqctl list_queues name type members` on a broker pod. Every ILM queue reports `quorum`, with one member per broker node up to three.
+- **An external broker is not converted.** 2.21.0 runs on classic queues too, so the move is neither refused nor needs an acknowledgement. Converting them is optional and matters only on a clustered broker: see [External RabbitMQ: convert to quorum queues](#external-rabbitmq-convert-to-quorum-queues).
+
+## External RabbitMQ: convert to quorum queues
+
+The operator does not change an external broker. To give an external RabbitMQ the same quorum topology as a managed one, convert it by hand in a maintenance window. The steps use [rabbitmqadmin v2](https://github.com/rabbitmq/rabbitmqadmin-ng) and `rabbitmqctl` on the platform's virtual host, shown as `/`. With `brokerType: servicebus` there is nothing to do.
+
+1. **Stop the producers.** Stop the API gateway, the scheduler, the provisioning service and the time-quality monitor. Keep Core and the remote proxies running, so they drain the queues.
+2. **Wait until the ILM queues are empty**, with no ready and no unacknowledged messages. The two latest-only queues, `time-quality.config` and `time-quality.config-request`, may keep one message; Core publishes its configuration again when it starts. Then stop Core.
+3. **Save the runtime bindings and arguments.** These are the bindings from `ilm-proxy` to `core`, to each remote proxy's queue (named after its proxy code) and to Core's per-pod queues, and those queues' arguments:
+
+   ```bash
+   rabbitmqadmin --vhost / bindings list > bindings-before.txt
+   rabbitmqadmin --vhost / queues list > queues-before.txt
+   ```
+
+4. **Re-declare each ILM queue as quorum.** These are the queues `core`, `core.actions`, `core.audit-logs`, `core.events`, `core.notifications`, `core.scheduler`, `core.validation`, `provider.status-poll`, `provider.discovery-work`, `time-quality.config`, `time-quality.config-request` and `time-quality.results`. Unbind each one, delete it only while it is empty, declare it quorum with no delivery limit, and bind it again with its routing key. For example:
+
+   ```bash
+   rabbitmqadmin --vhost / bindings delete --source ilm --destination-type queue \
+     --destination core.events --routing-key event
+   rabbitmqctl delete_queue --vhost / --if-empty core.events
+   rabbitmqadmin --vhost / queues declare --name core.events --type quorum --durable true \
+     --arguments '{"x-delivery-limit": -1}'
+   rabbitmqadmin --vhost / exchanges bind --source ilm --destination-type queue \
+     --destination core.events --routing-key event
+   ```
+
+   `time-quality.config` and `time-quality.config-request` also keep `"x-max-length": 1, "x-overflow": "drop-head"`.
+   The routing keys from `ilm` are `audit-logs`, `notification`, `action`, `scheduler`, `validation` and `event` for the `core.*` queues. Every other queue uses its own name, and `core` has no binding from `ilm`.
+5. **Re-declare the remote proxies' and Core's per-pod queues the same way**, with their own saved arguments (for example `x-expires` on a per-pod queue) and no delivery limit. A remote proxy's queue is deleted only once its proxy has drained it. Core's per-pod queues are the ones bound from `ilm-proxy` with `proxymessage.*.<pod>`. An untyped declaration onto a surviving classic queue fails once the default changes.
+6. **Make quorum the virtual host's default queue type:**
+
+   ```bash
+   rabbitmqctl update_vhost_metadata / --default-queue-type quorum
+   ```
+
+7. **Restore the saved runtime bindings** with `rabbitmqadmin --vhost / exchanges bind`. Compare `rabbitmqadmin --vhost / bindings list` with the saved list.
+8. **Start ILM**: the scheduler and the provisioning service first (Core's init containers wait for them), then Core, then the gateway. Check with `rabbitmqctl list_queues name type`.
+
+A remote proxy that publishes while its destination is unbound loses that message. To prevent that, give `ilm-proxy` an alternate exchange with a policy for steps 4 to 7, and move what it catches back afterwards.
+
 ## Managed-infrastructure major-version upgrades
 
 A **major** version bump of an already-running, operator-managed dependency is a different class of operation. It is one-way, data-affecting, and carries upstream prerequisites:

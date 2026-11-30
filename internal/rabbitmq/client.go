@@ -7,6 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 package rabbitmq
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,9 +127,12 @@ func (c *Client) limit() int64 {
 // for a queue it cannot currently report on, and a missing depth must fail closed rather than
 // decode to a very convincing zero.
 type queueRepr struct {
-	Name            string `json:"name"`
-	MessagesReady   *int64 `json:"messages_ready"`
-	MessagesUnacked *int64 `json:"messages_unacknowledged"`
+	Name            string         `json:"name"`
+	Type            string         `json:"type"`
+	MessagesReady   *int64         `json:"messages_ready"`
+	MessagesUnacked *int64         `json:"messages_unacknowledged"`
+	Consumers       int64          `json:"consumers"`
+	Arguments       map[string]any `json:"arguments"`
 }
 
 type bindingRepr struct {
@@ -156,8 +160,11 @@ func (c *Client) Queues(ctx context.Context, vhost string) ([]QueueState, error)
 		}
 		queues = append(queues, QueueState{
 			Name:            r.Name,
+			Type:            r.Type,
 			MessagesReady:   *r.MessagesReady,
 			MessagesUnacked: *r.MessagesUnacked,
+			Consumers:       r.Consumers,
+			Arguments:       r.Arguments,
 		})
 	}
 	return queues, nil
@@ -252,13 +259,29 @@ func (c *Client) connectionNames(ctx context.Context, vhost string) ([]string, e
 // request (vhost, user) in its error bodies, and this error travels into status conditions,
 // events and logs. Only the status code survives.
 func (c *Client) do(ctx context.Context, method, escapedPath, op string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.endpoint(escapedPath), nil)
+	return c.doWithBody(ctx, method, escapedPath, op, nil, out)
+}
+
+// doWithBody is do with a JSON request body; a nil in sends none.
+func (c *Client) doWithBody(ctx context.Context, method, escapedPath, op string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		encoded, err := json.Marshal(in)
+		if err != nil {
+			return &Error{Message: "encoding the broker " + op + " request"}
+		}
+		body = bytes.NewReader(encoded)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint(escapedPath), body)
 	if err != nil {
 		// The construction error embeds the URL; report only the step.
 		return &Error{Message: "building the broker " + op + " request"}
 	}
 	req.SetBasicAuth(c.username, c.password)
 	req.Header.Set("Accept", contentTypeJSON)
+	if in != nil {
+		req.Header.Set("Content-Type", contentTypeJSON)
+	}
 
 	resp, err := c.client().Do(req)
 	if err != nil {

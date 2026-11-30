@@ -71,6 +71,7 @@ const messagingRequeueAfter = 15 * time.Second
 func (r *Reconciler) gateMessaging(ctx context.Context, p *otilmv1alpha1.Platform, bundle bom.Bundle, desired desiredSet) (ready bool, requeue bool, err error) {
 	gate := r.messagingGate(p)
 	gate.versionGuard = messagingVersionGuard(p, bundle)
+	gate.objects = withoutWithheld(gate.objects, conversionWithheld(p))
 	return r.gateManagedInfra(ctx, p, desired, gate)
 }
 
@@ -225,4 +226,19 @@ func (r *Reconciler) managedVhostReady(ctx context.Context, p *otilmv1alpha1.Pla
 func isMessagingPrereqObject(obj client.Object) bool {
 	k := obj.GetObjectKind().GroupVersionKind().Kind
 	return k == platformbuilder.ManagedMessagingClusterGVK().Kind || k == platformbuilder.ManagedMessagingVhostGVK().Kind
+}
+
+// withoutWithheld drops the withheld objects from an apply set: an in-place queue conversion keeps
+// the render from applying a topology object it has not yet cleared the way for.
+func withoutWithheld(objs []client.Object, held map[string]struct{}) []client.Object {
+	if len(held) == 0 {
+		return objs
+	}
+	kept := make([]client.Object, 0, len(objs))
+	for _, obj := range objs {
+		if _, withheld := held[managedObjectIdentity(obj)]; !withheld {
+			kept = append(kept, obj)
+		}
+	}
+	return kept
 }

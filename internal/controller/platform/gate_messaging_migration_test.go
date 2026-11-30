@@ -202,7 +202,7 @@ func TestBeginMigrationPersistsBeforeAnySideEffect(t *testing.T) {
 	p := migrationGatePlatform()
 	r, rec := migrationReconciler(t, p, interceptor.Funcs{}, producerWorkloads(2, 3)...)
 
-	require.NoError(t, r.beginMigration(context.Background(), p, platformVersion219))
+	require.NoError(t, r.beginMigration(context.Background(), p, platformVersion219, nil))
 
 	stored := storedPlatform(t, r)
 	require.NotNil(t, stored.Status.Upgrade, "the migration must be recorded in the cluster before anything is fenced")
@@ -235,7 +235,7 @@ func TestBeginMigrationDropsRecordWhenTheWriteFails(t *testing.T) {
 	p := migrationGatePlatform()
 	r, _ := migrationReconciler(t, p, failingStatusUpdate(errors.New(errStatusWriteRejected)))
 
-	err := r.beginMigration(context.Background(), p, platformVersion219)
+	err := r.beginMigration(context.Background(), p, platformVersion219, nil)
 	require.Error(t, err)
 	assert.Nil(t, p.Status.Upgrade, "an unpersisted migration must not survive in memory either")
 	assert.Nil(t, storedPlatform(t, r).Status.Upgrade)

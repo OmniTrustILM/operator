@@ -233,7 +233,7 @@ func TestQueuesDecodesDepths(t *testing.T) {
 	queues, err := NewClient(srv.URL, testUser, testPassword).Queues(context.Background(), defaultVhost)
 	require.NoError(t, err)
 	assert.Equal(t, []QueueState{
-		{Name: "ilm.q", MessagesReady: 3, MessagesUnacked: 2},
+		{Name: "ilm.q", MessagesReady: 3, MessagesUnacked: 2, Consumers: 1},
 		{Name: "ilm.dlq", MessagesReady: 0, MessagesUnacked: 0},
 	}, queues)
 }

@@ -155,12 +155,13 @@ jobs:
       fail-fast: false
       matrix:
         # One entry per managed Ginkgo Context label (see test/e2e/platform_test.go). The version
-        # matrix is THREE labels: 'matrix-upgrade' (2.17.0 -> 2.18.0 -> downgrade refused -> 2.19.0
-        # on a pinned vhost -> 2.20.0 -> Delete reclaim), 'matrix-preview' (the fresh 2.20.0 install) and
+        # matrix is FOUR labels: 'matrix-upgrade' (2.17.0 -> 2.18.0 -> downgrade refused -> 2.19.0
+        # on a pinned vhost -> 2.20.0 -> Delete reclaim), 'matrix-preview' (the fresh 2.20.0 install),
         # 'matrix-migration' (the 2.18.0 -> 2.19.0 messaging migration: fence, drain, cutover,
-        # source reclaim). They used to be one Context that did the bring-ups serially with a
-        # node-freeing barrier between them, which made it the tier's longest pole; on separate
-        # clusters they run at the same time and none needs the barrier.
+        # source reclaim) and 'matrix-quorum' (the 2.20.0 -> 2.21.0 in-place quorum conversion).
+        # They used to be one Context that did the bring-ups serially with a node-freeing barrier
+        # between them, which made it the tier's longest pole; on separate clusters they run at the
+        # same time and none needs the barrier.
         block:
           [
             managed-postgres,
@@ -171,6 +172,7 @@ jobs:
             matrix-upgrade,
             matrix-preview,
             matrix-migration,
+            matrix-quorum,
           ]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

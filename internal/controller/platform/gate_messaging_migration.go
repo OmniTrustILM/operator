@@ -167,7 +167,13 @@ func (r *Reconciler) gateMessagingMigration(ctx context.Context, p *otilmv1alpha
 		return render, true, res, err
 	}
 
-	switch decision := decideMigration(p, source, target); decision.Action {
+	live, err := r.liveQueueTypes(ctx, p, target)
+	if err != nil {
+		res, aerr := r.applyOrDegrade(ctx, p, reasonMigrationStateError, err)
+		return render, true, res, aerr
+	}
+
+	switch decision := decideMigration(p, source, target, live); decision.Action {
 	case migrationActionNone:
 		return render, false, ctrl.Result{}, nil
 
@@ -177,6 +183,14 @@ func (r *Reconciler) gateMessagingMigration(ctx context.Context, p *otilmv1alpha
 		// actually ON that vhost before treating the move as needing no migration.
 		if handled, res, err := r.guardMigrationVirtualHostPin(ctx, p, targetVersion); handled || err != nil {
 			return render, true, res, err
+		}
+		// The pin keeps the vhost, but the queues may still change type in it.
+		if convert := queuesToConvert(p, source, target, live); len(convert) > 0 {
+			if messagingExchangesRenamed(source, target) {
+				res, err := r.refuseMigration(ctx, p, conversionAcrossRenameRefusal(p, target, targetVersion))
+				return render, true, res, err
+			}
+			return r.startMigrationAction(ctx, p, targetVersion, render, convert)
 		}
 		return render, false, ctrl.Result{}, nil
 
@@ -205,7 +219,10 @@ func (r *Reconciler) gateMessagingMigration(ctx context.Context, p *otilmv1alpha
 		return render, false, ctrl.Result{}, nil
 
 	case migrationActionStart:
-		return r.startMigrationAction(ctx, p, targetVersion, render)
+		return r.startMigrationAction(ctx, p, targetVersion, render, nil)
+
+	case migrationActionConvert:
+		return r.startMigrationAction(ctx, p, targetVersion, render, queuesToConvert(p, source, target, live))
 
 	default: // migrationActionResume
 		return r.advanceMigration(ctx, p, render)
@@ -263,7 +280,7 @@ func (r *Reconciler) guardMigrationSourceKnown(ctx context.Context, p *otilmv1al
 // Nothing has to be unwound if either guard refuses, because nothing has been written yet — and,
 // for the same reason, neither guard may read status.upgrade (it is nil here; they take the
 // source version from status.observedVersion / targetVersion instead).
-func (r *Reconciler) startMigrationAction(ctx context.Context, p *otilmv1alpha1.Platform, targetVersion string, render migrationRender) (migrationRender, bool, ctrl.Result, error) {
+func (r *Reconciler) startMigrationAction(ctx context.Context, p *otilmv1alpha1.Platform, targetVersion string, render migrationRender, convert []string) (migrationRender, bool, ctrl.Result, error) {
 	// beginMigration persists the migration and the fence then records kinds, which is exactly
 	// the state an outstanding workloadType switch has not settled.
 	if handled, res, err := r.guardMigrationWorkloadKind(ctx, p, targetVersion, kindGuardStart); handled || err != nil {
@@ -277,7 +294,7 @@ func (r *Reconciler) startMigrationAction(ctx context.Context, p *otilmv1alpha1.
 	if handled, res, err := r.guardMigrationTimeQualityMonitor(ctx, p, targetVersion); handled || err != nil {
 		return render, true, res, err
 	}
-	if err := r.beginMigration(ctx, p, targetVersion); err != nil {
+	if err := r.beginMigration(ctx, p, targetVersion, convert); err != nil {
 		res, aerr := r.applyOrDegrade(ctx, p, reasonMigrationStateError, err)
 		return render, true, res, aerr
 	}
@@ -505,7 +522,7 @@ func (r *Reconciler) guardMigrationTimeQualityMonitor(ctx context.Context, p *ot
 //
 // On a failed write the in-memory record is dropped again, so the reconcile that reports the
 // failure cannot leave a phase behind that the cluster never agreed to.
-func (r *Reconciler) beginMigration(ctx context.Context, p *otilmv1alpha1.Platform, toVersion string) error {
+func (r *Reconciler) beginMigration(ctx context.Context, p *otilmv1alpha1.Platform, toVersion string, convert []string) error {
 	now := metav1.Now()
 	p.Status.Upgrade = &otilmv1alpha1.UpgradeStatus{
 		FromVersion:    p.Status.ObservedVersion,
@@ -517,6 +534,9 @@ func (r *Reconciler) beginMigration(ctx context.Context, p *otilmv1alpha1.Platfo
 		// earlier attempt, so it is marked carried over and authorises nothing here until the
 		// operator clears it and sets it again for this one.
 		ForceCarriedOver: migrationForceCarriedOver(p, toVersion),
+	}
+	if len(convert) > 0 {
+		p.Status.Upgrade.QueueConversion = &otilmv1alpha1.QueueConversionStatus{Queues: convert}
 	}
 	// The migration-critical inputs are pinned in the same write that records the migration,
 	// so there is never a pass that could act on a spec the record did not agree to.

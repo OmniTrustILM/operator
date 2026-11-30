@@ -489,6 +489,32 @@ func TestGoldenManagedKeycloakResolved(t *testing.T) {
 	assertGolden(t, v.name+"-resolved", got)
 }
 
+// TestGoldenManagedMessagingResolved snapshots the objects ResolveManagedMessaging returns (the
+// RabbitmqCluster and the managed topology) for a managed broker with the management UI exposed,
+// at 2.20.0 and at 2.21.0. Like the managed Keycloak objects, RenderPlatform does not return them.
+func TestGoldenManagedMessagingResolved(t *testing.T) {
+	for _, version := range []string{version2200, version2210} {
+		name := "managed-messaging-" + strings.ReplaceAll(version, ".", "")
+		t.Run(name, func(t *testing.T) {
+			spec := fullFeatureSpec()
+			spec.Version = version
+			spec.Messaging = otilmv1alpha1.MessagingSpec{
+				Mode:       "managed",
+				Management: otilmv1alpha1.MessagingManagementSpec{Expose: true},
+				Managed: &otilmv1alpha1.ManagedMessagingSpec{
+					Replicas: 1,
+					Storage:  otilmv1alpha1.StorageSpec{Size: "1Gi"},
+				},
+			}
+			got, err := serializeObjects(platformbuilder.ResolveManagedMessaging(platformFor(spec)))
+			if err != nil {
+				t.Fatalf("resolve the managed messaging objects at %s: %v", version, err)
+			}
+			assertGolden(t, name, got)
+		})
+	}
+}
+
 // assertGolden asserts that got is byte-equal to the golden file <name>.golden.yaml. With -update
 // (or UPDATE_GOLDEN=1) it rewrites that file from got instead.
 func assertGolden(t *testing.T, name string, got []byte) {
