@@ -65,6 +65,25 @@ type DatabaseSpec struct {
 	// connects through the pooler Service instead of the cluster's read-write Service.
 	// +optional
 	PgBouncer *PgBouncerSpec `json:"pgBouncer,omitempty"`
+	// JDBCParameters are PostgreSQL JDBC driver (pgjdbc) connection parameters appended to the
+	// connection URL of Core and the scheduler, sorted by key, for example
+	// socketTimeout: "30" to release connections stuck on a lost database or pooler node.
+	// When set, the components' start-up schema migrations get their own connection with the
+	// same parameters but socketTimeout=0, so a long migration is never cut off. Credentials
+	// and the connection target do not belong here, and logServerErrorDetail stays off: the
+	// keys user, password, sslpassword, host, port, dbname, PGHOST, PGPORT, PGDBNAME and
+	// logServerErrorDetail are refused.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[A-Za-z][A-Za-z0-9._-]*$'))",message="database.jdbcParameters keys must start with a letter and contain only letters, digits, '.', '_' and '-'"
+	// +kubebuilder:validation:XValidation:rule="self.all(k, !(k.lowerAscii() in ['user', 'password', 'sslpassword', 'host', 'port', 'dbname', 'pghost', 'pgport', 'pgdbname', 'logservererrordetail']))",message="database.jdbcParameters must not set user, password, sslpassword, host, port, dbname, PGHOST, PGPORT, PGDBNAME or logServerErrorDetail: credentials and the connection target come from database, and logServerErrorDetail stays off"
+	JDBCParameters map[string]string `json:"jdbcParameters,omitempty"`
+}
+
+// ReservedJDBCParameterKeys are the database.jdbcParameters keys, in lower case, that admission
+// refuses (the CEL rule on the field lists the same keys).
+var ReservedJDBCParameterKeys = []string{
+	"user", "password", "sslpassword", "host", "port", "dbname", "pghost", "pgport", "pgdbname", "logservererrordetail",
 }
 
 // ManagedDatabaseSpec configures the operator-provisioned PostgreSQL cluster rendered

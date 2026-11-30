@@ -254,7 +254,7 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 	// managed → the operator-provisioned vhost (spec.messaging.virtualHost or the default).
 	mq := ResolveMessagingConnection(p)
 	env := []common.EnvPair{
-		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name)},
+		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + bom.JDBCQuery(p.Spec.Database.JDBCParameters)},
 		{Name: w.MessagingVHostEnv, Value: mq.VirtualHost},
 	}
 	cmEnv := []common.ConfigMapEnvRef{
@@ -262,6 +262,30 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 		{EnvVar: w.MessagingPortEnv, ConfigMapName: w.MessagingConfigMapName, ConfigMapKey: w.MessagingPortKey},
 	}
 	return env, cmEnv
+}
+
+// migrationEnv returns the connection a component's start-up schema migrations use when
+// spec.database.jdbcParameters is set: the same URL with the parameters adjusted by
+// bom.MigrationParameters (socketTimeout=0), and the user/password by secretKeyRef from the
+// database credentials Secret, which Spring Boot requires alongside a migration URL. Nothing is
+// rendered without jdbcParameters, so the migrations keep using the main connection.
+func migrationEnv(p *otilmv1alpha1.Platform, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
+	params := p.Spec.Database.JDBCParameters
+	if len(params) == 0 {
+		return nil, nil
+	}
+	db := ResolveDatabaseConnection(p)
+	env := []common.EnvPair{{
+		Name: m.URLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + bom.JDBCQuery(bom.MigrationParameters(params)),
+	}}
+	var refs []common.SecretEnvRef
+	if db.CredentialsSecretName != "" {
+		refs = []common.SecretEnvRef{
+			{EnvVar: m.UsernameEnv, SecretName: db.CredentialsSecretName, SecretKey: db.UsernameKey},
+			{EnvVar: m.PasswordEnv, SecretName: db.CredentialsSecretName, SecretKey: db.PasswordKey},
+		}
+	}
+	return env, refs
 }
 
 // sharedCredSecretEnv returns the secretKeyRef wiring for the database and messaging
@@ -332,6 +356,8 @@ func coreEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.EnvPair {
 	// Splice shared DB/messaging env at a stable position (after the header env,
 	// before the proxy env) for a deterministic env ordering.
 	env = append(env[:2], append(sharedEnv, env[2:]...)...)
+	migEnv, _ := migrationEnv(p, w.CoreMigration, w)
+	env = append(env, migEnv...)
 
 	// Time-quality integration (2.19.0+). The wiring name is EMPTY in earlier bundles and
 	// buildContainerEnv drops a nameless variable, so this renders on 2.19.0+ only — the same
@@ -401,6 +427,8 @@ func addNoProxyHosts(noProxy string, hosts []string) string {
 // bootstrap is enabled) admin-certificate on top.
 func coreSecretEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.SecretEnvRef {
 	refs := sharedCredSecretEnv(p, w)
+	_, migRefs := migrationEnv(p, w.CoreMigration, w)
+	refs = append(refs, migRefs...)
 	refs = append(refs, trustedCertsSecretEnv(p, w)...)
 	if ref := provisioningAPIKeySecretRef(p); ref != "" {
 		refs = append(refs, common.SecretEnvRef{
@@ -572,6 +600,8 @@ func ResolveScheduler(p *otilmv1alpha1.Platform) common.Component {
 		{Name: w.LoggingLevelEnv, Value: logLevel},
 	}
 	env = append(env, sharedEnv...)
+	migEnv, migRefs := migrationEnv(p, w.SchedulerMigration, w)
+	env = append(env, migEnv...)
 
 	c := common.Component{
 		Name: schedulerName, Instance: p.Name, Namespace: p.Namespace,
@@ -581,7 +611,7 @@ func ResolveScheduler(p *otilmv1alpha1.Platform) common.Component {
 		Args:           imageArgs(p.Spec.Common.Image, p.Spec.Scheduler.Image),
 		Env:            env,
 		ConfigMapEnv:   sharedCMEnv,
-		SecretEnv:      sharedCredSecretEnv(p, w),
+		SecretEnv:      append(sharedCredSecretEnv(p, w), migRefs...),
 		InitContainers: []corev1.Container{waitForMessagingInitContainer(p)},
 		Volumes:        []corev1.Volume{ephemeralVolume()},
 		VolumeMounts:   []corev1.VolumeMount{{Name: ephemeralVolumeName, MountPath: "/tmp"}},

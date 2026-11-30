@@ -8,6 +8,7 @@ package platform
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2" //nolint:revive // dot import is standard Ginkgo pattern
@@ -133,6 +134,25 @@ var _ = Describe("Platform CEL validation", func() {
 			Spec:       otilmv1alpha1.PlatformSpec{Database: validDB(), Messaging: validMessaging()},
 		}
 	}
+
+	Context("database.jdbcParameters", func() {
+		for i, key := range []string{"password", "User", "sslpassword", "host", "PGHOST", "dbname", "port", "logServerErrorDetail", "1bad", "bad key"} {
+			It("rejects the key "+strconv.Quote(key), func() {
+				ns := freshNS("cel-jdbc-bad-" + strconv.Itoa(i))
+				p := platformIn(ns)
+				p.Spec.Database.JDBCParameters = map[string]string{key: "x"}
+				err := k8sClient.Create(ctx, p)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("database.jdbcParameters"))
+			})
+		}
+		It("accepts socketTimeout", func() {
+			ns := freshNS("cel-jdbc-good")
+			p := platformIn(ns)
+			p.Spec.Database.JDBCParameters = map[string]string{"socketTimeout": "30", "ssl.mode": "verify-full"}
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		})
+	})
 
 	Context("database external-mode coordinates", func() {
 		It("rejects mode=external with missing host/name/credentials.secretRef", func() {

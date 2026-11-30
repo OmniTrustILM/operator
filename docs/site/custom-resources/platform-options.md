@@ -14,7 +14,7 @@ The fields on `spec` itself; [How configuration is organized](./platform.md#how-
 |---|---|---|
 | `version` | the operator's default bundle | The platform version bundle, or `develop` to follow the newest bundle on a development build of the operator ([Upgrading](../upgrading.md#how-a-version-is-resolved)). |
 | `common` | — | Fleet-wide configuration (see below). |
-| `database` | *required* | The database connection — `external` or `managed`, plus `pgBouncer`. |
+| `database` | *required* | The database connection — `external` or `managed`, plus `pgBouncer` and `jdbcParameters` ([Database connection parameters](./platform.md#database-connection-parameters)). |
 | `messaging` | *required* | The AMQP broker — `external` or `managed`, plus `management.expose`, `timeQuality.enabled` (default `false`), and `migrationAcknowledgedForVersion` for an external-broker migration. |
 | `keycloak` | external, meaning none provisioned | The OIDC provider — `external` or `managed`; `realm` defaults to `ilm`. |
 | `highAvailability` | off | Stateless-tier HA defaults. |

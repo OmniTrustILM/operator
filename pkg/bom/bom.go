@@ -19,6 +19,7 @@ package bom
 
 import (
 	"maps"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -495,6 +496,15 @@ type CredentialEnv struct {
 	PasswordEnv string
 }
 
+// MigrationEnv names the Spring Boot env vars that give a migration tool its own
+// connection. Spring Boot reads the user and password for that connection from these
+// vars only (no fallback to the main datasource), so all three are rendered together.
+type MigrationEnv struct {
+	URLEnv      string
+	UsernameEnv string
+	PasswordEnv string
+}
+
 // WiringProfile is the platform version's DEFAULT mapping from connection facts
 // to component configuration. It lives in the bundle as versioned data — never as
 // literals in the reconciler — and the CR's per-component env/secretRefs take
@@ -504,6 +514,11 @@ type WiringProfile struct {
 	DatabaseURLTemplate string // rendered with {host} {port} {name}
 	DatabaseURLQuery    string // query suffix appended to the rendered URL (e.g. "?characterEncoding=UTF-8")
 	DatabaseCred        CredentialEnv
+	// CoreMigration / SchedulerMigration name the env vars that point a component's
+	// start-up schema migrations (Core: Flyway, scheduler: Liquibase) at their own
+	// connection. They are rendered only when spec.database.jdbcParameters is set.
+	CoreMigration      MigrationEnv
+	SchedulerMigration MigrationEnv
 
 	// Messaging broker coordinates: the host/port are non-secret and are sourced
 	// from a ConfigMap (see MessagingConfigMap*); the credentials are secret-backed.
@@ -663,6 +678,29 @@ func (w WiringProfile) DatabaseURL(host string, port int32, name string) string 
 	).Replace(w.DatabaseURLTemplate) + w.DatabaseURLQuery
 }
 
+// JDBCQuery renders JDBC connection parameters as a query suffix that continues the
+// profile's DatabaseURLQuery: "&k=v" per parameter, sorted by key, keys and values
+// query-escaped. An empty map renders "".
+func JDBCQuery(params map[string]string) string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(params)) {
+		b.WriteString("&" + url.QueryEscape(k) + "=" + url.QueryEscape(params[k]))
+	}
+	return b.String()
+}
+
+// MigrationParameters returns a copy of params for the migration connection: a
+// socketTimeout would abort a long-running schema migration, so it is disabled, and
+// logServerErrorDetail is turned off because the migration connection does not get the
+// components' pool setting that keeps failing-row values out of the log.
+func MigrationParameters(params map[string]string) map[string]string {
+	out := make(map[string]string, len(params)+2)
+	maps.Copy(out, params)
+	out["socketTimeout"] = "0"
+	out["logServerErrorDetail"] = "false"
+	return out
+}
+
 // wiring2180 is the wiring profile for platform version 2.18.0. Renaming an env var on a
 // platform upgrade is a change in a NEW bundle's wiring (data), not in the reconciler;
 // older bundles keep their own names, so a multi-version operator wires each version
@@ -674,6 +712,12 @@ var wiring2180 = WiringProfile{
 	DatabaseCred: CredentialEnv{ //nolint:gosec // G101: Kubernetes Secret key names, not credential values
 		UsernameKey: "username", UsernameEnv: "JDBC_USERNAME",
 		PasswordKey: "password", PasswordEnv: "JDBC_PASSWORD",
+	},
+	CoreMigration: MigrationEnv{ //nolint:gosec // G101: env var names, not credential values
+		URLEnv: "SPRING_FLYWAY_URL", UsernameEnv: "SPRING_FLYWAY_USER", PasswordEnv: "SPRING_FLYWAY_PASSWORD",
+	},
+	SchedulerMigration: MigrationEnv{ //nolint:gosec // G101: env var names, not credential values
+		URLEnv: "SPRING_LIQUIBASE_URL", UsernameEnv: "SPRING_LIQUIBASE_USER", PasswordEnv: "SPRING_LIQUIBASE_PASSWORD",
 	},
 
 	MessagingHostEnv:       "BROKER_HOST",

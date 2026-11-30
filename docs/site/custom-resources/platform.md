@@ -537,6 +537,25 @@ Keep every value non-sensitive.
 A managed CloudNativePG cluster defaults to `max_connections: 100`, and `default_pool_size` also defaults to 100 — so a pool that ever fills leaves nothing spare. For a connection-heavy deployment, either raise the cluster's `max_connections` through `database.managed.overrides` or lower `default_pool_size` through `pgBouncer.parameters`.
 :::
 
+## Database connection parameters
+
+`database.jdbcParameters` passes [PostgreSQL JDBC driver parameters](https://jdbc.postgresql.org/documentation/use/#connection-parameters) to Core and the scheduler, for an external or a managed database. The operator appends them to the connection URL it renders for both (`JDBC_URL`), sorted by key and URL-encoded. Nothing is added when the field is unset.
+
+The main use is `socketTimeout`. When a node is lost without a clean shutdown, a connection with a statement in flight to a pod on that node (the PgBouncer pooler, or the PostgreSQL primary without a pooler) gets no answer and no reset. The Linux kernel only gives up on it after about 15 minutes, and meanwhile it holds a slot in Core's connection pool. A few such connections can starve Core until the node returns. With `socketTimeout` set, the driver closes a connection that has waited that many seconds for a reply:
+
+```yaml
+spec:
+  database:
+    jdbcParameters:
+      socketTimeout: "30"   # seconds; recommended for a multi-node cluster
+```
+
+A value of `30` released every stuck connection within about 40 seconds in a node-loss test. Set it above your longest legitimate query: the driver gives up on any statement silent for longer and closes its connection, while the database may still complete it.
+
+**Schema migrations are not cut off by it.** Core (Flyway) and the scheduler (Liquibase) migrate their schema at start-up, and a migration can run for many minutes. So whenever `jdbcParameters` is set, the operator gives the migrations their own connection: the same URL and parameters but with `socketTimeout=0` (no timeout) and `logServerErrorDetail=false`, through `SPRING_FLYWAY_URL` on Core and `SPRING_LIQUIBASE_URL` on the scheduler, with the user and password from the same credentials Secret.
+
+**No credentials or connection target here.** The values are plain text in the CR and in the pods' environment. Admission refuses, in any case, the keys `user`, `password`, and `sslpassword` (credentials come from `database.credentials` or, for a managed database, the generated Secret), `host`, `port`, `dbname`, `PGHOST`, `PGPORT`, and `PGDBNAME` (the driver would let them override the database the operator connects to), and `logServerErrorDetail` (Core and the scheduler keep failing-row values out of their logs). It also refuses keys that do not start with a letter or contain characters other than letters, digits, `.`, `_`, and `-`, and more than 32 parameters.
+
 ## Managed engine versions
 
 Each managed dependency has its own `version`, selecting the **upstream operator's container image** for that engine:

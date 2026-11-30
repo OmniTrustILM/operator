@@ -199,6 +199,33 @@ global:
 		"Helm pgBouncer.enabled must map to CR pgBouncer.managed=true (pooler ON)")
 }
 
+// TestConvert_JDBCParameters asserts global.database.jdbcParameters converts to
+// spec.database.jdbcParameters, with unquoted YAML scalars rendered as strings.
+func TestConvert_JDBCParameters(t *testing.T) {
+	values := decode(t, `
+global:
+  database:
+    host: db.example.com
+    name: ilmdb
+    jdbcParameters:
+      socketTimeout: 30
+      receiveBufferSize: 1048576
+      ssl: "true"
+      Password: example-secret
+      host: other-db
+`)
+	r := Convert(values, "ilm", testNamespace)
+	assert.Equal(t, map[string]string{"socketTimeout": "30", "receiveBufferSize": "1048576", "ssl": "true"},
+		r.Platform.Spec.Database.JDBCParameters)
+	joinedCustom := strings.Join(r.customization, "\n")
+	assert.Contains(t, joinedCustom, "global.database.jdbcParameters.Password")
+	assert.Contains(t, joinedCustom, "global.database.jdbcParameters.host")
+	assert.NotContains(t, joinedCustom, "example-secret")
+
+	unset := Convert(decode(t, "global:\n  database:\n    host: db\n"), "ilm", testNamespace)
+	assert.Nil(t, unset.Platform.Spec.Database.JDBCParameters)
+}
+
 // TestConvert_InlineSecretsBecomeRefsAndTODOs is the security heart of the suite: every
 // inline secret must become a Secret REFERENCE plus a "# TODO: create" line, with no
 // plaintext anywhere in the output.

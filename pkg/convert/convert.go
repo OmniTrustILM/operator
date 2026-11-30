@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
@@ -229,6 +230,36 @@ func (r *Result) mapDatabase(global vals, spec *otilmv1alpha1.PlatformSpec) {
 			spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: true}
 		}
 	}
+	r.mapJDBCParameters(db, spec)
+}
+
+// mapJDBCParameters carries global.database.jdbcParameters over as strings, rendering an
+// unquoted YAML number such as socketTimeout: 30 the way the chart does. A key admission
+// refuses is left out and flagged, without its value, which may be a credential.
+func (r *Result) mapJDBCParameters(db vals, spec *otilmv1alpha1.PlatformSpec) {
+	for k, v := range mapOf(db["jdbcParameters"]) {
+		if v == nil {
+			continue
+		}
+		if slices.Contains(otilmv1alpha1.ReservedJDBCParameterKeys, strings.ToLower(k)) {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"global.database.jdbcParameters.%s: not carried over; credentials and the connection target come from spec.database, and logServerErrorDetail stays off", k))
+			continue
+		}
+		if spec.Database.JDBCParameters == nil {
+			spec.Database.JDBCParameters = map[string]string{}
+		}
+		spec.Database.JDBCParameters[k] = scalarString(v)
+	}
+}
+
+// scalarString renders a decoded YAML scalar as text; a float64 (how a decoder may hold any
+// YAML number) is written in plain decimal, never in exponent form.
+func scalarString(v interface{}) string {
+	if f, ok := v.(float64); ok {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return fmt.Sprint(v)
 }
 
 // mapMessaging maps global.messaging onto spec.messaging (external mode). Passwords are
