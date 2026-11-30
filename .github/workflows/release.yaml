@@ -135,7 +135,7 @@ jobs:
         with:
           # Pinned so the signing invocation below and the binary cannot drift apart —
           # the flags are cosign v3 flags, verified against exactly this release.
-          cosign-release: 'v3.0.2'
+          cosign-release: 'v3.1.6'
 
       - name: Checksum and sign manifests
         working-directory: dist
