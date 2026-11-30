@@ -537,6 +537,31 @@ Keep every value non-sensitive.
 A managed CloudNativePG cluster defaults to `max_connections: 100`, and `default_pool_size` also defaults to 100 — so a pool that ever fills leaves nothing spare. For a connection-heavy deployment, either raise the cluster's `max_connections` through `database.managed.overrides` or lower `default_pool_size` through `pgBouncer.parameters`.
 :::
 
+### Spread the pooler across nodes
+
+Every component reaches the database through the pooler, so on a multi-node cluster one pooler pod is a single point of failure: when its node is lost, the platform waits for Kubernetes to evict the pod and start it elsewhere. `affinity` places the pooler pods and `strategy` sets how their Deployment rolls out. Both are optional; without them the operator renders the pooler as before. The pooler pods carry the label `cnpg.io/poolerName: <platform>-db-pooler`, so one pod per node looks like this on three nodes:
+
+```yaml
+spec:
+  database:
+    pgBouncer:
+      managed: true
+      instances: 3
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: { cnpg.io/poolerName: ilm-db-pooler }
+      strategy:
+        type: RollingUpdate
+        rollingUpdate: { maxSurge: 0 }   # maxUnavailable then renders as 1
+```
+
+**Set the strategy when the pods fill every node.** On three instances or fewer the default rolling update may not stop a pod before its replacement runs, and with one pooler per node on every node that replacement has nowhere to go, so the rollout stalls. `maxSurge: 0` replaces the pods one at a time instead. `strategy` takes the same shape as a Connector's `strategy`, and a rollout that can move in neither direction (both bounds zero) is rejected.
+
+**Each pooler pod keeps its own pools.** `default_pool_size` applies per pod, so three pooler pods can open up to three times as many server connections. Budget the cluster's `max_connections` for all of them (see the note above).
+
 ## Database socket timeout
 
 `database.socketTimeoutSeconds` sets how long Core and the scheduler wait for a reply from the database before they give up on the connection. It applies to an external and a managed database alike. Unset, they wait indefinitely.

@@ -81,7 +81,7 @@ The typed surface of each `managed` dependency. [Infrastructure: external or man
 | Field | Purpose |
 |---|---|
 | `database.managed` | `instances`, `version`, `upgradeAcknowledged`, `storage`, `resources`, `overrides`, and `backup` (`schedule` and `retention` — the field is shipped for forward compatibility; the object-store wiring is not implemented yet, so configure backups on the CloudNativePG cluster itself for now). |
-| `database.pgBouncer` | `managed` (the pooler switch), `instances`, `parameters`. |
+| `database.pgBouncer` | `managed` (the pooler switch), `instances`, `parameters`, `affinity`, `strategy` — see [Spread the pooler across nodes](./platform.md#spread-the-pooler-across-nodes). |
 | `messaging.managed` | `replicas`, `version`, `upgradeAcknowledged`, `storage`, `resources`, `overrides`, plus the migration controls `drainTimeout` (default `15m`) and `forceCutoverForVersion` — see [Upgrading](../upgrading.md). |
 | `keycloak.managed` | `instances`, `version`, `upgradeAcknowledged`, `logLevel`, `themeImage` (the login theme image, per field like a component's `image`), `realmImport`, `overrides`. |
 
