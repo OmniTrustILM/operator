@@ -68,9 +68,10 @@ type DatabaseSpec struct {
 	// SocketTimeoutSeconds is how long Core and the scheduler wait for a database reply before
 	// they give up on the connection, for example 30 to release connections stuck on a lost
 	// database or pooler node. Their start-up schema migrations get their own connection without
-	// this timeout, so a long migration is never cut off. Unset means no timeout.
+	// this timeout, so a long migration is never cut off. Unset means no timeout; at most a day.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=86400
 	SocketTimeoutSeconds *int32 `json:"socketTimeoutSeconds,omitempty"`
 }
 
