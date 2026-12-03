@@ -22,6 +22,7 @@ import (
 	"fmt"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	"github.com/OmniTrustILM/operator/internal/builder/common"
 	"github.com/OmniTrustILM/operator/pkg/bom"
 )
 
@@ -114,15 +115,65 @@ func ResolveMessagingConnection(p *otilmv1alpha1.Platform) MessagingConnection {
 		}
 	}
 	creds := p.Spec.Messaging.Credentials
-	return MessagingConnection{
+	conn := MessagingConnection{
 		Host:        p.Spec.Messaging.Host,
-		Port:        p.Spec.Messaging.Port,
+		Port:        externalBrokerPort(p),
 		VirtualHost: p.Spec.Messaging.VirtualHost,
 		// External: the user's mapping wins; the wiring profile supplies the default key.
 		CredentialsSecretName: credentialsSecretRef(creds),
 		UsernameKey:           msgCredUsernameKey(creds, w),
 		PasswordKey:           msgCredPasswordKey(creds, w),
 		// External provisioning credentials are configured via spec.provisioning, not here.
+	}
+	// Core and the scheduler prefer Entra ID over a username/password, so a SAS key left in a
+	// Secret would only be carried into the pods for nothing.
+	if MessagingEntraID(p) {
+		conn.CredentialsSecretName = ""
+	}
+	return conn
+}
+
+// The broker dialect and authentication values the spec's enums allow.
+const (
+	brokerTypeServiceBus  = "servicebus"
+	authenticationEntraID = "entraId"
+	serviceBusAMQPSPort   = 5671
+	rabbitMQAMQPPort      = 5672
+)
+
+// MessagingServiceBus reports whether the platform connects to an external Azure Service Bus.
+func MessagingServiceBus(p *otilmv1alpha1.Platform) bool {
+	return !MessagingManaged(p) && p.Spec.Messaging.BrokerType == brokerTypeServiceBus
+}
+
+// MessagingEntraID reports whether Core and the scheduler authenticate to an external Service Bus
+// with Entra ID instead of the broker credentials.
+func MessagingEntraID(p *otilmv1alpha1.Platform) bool {
+	return MessagingServiceBus(p) && p.Spec.Messaging.Authentication == authenticationEntraID
+}
+
+// externalBrokerPort returns spec.messaging.port, or the broker type's AMQP port when it is unset:
+// Service Bus takes AMQP over TLS only.
+func externalBrokerPort(p *otilmv1alpha1.Platform) int32 {
+	if port := p.Spec.Messaging.Port; port != 0 {
+		return port
+	}
+	if MessagingServiceBus(p) {
+		return serviceBusAMQPSPort
+	}
+	return rabbitMQAMQPPort
+}
+
+// serviceBusEnv returns the broker type and AMQPS URL that switch Core and the scheduler to
+// Service Bus, or nothing for any other broker. A bundle whose wiring leaves the names empty
+// renders nothing, since its components cannot use Service Bus.
+func serviceBusEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile, mq MessagingConnection) []common.EnvPair {
+	if !MessagingServiceBus(p) {
+		return nil
+	}
+	return []common.EnvPair{
+		{Name: w.BrokerTypeEnv, Value: "SERVICEBUS"},
+		{Name: w.BrokerURLEnv, Value: fmt.Sprintf("amqps://%s:%d", mq.Host, mq.Port)},
 	}
 }
 

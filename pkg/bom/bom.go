@@ -529,6 +529,10 @@ type WiringProfile struct {
 	MessagingPortEnv  string
 	MessagingVHostEnv string
 	MessagingCred     CredentialEnv
+	// BrokerTypeEnv / BrokerURLEnv select Azure Service Bus and its AMQPS URL on Core and the
+	// scheduler (empty in a bundle whose components cannot use Service Bus renders nothing).
+	BrokerTypeEnv string
+	BrokerURLEnv  string
 	// MessagingConfigMapName is the ConfigMap holding the broker host/port.
 	MessagingConfigMapName string
 	// MessagingHostKey / MessagingPortKey are the keys in that ConfigMap.
@@ -720,6 +724,8 @@ var wiring2180 = WiringProfile{
 		UsernameKey: "username", UsernameEnv: "BROKER_USERNAME",
 		PasswordKey: "password", PasswordEnv: "BROKER_PASSWORD",
 	},
+	BrokerTypeEnv: "BROKER_TYPE",
+	BrokerURLEnv:  "BROKER_URL",
 
 	// Intra-platform service URLs. Core reaches OPA on its own pod (localhost:8181);
 	// auth and scheduler are reached by their clean Service names.
@@ -795,7 +801,7 @@ var wiring2180 = WiringProfile{
 
 // wiring2170 is the wiring profile for platform version 2.17.0 (the pre-rebrand CZERTAINLY
 // release). It is wiring2180 with the 2.17.0 broker contract — RABBITMQ_* env (2.18.0 renamed
-// these to BROKER_*), no broker-vhost env, and no provisioning/proxy env (those features
+// these to BROKER_*), no broker-vhost or Service Bus env, and no provisioning/proxy env (those features
 // arrived in 2.18.0). The builder OMITS any env whose wiring name is empty, so clearing those
 // names version-gates them off; deriving from wiring2180 keeps the large shared surface
 // (DB/auth/OPA/header/logging/proxy-passthrough/trusted-cert/admin) defined in exactly one place.
@@ -803,7 +809,9 @@ var wiring2170 = func() WiringProfile {
 	w := wiring2180 // value copy (WiringProfile holds only value-type fields)
 	w.MessagingHostEnv = "RABBITMQ_HOST"
 	w.MessagingPortEnv = "RABBITMQ_PORT"
-	w.MessagingVHostEnv = ""         // 2.17.0 Core has no broker-vhost env → omitted by the empty-name skip
+	w.MessagingVHostEnv = "" // 2.17.0 Core has no broker-vhost env → omitted by the empty-name skip
+	w.BrokerTypeEnv = ""     // 2.17.0 Core and scheduler 1.0.5 speak RabbitMQ only
+	w.BrokerURLEnv = ""
 	w.MessagingCred = CredentialEnv{ //nolint:gosec // G101: Kubernetes Secret key names, not credential values
 		UsernameKey: "username", UsernameEnv: "RABBITMQ_USERNAME",
 		PasswordKey: "password", PasswordEnv: "RABBITMQ_PASSWORD",

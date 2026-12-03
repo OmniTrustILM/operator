@@ -8,14 +8,14 @@ This page is the complete field reference for the `otilm.com/v1alpha1` `Platform
 
 ## Top level (`spec.*`)
 
-The fields on `spec` itself; [How configuration is organized](./platform.md#how-configuration-is-organized) explains the four kinds of configuration they fall into. Most defaults below are **apiserver** defaults, applied on write, so `kubectl get platform -o yaml` shows them back. A few carry no CRD default at all and are filled by the operator at render time — `networkPolicy.ingressNamespace`, `core.clientCertHeader` and every `image.pullPolicy` are the ones to know, since none of them appears in the stored object until you set it.
+The fields on `spec` itself; [How configuration is organized](./platform.md#how-configuration-is-organized) explains the four kinds of configuration they fall into. Most defaults below are **apiserver** defaults, applied on write, so `kubectl get platform -o yaml` shows them back. A few carry no CRD default at all and are filled by the operator at render time — `networkPolicy.ingressNamespace`, `core.clientCertHeader`, `messaging.port`, `messaging.authentication` and every `image.pullPolicy` are the ones to know, since none of them appears in the stored object until you set it.
 
 | Field | Default | Purpose |
 |---|---|---|
 | `version` | the operator's default bundle | The platform version bundle, or `develop` to follow the newest bundle on a development build of the operator ([Upgrading](../upgrading.md#how-a-version-is-resolved)). |
 | `common` | — | Fleet-wide configuration (see below). |
 | `database` | *required* | The database connection — `external` or `managed`, plus `pgBouncer` and `socketTimeoutSeconds` (the chart's `global.database.socketTimeoutSeconds`; see [Database socket timeout](./platform.md#database-socket-timeout)). |
-| `messaging` | *required* | The AMQP broker — `external` or `managed`, plus `management.expose`, `timeQuality.enabled` (default `false`), and `migrationAcknowledgedForVersion` for an external-broker migration. |
+| `messaging` | *required* | The AMQP broker — `external` or `managed`, plus `brokerType` (`rabbitmq`, the default, or `servicebus`), `authentication` (`credentials`, the operator's default, or `entraId` for Service Bus; see [Azure Service Bus](./platform.md#azure-service-bus)), `port` (operator-filled: `5671` for `servicebus`, else `5672`), `management.expose`, `timeQuality.enabled` (default `false`), and `migrationAcknowledgedForVersion` for an external-broker migration. |
 | `keycloak` | external, meaning none provisioned | The OIDC provider — `external` or `managed`; `realm` defaults to `ilm`. |
 | `highAvailability` | off | Stateless-tier HA defaults. |
 | `additionalEnv` | — | Fleet-wide non-sensitive env, merged before each component's own. |

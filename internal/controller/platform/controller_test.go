@@ -556,6 +556,61 @@ var _ = Describe("Platform Controller", func() {
 		})
 	})
 
+	Context("Service Bus with Entra ID", func() {
+		It("reaches Running without a messaging credentials Secret and wires no broker credentials", func() {
+			ctx := context.Background()
+			const ns = "ilm-servicebus-entra"
+
+			By(stepCreatingNamespace)
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+			Expect(k8sClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: dbSecretRef, Namespace: ns},
+				Type:       corev1.SecretTypeBasicAuth,
+				Data:       map[string][]byte{"username": []byte("u"), "password": []byte("p")},
+			})).To(Succeed())
+
+			p := &otilmv1alpha1.Platform{
+				ObjectMeta: metav1.ObjectMeta{Name: "ilm", Namespace: ns},
+				Spec: otilmv1alpha1.PlatformSpec{
+					Database: otilmv1alpha1.DatabaseSpec{
+						Mode: "external", Host: dbHost, Port: 5432, Name: dbName,
+						Credentials: &otilmv1alpha1.CredentialsRef{SecretRef: dbSecretRef},
+					},
+					Messaging: otilmv1alpha1.MessagingSpec{
+						Mode: "external", BrokerType: "servicebus", Authentication: "entraId",
+						Host: "ns.servicebus.windows.net",
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+			markRequiredDeploymentsReady(ns)
+
+			Eventually(func() otilmv1alpha1.PlatformPhase {
+				got := &otilmv1alpha1.Platform{}
+				_ = k8sClient.Get(ctx, types.NamespacedName{Name: "ilm", Namespace: ns}, got)
+				return got.Status.Phase
+			}, platformTimeout, platformInterval).Should(Equal(otilmv1alpha1.PlatformPhaseRunning))
+
+			for _, name := range []string{"core", "scheduler"} {
+				dep := &appsv1.Deployment{}
+				Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: ns}, dep)).To(Succeed())
+				env := map[string]corev1.EnvVar{}
+				for _, c := range dep.Spec.Template.Spec.Containers {
+					if c.Name != name {
+						continue
+					}
+					for _, e := range c.Env {
+						env[e.Name] = e
+					}
+				}
+				Expect(env).NotTo(HaveKey("BROKER_USERNAME"), name)
+				Expect(env).NotTo(HaveKey("BROKER_PASSWORD"), name)
+				Expect(env["BROKER_TYPE"].Value).To(Equal("SERVICEBUS"), name)
+				Expect(env["BROKER_URL"].Value).To(Equal("amqps://ns.servicebus.windows.net:5671"), name)
+			}
+		})
+	})
+
 	// ---------------------------------------------------------------
 	// Test 3: Singleton-per-namespace guard
 	// ---------------------------------------------------------------

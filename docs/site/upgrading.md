@@ -120,6 +120,10 @@ One class of move is **not** an ordinary rolling update: a version change that r
 Setting `spec.version` to a version older than the running `status.observedVersion` makes the platform `Degraded` with reason `DowngradeForbidden`, and **applies nothing** — the running version keeps serving. A stateful platform that has migrated its schema cannot be rolled back in place; recovering an older version means restoring from a backup. Verify a restorable backup exists before you move a platform version.
 :::
 
+## Azure Service Bus wiring
+
+An operator update leaves a RabbitMQ platform unchanged. For a platform with `messaging.brokerType: servicebus` on version 2.18.0 or later, the operator now sets `BROKER_TYPE` and `BROKER_URL` on Core and the scheduler, which earlier started in RabbitMQ mode unless you set both in their `env`. Values you set there keep precedence, so a platform that worked around the gap renders as before; you can remove them unless your `BROKER_URL` carries options of your own. `messaging.port` no longer has a CRD default: a stored Platform keeps the port it has, and a new one without a port gets `5671` for Service Bus and `5672` for RabbitMQ. See [Azure Service Bus](./custom-resources/platform.md#azure-service-bus).
+
 ## Upgrading managed Keycloak
 
 The prerequisite installer deploys Keycloak Operator **26.8.1**. When `keycloak.managed.version` is omitted, the upstream operator selects its matching **26.8.1** server image. Upgrading that prerequisite therefore also upgrades Keycloak instances that use its default image. An explicit `keycloak.managed.version` remains unchanged; the historical engine versions in the bundle table above are unchanged too.

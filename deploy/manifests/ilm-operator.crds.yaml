@@ -7567,10 +7567,23 @@ spec:
                 description: Messaging is the required AMQP broker connection (external
                   or managed).
                 properties:
+                  authentication:
+                    description: |-
+                      Authentication selects how Core and the scheduler authenticate to the broker:
+                      "credentials" (the default when empty) with the username/password in credentials, or
+                      "entraId" (brokerType=servicebus only) with Microsoft Entra ID. With entraId,
+                      credentials are optional and ignored, and the Entra ID settings go through the
+                      components' env and secretRefs.
+                    enum:
+                    - credentials
+                    - entraId
+                    type: string
                   brokerType:
                     default: rabbitmq
-                    description: 'BrokerType selects the AMQP 1.0 broker dialect:
-                      rabbitmq or servicebus.'
+                    description: |-
+                      BrokerType selects the AMQP 1.0 broker dialect: rabbitmq or servicebus. With servicebus
+                      (Azure Service Bus, external mode only) the operator also points Core and the scheduler
+                      at amqps://<host>:<port>; a BROKER_URL set in their env takes precedence.
                     enum:
                     - rabbitmq
                     - servicebus
@@ -7579,7 +7592,8 @@ spec:
                     description: |-
                       Credentials references the Secret holding the broker username/password and lets the
                       user map the in-Secret keys (usernameKey/passwordKey, defaulting to username/password).
-                      Required for external mode; ignored when mode=managed (the operator reads back the
+                      Required for external mode unless authentication=entraId, which ignores it; ignored when
+                      mode=managed (the operator reads back the
                       Topology-generated per-user credentials Secrets, whose keys are the upstream operator's
                       — the user key mapping applies to external mode only).
                     properties:
@@ -7812,8 +7826,9 @@ spec:
                     - managed
                     type: string
                   port:
-                    default: 5672
-                    description: Port is the message broker port.
+                    description: |-
+                      Port is the message broker port (external mode). When unset it is 5671 for
+                      brokerType=servicebus, AMQP over TLS, and 5672 otherwise.
                     format: int32
                     maximum: 65535
                     minimum: 1
@@ -7843,12 +7858,17 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: messaging.host and messaging.credentials.secretRef are
-                    required when mode=external
+                    required when mode=external (credentials are optional with authentication=entraId)
                   rule: self.mode != 'external' || (has(self.host) && self.host.size()
-                    > 0 && has(self.credentials) && has(self.credentials.secretRef)
-                    && self.credentials.secretRef.size() > 0)
+                    > 0 && ((has(self.authentication) && self.authentication == 'entraId')
+                    || (has(self.credentials) && has(self.credentials.secretRef) &&
+                    self.credentials.secretRef.size() > 0)))
                 - message: messaging.managed is required when mode=managed
                   rule: self.mode != 'managed' || has(self.managed)
+                - message: messaging.authentication=entraId requires mode=external
+                    and brokerType=servicebus
+                  rule: '!has(self.authentication) || self.authentication != ''entraId''
+                    || (self.mode == ''external'' && self.brokerType == ''servicebus'')'
               networkPolicy:
                 description: |-
                   NetworkPolicy configures the platform's default-deny network isolation. It is
