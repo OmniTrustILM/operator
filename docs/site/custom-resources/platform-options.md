@@ -8,7 +8,7 @@ This page is the complete field reference for the `otilm.com/v1alpha1` `Platform
 
 ## Top level (`spec.*`)
 
-The fields on `spec` itself; [How configuration is organized](./platform.md#how-configuration-is-organized) explains the four kinds of configuration they fall into. Most defaults below are **apiserver** defaults, applied on write, so `kubectl get platform -o yaml` shows them back. A few carry no CRD default at all and are filled by the operator at render time — `networkPolicy.ingressNamespace`, `core.clientCertHeader`, `messaging.port`, `messaging.authentication` and every `image.pullPolicy` are the ones to know, since none of them appears in the stored object until you set it.
+The fields on `spec` itself; [How configuration is organized](./platform.md#how-configuration-is-organized) explains the four kinds of configuration they fall into. Most defaults below are **apiserver** defaults, applied on write, so `kubectl get platform -o yaml` shows them back. A few carry no CRD default at all and are filled by the operator at render time — `networkPolicy.ingressNamespace`, `core.clientCertHeader`, `messaging.port`, `messaging.authentication` and every `image.pullPolicy` are the ones to know, since none of them appears in the stored object until you set it. The exception is a Platform created while `messaging.port` still had a CRD default: it stores `5672` (see [Upgrading](../upgrading.md#azure-service-bus-wiring)).
 
 | Field | Default | Purpose |
 |---|---|---|

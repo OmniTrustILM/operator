@@ -496,7 +496,7 @@ An external broker with `messaging.brokerType: servicebus` is an Azure Service B
 - `credentials`, the default when it is unset: with a shared access policy, whose name and key are the `username` and `password` in `credentials.secretRef`.
 - `entraId`: with Microsoft Entra ID. `credentials` is then optional and ignored, and the operator passes no broker username or password. Give Core and the scheduler the Entra ID identity through the `BROKER_AZURE_*` variables in each one's `env`, and a client secret through `secretRefs`. From platform 2.21.0, whose Core and scheduler read `BROKER_AZURE_CREDENTIAL_TYPE`, workload or managed identity can replace the client secret; workload identity also takes the pod label and service account annotation Azure asks for, through each component's `podLabels` and `serviceAccount.annotations`.
 
-Service Bus closes a connection when the Entra ID token it was opened with expires, about every hour. From platform 2.21.0, Core and the scheduler reconnect through failover on their own, so the plain URL is enough. Before 2.21.0 they do not: give both a `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in their `env`, as the sample linked below does.
+Service Bus closes a connection when the Entra ID token it was opened with expires, about every hour. From platform 2.21.0, Core and the scheduler reconnect through failover on their own, so the plain URL is enough. Before 2.21.0 they do not: give both a `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in their `env`, as the sample linked below does. Both 2.21.0 changes need the released 2.21.0: its preview bundle still runs Core 2.20.0 and scheduler 1.2.0.
 
 ```yaml
 spec:
@@ -507,8 +507,7 @@ spec:
     host: <namespace>.servicebus.windows.net   # port defaults to 5671
 ```
 
-The complete shape, with the Entra ID settings of both components, ships as [`platform_servicebus_entra_id.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_servicebus_entra_id.yaml). The Helm chart takes the same two settings as `global.messaging.external.brokerType` and `global.messaging.external.authentication`.
-
+The complete shape, with the Entra ID settings of both components, ships as [`platform_servicebus_entra_id.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_servicebus_entra_id.yaml).
 ## Connection pooling (PgBouncer)
 
 **This applies to a managed database only.** An external database brings its own pooling.

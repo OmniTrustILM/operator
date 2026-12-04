@@ -12,7 +12,8 @@
 #
 # Before platform 2.21.0, Core and the scheduler do not reconnect on their own when Service Bus
 # closes a connection at the hourly Entra ID token expiry, so BROKER_URL below wraps the
-# address in failover. From 2.21.0 they do, and the two BROKER_URL entries can go.
+# address in failover. From 2.21.0 they do, and the two BROKER_URL entries can go; the 2.21.0
+# preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so that needs the released 2.21.0.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
