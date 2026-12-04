@@ -194,9 +194,10 @@ spec:
   # [IMPLEMENTED] messaging (REQUIRED) — mode: external OR managed (RabbitMQ operators)
   messaging:
     mode: external                     # external | managed (managed → see the managed block below)
-    brokerType: rabbitmq               # rabbitmq | servicebus
+    brokerType: rabbitmq               # rabbitmq | servicebus (Azure Service Bus, external mode only)
+    authentication: credentials        # credentials (default) | entraId (servicebus only; credentials then optional and ignored)
     host: rabbitmq.example.com
-    port: 5672
+    port: 5672                         # omitted → 5671 for servicebus, 5672 otherwise
     virtualHost: ilm
     credentials:                       # external mode: bring-your-own credentials Secret
       secretRef: ilm-messaging

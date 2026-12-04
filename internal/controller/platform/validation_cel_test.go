@@ -269,6 +269,41 @@ var _ = Describe("Platform CEL validation", func() {
 		})
 	})
 
+	Context("messaging authentication", func() {
+		serviceBus := func() otilmv1alpha1.MessagingSpec {
+			return otilmv1alpha1.MessagingSpec{Mode: "external", BrokerType: "servicebus", Host: "ns.servicebus.windows.net"}
+		}
+		It("accepts Service Bus with Entra ID and no credentials", func() {
+			p := platformIn(freshNS("cel-mq-entra"))
+			p.Spec.Messaging = serviceBus()
+			p.Spec.Messaging.Authentication = "entraId"
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+			Expect(p.Spec.Messaging.Port).To(BeZero(), "no port default is stored; it resolves by broker type")
+		})
+		It("still requires credentials for Service Bus without Entra ID", func() {
+			for ns, authentication := range map[string]string{"cel-mq-sas-unset": "", "cel-mq-sas": "credentials"} {
+				p := platformIn(freshNS(ns))
+				p.Spec.Messaging = serviceBus()
+				p.Spec.Messaging.Authentication = authentication
+				err := k8sClient.Create(ctx, p)
+				Expect(err).To(HaveOccurred(), "authentication=%q", authentication)
+				Expect(err.Error()).To(ContainSubstring("messaging.host and messaging.credentials.secretRef are required when mode=external"))
+			}
+		})
+		It("rejects Entra ID on RabbitMQ", func() {
+			p := platformIn(freshNS("cel-mq-entra-rabbit"))
+			p.Spec.Messaging.Authentication = "entraId"
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("messaging.authentication=entraId requires mode=external and brokerType=servicebus"))
+		})
+		It("rejects an unknown authentication", func() {
+			p := platformIn(freshNS("cel-mq-auth-bad"))
+			p.Spec.Messaging.Authentication = "oauth"
+			Expect(k8sClient.Create(ctx, p)).NotTo(Succeed())
+		})
+	})
+
 	Context("messaging external-mode coordinates", func() {
 		It("rejects mode=external with missing host/credentials.secretRef", func() {
 			ns := freshNS("cel-mq-bad")

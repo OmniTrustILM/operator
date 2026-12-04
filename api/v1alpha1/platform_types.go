@@ -183,12 +183,12 @@ type PgBouncerSpec struct {
 // Topology-generated per-user credentials Secrets).
 //
 // The XValidation rules enforce that the mode-specific block is actually present:
-// external needs host and credentials.secretRef (without them the connection coordinates
-// are incomplete and the platform would only surface a late failure), and managed needs
-// the managed block (the RabbitmqCluster sizing). Either omission would otherwise surface
-// only as a late failure.
-// +kubebuilder:validation:XValidation:rule="self.mode != 'external' || (has(self.host) && self.host.size() > 0 && has(self.credentials) && has(self.credentials.secretRef) && self.credentials.secretRef.size() > 0)",message="messaging.host and messaging.credentials.secretRef are required when mode=external"
+// external needs host and, unless it authenticates with Entra ID, credentials.secretRef, and
+// managed needs the managed block (the RabbitmqCluster sizing). Either omission would
+// otherwise surface only as a late failure.
+// +kubebuilder:validation:XValidation:rule="self.mode != 'external' || (has(self.host) && self.host.size() > 0 && ((has(self.authentication) && self.authentication == 'entraId') || (has(self.credentials) && has(self.credentials.secretRef) && self.credentials.secretRef.size() > 0)))",message="messaging.host and messaging.credentials.secretRef are required when mode=external (credentials are optional with authentication=entraId)"
 // +kubebuilder:validation:XValidation:rule="self.mode != 'managed' || has(self.managed)",message="messaging.managed is required when mode=managed"
+// +kubebuilder:validation:XValidation:rule="!has(self.authentication) || self.authentication != 'entraId' || (self.mode == 'external' && self.brokerType == 'servicebus')",message="messaging.authentication=entraId requires mode=external and brokerType=servicebus"
 type MessagingSpec struct {
 	// Mode selects how the broker is provided: "external" (bring your own) connects to
 	// the host/virtualHost below with the referenced credentials; "managed" provisions a
@@ -198,10 +198,21 @@ type MessagingSpec struct {
 	// +kubebuilder:validation:Enum=external;managed
 	// +kubebuilder:default=external
 	Mode string `json:"mode,omitempty"`
-	// BrokerType selects the AMQP 1.0 broker dialect: rabbitmq or servicebus.
+	// BrokerType selects the AMQP 1.0 broker dialect: rabbitmq or servicebus. With servicebus
+	// (Azure Service Bus, external mode only) the operator also points Core and the scheduler
+	// at amqps://<host>:<port>; a BROKER_URL in the component's own env or a keyed secretRefs or
+	// configMapRefs entry takes precedence.
 	// +kubebuilder:validation:Enum=rabbitmq;servicebus
 	// +kubebuilder:default=rabbitmq
 	BrokerType string `json:"brokerType,omitempty"`
+	// Authentication selects how Core and the scheduler authenticate to the broker:
+	// "credentials" (the default when empty) with the username/password in credentials, or
+	// "entraId" (brokerType=servicebus only) with Microsoft Entra ID. With entraId,
+	// credentials are optional and ignored, and the Entra ID settings go through the
+	// components' env and secretRefs.
+	// +kubebuilder:validation:Enum=credentials;entraId
+	// +optional
+	Authentication string `json:"authentication,omitempty"`
 	// Host is the message broker hostname (external mode). Ignored when mode=managed
 	// (the operator resolves the host from the generated RabbitMQ Service).
 	// It is constrained to the hostname/IP charset (letters, digits, dot, underscore and
@@ -210,10 +221,11 @@ type MessagingSpec struct {
 	// and scheduler, which receive it as an environment value.
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9._:\[\]-]{1,253}$`
 	Host string `json:"host,omitempty"`
-	// Port is the message broker port.
-	// +kubebuilder:default=5672
+	// Port is the message broker port (external mode). When unset it is 5671 for
+	// brokerType=servicebus, AMQP over TLS, and 5672 otherwise.
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535
+	// +optional
 	Port int32 `json:"port,omitempty"`
 	// VirtualHost is the broker vhost. In MANAGED mode an empty value selects the platform
 	// version's default vhost, which the operator then provisions and connects to (2.18.0:
@@ -223,9 +235,10 @@ type MessagingSpec struct {
 	VirtualHost string `json:"virtualHost,omitempty"`
 	// Credentials references the Secret holding the broker username/password and lets the
 	// user map the in-Secret keys (usernameKey/passwordKey, defaulting to username/password).
-	// Required for external mode; ignored when mode=managed (the operator reads back the
-	// Topology-generated per-user credentials Secrets, whose keys are the upstream operator's
-	// — the user key mapping applies to external mode only).
+	// Required for external mode unless authentication=entraId, which ignores it; ignored when
+	// mode=managed (the operator reads back the Topology-generated per-user credentials
+	// Secrets, whose keys are the upstream operator's — the user key mapping applies to
+	// external mode only).
 	// +optional
 	Credentials *CredentialsRef `json:"credentials,omitempty"`
 	// Managed configures the operator-provisioned RabbitMQ cluster (RabbitMQ Cluster
