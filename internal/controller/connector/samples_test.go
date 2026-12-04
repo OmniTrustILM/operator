@@ -114,11 +114,11 @@ var _ = Describe("Connector samples", func() {
 		Expect(found).To(BeTrue())
 		Expect(replicas).To(BeNumerically(">", 1))
 
-		Expect(nestedString(nd, "spec", "strategy", "type")).To(Equal("RollingUpdate"))
-		surge, _, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "strategy", "rollingUpdate", "maxSurge")
+		// Only Recreate waits for every old pod to terminate; a zero-surge rolling update still overlaps them.
+		Expect(nestedString(nd, "spec", "strategy", "type")).To(Equal("Recreate"))
+		_, found, err = unstructured.NestedFieldNoCopy(nd.Object, "spec", "strategy", "rollingUpdate")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(surge).To(BeEquivalentTo(0), "every old pod must stop before a new one starts")
-		Expect(nestedString(nd, "spec", "strategy", "rollingUpdate", "maxUnavailable")).To(Equal("100%"))
+		Expect(found).To(BeFalse(), "Recreate takes no rollingUpdate block")
 
 		grace, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "lifecycle", "terminationGracePeriodSeconds")
 		Expect(err).NotTo(HaveOccurred())

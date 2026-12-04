@@ -26,15 +26,13 @@ spec:
     port: 8080
     type: ClusterIP
 
-  # Old pods first: every old pod stops before a new one starts. A pod of a release that held
-  # Discovery v2 runs in memory refuses the checkpoints the new one hands out, so the two must
-  # not serve side by side. Runs in progress pause for the gap and continue, because Core
-  # retries their calls until a new pod answers.
+  # Old pods first: Recreate terminates every old pod before a new one starts; a zero-surge
+  # rolling update would still start new pods while the old ones shut down. A pod of a release
+  # that held Discovery v2 runs in memory refuses the checkpoints the new one hands out, so the
+  # two must not serve side by side. Runs in progress pause for the gap and continue, because
+  # Core retries their calls until a new pod answers.
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 100%
+    type: Recreate
 
   env:
     - name: PORT
