@@ -14,6 +14,7 @@ package platform
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -254,7 +255,7 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 	// managed → the operator-provisioned vhost (spec.messaging.virtualHost or the default).
 	mq := ResolveMessagingConnection(p)
 	env := []common.EnvPair{
-		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name)},
+		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + socketTimeoutQuery(p, w)},
 		{Name: w.MessagingVHostEnv, Value: mq.VirtualHost},
 	}
 	cmEnv := []common.ConfigMapEnvRef{
@@ -262,6 +263,66 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 		{EnvVar: w.MessagingPortEnv, ConfigMapName: w.MessagingConfigMapName, ConfigMapKey: w.MessagingPortKey},
 	}
 	return env, cmEnv
+}
+
+// socketTimeoutQuery renders spec.database.socketTimeoutSeconds as the wiring's URL suffix, or
+// "" when it is unset.
+func socketTimeoutQuery(p *otilmv1alpha1.Platform, w bom.WiringProfile) string {
+	if p.Spec.Database.SocketTimeoutSeconds == nil {
+		return ""
+	}
+	return w.SocketTimeoutQuery(*p.Spec.Database.SocketTimeoutSeconds)
+}
+
+// migrationEnv returns the connection a component's start-up schema migrations use when
+// spec.database.socketTimeoutSeconds is set: the same URL with the wiring's migration suffix
+// (no socket timeout), and the user/password by secretKeyRef from the database credentials
+// Secret, which Spring Boot requires alongside a migration URL. Nothing is rendered without the
+// timeout, without a credentials Secret, or when the user's env takes the component's datasource
+// over, so the migrations keep using the main connection.
+func migrationEnv(p *otilmv1alpha1.Platform, spec otilmv1alpha1.ComponentSpec, m bom.MigrationEnv, w bom.WiringProfile) ([]common.EnvPair, []common.SecretEnvRef) {
+	if p.Spec.Database.SocketTimeoutSeconds == nil || overridesDatasource(spec, w) {
+		return nil, nil
+	}
+	db := ResolveDatabaseConnection(p)
+	if db.CredentialsSecretName == "" {
+		return nil, nil
+	}
+	env := []common.EnvPair{{Name: m.URLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + w.MigrationURLQuery}}
+	refs := []common.SecretEnvRef{
+		{EnvVar: m.UsernameEnv, SecretName: db.CredentialsSecretName, SecretKey: db.UsernameKey},
+		{EnvVar: m.PasswordEnv, SecretName: db.CredentialsSecretName, SecretKey: db.PasswordKey},
+	}
+	return env, refs
+}
+
+// overridesDatasource reports whether the user's env takes the component's datasource over. Only
+// entries that win in the rendered container count: a plain env JDBC_URL (rendered after the
+// generated one), and a keyed Secret/ConfigMap ref for the URL or credentials (rendered after
+// the generated Secret references). Fleet-wide env and plain credential env are shadowed.
+func overridesDatasource(spec otilmv1alpha1.ComponentSpec, w bom.WiringProfile) bool {
+	if slices.ContainsFunc(spec.Env, func(e otilmv1alpha1.EnvVar) bool { return e.Name == w.DatabaseURLEnv }) {
+		return true
+	}
+	names := []string{w.DatabaseURLEnv, w.DatabaseCred.UsernameEnv, w.DatabaseCred.PasswordEnv}
+	return slices.ContainsFunc(keyedRefEnvNames(spec), func(n string) bool { return slices.Contains(names, n) })
+}
+
+// keyedRefEnvNames lists the env var names a component's Secret and ConfigMap refs render, as
+// the ref builders name them. A ref without keys renders envFrom, which explicit env outranks.
+func keyedRefEnvNames(spec otilmv1alpha1.ComponentSpec) []string {
+	var env []corev1.EnvVar
+	for i := range spec.SecretRefs {
+		env = append(env, common.BuildSecretRef(&spec.SecretRefs[i]).Env...)
+	}
+	for i := range spec.ConfigMapRefs {
+		env = append(env, common.BuildConfigMapRef(&spec.ConfigMapRefs[i]).Env...)
+	}
+	names := make([]string, 0, len(env))
+	for _, e := range env {
+		names = append(names, e.Name)
+	}
+	return names
 }
 
 // sharedCredSecretEnv returns the secretKeyRef wiring for the database and messaging
@@ -332,6 +393,8 @@ func coreEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.EnvPair {
 	// Splice shared DB/messaging env at a stable position (after the header env,
 	// before the proxy env) for a deterministic env ordering.
 	env = append(env[:2], append(sharedEnv, env[2:]...)...)
+	migEnv, _ := migrationEnv(p, p.Spec.Core.ComponentSpec, w.CoreMigration, w)
+	env = append(env, migEnv...)
 
 	// Time-quality integration (2.19.0+). The wiring name is EMPTY in earlier bundles and
 	// buildContainerEnv drops a nameless variable, so this renders on 2.19.0+ only — the same
@@ -401,6 +464,8 @@ func addNoProxyHosts(noProxy string, hosts []string) string {
 // bootstrap is enabled) admin-certificate on top.
 func coreSecretEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.SecretEnvRef {
 	refs := sharedCredSecretEnv(p, w)
+	_, migRefs := migrationEnv(p, p.Spec.Core.ComponentSpec, w.CoreMigration, w)
+	refs = append(refs, migRefs...)
 	refs = append(refs, trustedCertsSecretEnv(p, w)...)
 	if ref := provisioningAPIKeySecretRef(p); ref != "" {
 		refs = append(refs, common.SecretEnvRef{
@@ -572,6 +637,8 @@ func ResolveScheduler(p *otilmv1alpha1.Platform) common.Component {
 		{Name: w.LoggingLevelEnv, Value: logLevel},
 	}
 	env = append(env, sharedEnv...)
+	migEnv, migRefs := migrationEnv(p, p.Spec.Scheduler.ComponentSpec, w.SchedulerMigration, w)
+	env = append(env, migEnv...)
 
 	c := common.Component{
 		Name: schedulerName, Instance: p.Name, Namespace: p.Namespace,
@@ -581,7 +648,7 @@ func ResolveScheduler(p *otilmv1alpha1.Platform) common.Component {
 		Args:           imageArgs(p.Spec.Common.Image, p.Spec.Scheduler.Image),
 		Env:            env,
 		ConfigMapEnv:   sharedCMEnv,
-		SecretEnv:      sharedCredSecretEnv(p, w),
+		SecretEnv:      append(sharedCredSecretEnv(p, w), migRefs...),
 		InitContainers: []corev1.Container{waitForMessagingInitContainer(p)},
 		Volumes:        []corev1.Volume{ephemeralVolume()},
 		VolumeMounts:   []corev1.VolumeMount{{Name: ephemeralVolumeName, MountPath: "/tmp"}},
@@ -1039,6 +1106,16 @@ func provisionQueueRoutingKey(p *otilmv1alpha1.Platform) string {
 		return d.RoutingKey
 	}
 	return defaultInstanceQueueRoutingKey
+}
+
+// InstanceQueueRoutingKey is the binding key Core's per-instance queue named queue is bound under
+// on the proxy exchange: how a queue on the broker is recognised as one Core provisioned for a pod.
+func InstanceQueueRoutingKey(p *otilmv1alpha1.Platform, queue string) string {
+	key := defaultInstanceQueueRoutingKey
+	if p.Spec.Provisioning != nil {
+		key = provisionQueueRoutingKey(p)
+	}
+	return strings.ReplaceAll(key, hostnamePlaceholder, queue)
 }
 
 // provisionQueueProperties resolves the queue arguments sent with the registration request:

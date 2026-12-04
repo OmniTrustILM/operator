@@ -415,6 +415,8 @@ The Messaging Topology Operator generates one `<user>-user-credentials` Secret p
 
 When enabled, the operator sets RabbitMQ's `management.path_prefix=/mq` in the `RabbitmqCluster`'s `spec.rabbitmq.additionalConfig`, so RabbitMQ serves the UI under `/mq` with `/mq`-prefixed assets — the same pattern as Keycloak's `/kc`. The gateway forwards `/mq/` unstripped and additionally redirects the bare `/mq` to `/mq/`, so the UI loads with or without the trailing slash. `path_prefix` affects only the management HTTP listener on 15672; AMQP on 5672 carries no HTTP path, so broker clients are unaffected. Toggling `expose` is a broker configuration change, so it triggers a one-time RabbitMQ roll. Sign in with a user carrying a management or admin tag — the managed `administrator` user, whose credentials are in `<platform>-messaging-administrator-user-credentials`. The untagged `core`, `proxy`, and `monitor` users are rejected by the UI.
 
+**Quorum queues from 2.21.0.** From platform version 2.21.0 every queue the operator declares is a quorum queue with no delivery limit (`x-delivery-limit: -1`), the vhost's default queue type is quorum, and the `RabbitmqCluster`'s `spec.rabbitmq.additionalConfig` turns on continuous membership reconciliation with a target of three members and caps the quorum write-ahead log at 32 MiB (`raft.wal_max_size_bytes`), so a small broker volume does not fill with it. This is the same on one node or three. With `replicas: 3` every queue has three members and keeps working when a broker node is lost. Growing a one-node broker to three changes only `replicas`: the broker does not restart, and each queue gains members within a minute. A live 2.20.0 broker converts its queues in place when it moves to 2.21.0; see [Upgrading](../upgrading.md#worked-example-2200-to-2210-quorum-queues).
+
 **`MessagingReady` condition.** Adjunct, like `DatabaseReady` and `EdgeReady`. `False/RabbitMQNotInstalled` or `False/TopologyOperatorNotInstalled` when a CRD is absent, `False/WaitingForMessaging` while the cluster is provisioning or the core-user Secret has not been generated, `True` once the cluster is Ready and the core-user Secret exists.
 
 **Deletion.** With the default `Retain`, deleting the platform leaves the `RabbitmqCluster`, its topology, and its data intact, and a `Warning` event names the retained broker. With `Delete`, the operator deletes the cluster and every topology custom resource. The managed objects carry no owner reference and are excluded from the operator's prune.
@@ -536,6 +538,47 @@ Keep every value non-sensitive.
 :::note[A pool that can fill has no headroom]
 A managed CloudNativePG cluster defaults to `max_connections: 100`, and `default_pool_size` also defaults to 100 — so a pool that ever fills leaves nothing spare. For a connection-heavy deployment, either raise the cluster's `max_connections` through `database.managed.overrides` or lower `default_pool_size` through `pgBouncer.parameters`.
 :::
+
+### Spread the pooler across nodes
+
+Every component reaches the database through the pooler, so on a multi-node cluster one pooler pod is a single point of failure: when its node is lost, the platform waits for Kubernetes to evict the pod and start it elsewhere. `affinity` places the pooler pods and `strategy` sets how their Deployment rolls out. Both are optional; without them the operator renders the pooler as before. The pooler pods carry the label `cnpg.io/poolerName: <platform>-db-pooler`, so one pod per node looks like this on three nodes:
+
+```yaml
+spec:
+  database:
+    pgBouncer:
+      managed: true
+      instances: 3
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: { cnpg.io/poolerName: ilm-db-pooler }
+      strategy:
+        type: RollingUpdate
+        rollingUpdate: { maxSurge: 0 }   # maxUnavailable then renders as 1
+```
+
+**Set the strategy when the pods fill every node.** On three instances or fewer the default rolling update may not stop a pod before its replacement runs, and with one pooler per node on every node that replacement has nowhere to go, so the rollout stalls. `maxSurge: 0` replaces the pods one at a time instead. `strategy` takes the same shape as a Connector's `strategy`, and a rollout that can move in neither direction (both bounds zero) is rejected.
+
+**Each pooler pod keeps its own pools.** `default_pool_size` applies per pod, so three pooler pods can open up to three times as many server connections. Budget the cluster's `max_connections` for all of them (see the note above).
+
+## Database socket timeout
+
+`database.socketTimeoutSeconds` sets how long Core and the scheduler wait for a reply from the database before they give up on the connection. It applies to an external and a managed database alike. Unset, they wait indefinitely. The Helm chart's equivalent is `global.database.socketTimeoutSeconds` (or a chart's own `database.socketTimeoutSeconds`).
+
+**Why set it.** When a node is lost without a clean shutdown, a connection with a statement in flight to a pod on that node (the PgBouncer pooler, or the PostgreSQL primary without a pooler) gets no answer and no reset. The Linux kernel only gives up on it after about 15 minutes, and meanwhile it holds a slot in Core's connection pool. A few such connections can starve Core until the node returns.
+
+```yaml
+spec:
+  database:
+    socketTimeoutSeconds: 30   # recommended for a multi-node cluster
+```
+
+A value of `30` released every stuck connection within about 40 seconds in a node-loss test. Set it above your longest legitimate query (at most 86400, a day): the driver gives up on any statement silent for longer and closes its connection, while the database may still complete it.
+
+**Schema migrations are not cut off by it.** Core (Flyway) and the scheduler (Liquibase) migrate their schema at start-up, and a migration can run for many minutes. So whenever the timeout is set, the operator gives the migrations their own connection without it: `SPRING_FLYWAY_URL` on Core and `SPRING_LIQUIBASE_URL` on the scheduler, with the user and password from the same credentials Secret. If you take a component's connection over yourself, through `JDBC_URL` in its `env` or through `JDBC_URL`, `JDBC_USERNAME` or `JDBC_PASSWORD` set by a keyed `secretRefs` or `configMapRefs` entry of type `env`, the operator leaves that component's migrations on your connection and renders no migration connection for it.
 
 ## Managed engine versions
 
@@ -921,7 +964,7 @@ Either way the Keycloak features change, so the Keycloak Operator restarts the m
 
 **The workload.** A stateless `mcp-server` Deployment, with a ClusterIP Service and a ServiceAccount of the same name, listening on port 8080. It needs no database or broker and runs MCP's stateless protocol, so it belongs to the stateless tier that [`highAvailability`](#high-availability-and-scaling) covers. It runs one replica, with requests of 100m CPU and 256Mi memory and limits of 1 CPU and 768Mi until `mcp.resources` replaces them. Its probes use the actuator health groups, and the startup probe allows 300 seconds, so a slow JVM start is not cut short. It runs with a read-only root filesystem and an in-memory `/tmp`. It gets Core's outbound proxy variables when `spec.common.proxy` sets them, and Core's trusted CA bundle whenever Core gets one ([Trust and proxy](#trust-and-proxy)). **MCP has no metrics endpoint:** its actuator exposes only `health` and `info`, while a `ServiceMonitor` scrapes `/v1/metrics` by default, so leave `spec.mcp.metrics` unset.
 
-**The gateway route.** Kong gets an `mcp-server` service with one route, `mcp`, for `/mcp` and `/.well-known/oauth-protected-resource`. A route path matches by prefix, so the second one also serves `/.well-known/oauth-protected-resource/mcp`. The route forwards the path and the `Host` header unchanged, because MCP checks tokens against its public resource URL. It turns response buffering off, because MCP's streamable HTTP can answer with event streams. And it removes the client-certificate header (`ssl-client-cert`, or the name set in `core.clientCertHeader`) on this route alone, so MCP never receives a client certificate while Core still does.
+**The gateway route.** Kong gets an `mcp-server` service with one route, `mcp`, for `/mcp`, `/.well-known/oauth-protected-resource/mcp`, and the bare `/.well-known/oauth-protected-resource` matched exactly. Core publishes the metadata of its own API at `/.well-known/oauth-protected-resource/api` through a route of its own, with MCP on or off, so the MCP route leaves that path alone. The route forwards the path and the `Host` header unchanged, because MCP checks tokens against its public resource URL. It turns response buffering off, because MCP's streamable HTTP can answer with event streams. And it removes the client-certificate header (`ssl-client-cert`, or the name set in `core.clientCertHeader`) on this route alone, so MCP never receives a client certificate while Core still does.
 
 **The Keycloak features and objects.** With the managed identity, the operator sets the features on the managed `Keycloak` custom resource, and keeps the objects in the platform's realm through the Keycloak admin API. They are also the worked example of what an [external identity provider](#external-identity-provider) must offer:
 

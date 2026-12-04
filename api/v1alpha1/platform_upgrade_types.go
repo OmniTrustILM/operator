@@ -7,6 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 package v1alpha1
 
 import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -93,8 +94,67 @@ type UpgradeStatus struct {
 	// between.
 	// +optional
 	ForceAuthorized bool `json:"forceAuthorized,omitempty"`
+	// QueueConversion is present when this migration converts the broker's queues to another
+	// type in place, in the same virtual host, instead of moving to a new one.
+	// +optional
+	QueueConversion *QueueConversionStatus `json:"queueConversion,omitempty"`
 	// StartedAt is when the migration began (the start of the Fencing phase).
 	StartedAt metav1.Time `json:"startedAt"`
 	// PhaseStartedAt bounds the current phase's deadline independently of the whole run.
 	PhaseStartedAt metav1.Time `json:"phaseStartedAt"`
+}
+
+// QueueConversionStatus records an in-place queue-type conversion: which queues are re-declared,
+// the bindings created at runtime that must survive it, and how far it has got. It holds queue,
+// exchange and routing-key names only.
+type QueueConversionStatus struct {
+	// Queues are the topology queues re-declared with the target type.
+	// +optional
+	Queues []string `json:"queues,omitempty"`
+	// DynamicQueues are the queues created at runtime (remote proxies' queues and Core's
+	// per-instance queues) that are re-declared with the target type and their own arguments,
+	// found when the bindings were captured.
+	// +optional
+	DynamicQueues []ConvertedQueue `json:"dynamicQueues,omitempty"`
+	// BindingsCaptured records that PreservedBindings was taken, before anything was deleted.
+	// +optional
+	BindingsCaptured bool `json:"bindingsCaptured,omitempty"`
+	// PreservedBindings are the bindings on the converted queues that the topology does not
+	// declare (created at runtime as proxies enrol), re-created after the queues are re-declared.
+	// +optional
+	PreservedBindings []PreservedBinding `json:"preservedBindings,omitempty"`
+	// QueuesDeleted records that every queue to convert is gone from the broker, so the target
+	// topology may be declared.
+	// +optional
+	QueuesDeleted bool `json:"queuesDeleted,omitempty"`
+	// Restored records that the preserved bindings and the held messages are back.
+	// +optional
+	Restored bool `json:"restored,omitempty"`
+}
+
+// ConvertedQueue is a queue created at runtime that a queue conversion re-declares.
+type ConvertedQueue struct {
+	// Name is the queue name.
+	Name string `json:"name"`
+	// Arguments are the queue's declared arguments, without its type.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	Arguments *apiextensionsv1.JSON `json:"arguments,omitempty"`
+}
+
+// PreservedBinding is one exchange-to-queue binding captured before a queue conversion.
+type PreservedBinding struct {
+	// Source is the source exchange.
+	Source string `json:"source"`
+	// Destination is the destination queue.
+	Destination string `json:"destination"`
+	// RoutingKey is the binding's routing key.
+	// +optional
+	RoutingKey string `json:"routingKey,omitempty"`
+	// Arguments are the binding's arguments, if any.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	Arguments *apiextensionsv1.JSON `json:"arguments,omitempty"`
 }

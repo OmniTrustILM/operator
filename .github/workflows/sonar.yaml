@@ -43,7 +43,7 @@ jobs:
 
       - name: Create GitHub Check (in_progress)
         id: create_check
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
@@ -57,7 +57,7 @@ jobs:
             core.setOutput("check_id", check.data.id);
 
       # Checkout fork PR branch + fetch base to compute diff
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ env.HEAD_REPO }}
           ref: ${{ env.PR_BRANCH }}
@@ -72,7 +72,7 @@ jobs:
           git clean -ffdx && git reset --hard HEAD
 
       - name: Download coverage report artifact from upstream run
-        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: coverage-report
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -80,7 +80,7 @@ jobs:
           path: .
 
       - name: Download golangci-lint report artifact from upstream run
-        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: golangci-lint-report
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -101,7 +101,7 @@ jobs:
 
       - name: Finalize GitHub Check
         if: always()
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |

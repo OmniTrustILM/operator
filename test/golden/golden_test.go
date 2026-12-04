@@ -51,6 +51,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -76,6 +77,8 @@ const (
 	version2200 = "2.20.0"
 	// version2210 pins a variant to the 2.21.0 preview bundle.
 	version2210 = "2.21.0"
+	// hostName is the public host name of the variants that need one.
+	hostName = "ilm.example.com"
 )
 
 // updateGolden, when true (UPDATE_GOLDEN=1 in the environment, or -update on the test
@@ -174,12 +177,17 @@ func variants() []variant {
 		gatewayOptionsVariant(),
 		managedDBVariant(),
 		managedDBNoPoolerVariant(),
+		databaseSocketTimeoutVariant(),
 		version2190Variant(),
 		version2200Variant(),
 		version2210Variant(),
 		timeQualityVariant(),
 		coreInstanceIDVariant(),
 		coreStatefulSetVariant(),
+		managedMessagingVariant(),
+		managedMessaging2210Variant(),
+		managedHAVariant(),
+		poolerPlacementVariant(),
 	}
 }
 
@@ -196,7 +204,7 @@ func edgeInternalVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Utils = otilmv1alpha1.UtilsSpec{Enabled: true}
 	spec.Edge = &otilmv1alpha1.EdgeSpec{
-		Enabled: true, Type: "ingress", ClassName: ptr("nginx"), Host: "ilm.example.com",
+		Enabled: true, Type: "ingress", ClassName: ptr("nginx"), Host: hostName,
 		TLS: &otilmv1alpha1.EdgeTLSSpec{Source: "internal"},
 	}
 	return variant{name: "edge-internal", platform: platformFor(spec)}
@@ -207,7 +215,7 @@ func edgeInternalVariant() variant {
 func edgeLetsEncryptVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Edge = &otilmv1alpha1.EdgeSpec{
-		Enabled: true, Type: "ingress", ClassName: ptr("nginx"), Host: "ilm.example.com",
+		Enabled: true, Type: "ingress", ClassName: ptr("nginx"), Host: hostName,
 		TLS: &otilmv1alpha1.EdgeTLSSpec{
 			Source: "letsEncrypt",
 			LetsEncrypt: &otilmv1alpha1.LetsEncryptSpec{
@@ -223,7 +231,7 @@ func edgeLetsEncryptVariant() variant {
 func edgeBYOSecretVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Edge = &otilmv1alpha1.EdgeSpec{
-		Enabled: true, Type: "ingress", ClassName: ptr("nginx"), Host: "ilm.example.com",
+		Enabled: true, Type: "ingress", ClassName: ptr("nginx"), Host: hostName,
 		TLS: &otilmv1alpha1.EdgeTLSSpec{Source: "secret", SecretRef: ptr("ilm-ingress-tls")},
 	}
 	return variant{name: "edge-byo-secret", platform: platformFor(spec)}
@@ -234,7 +242,7 @@ func edgeBYOSecretVariant() variant {
 func edgeGatewayAPIVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Edge = &otilmv1alpha1.EdgeSpec{
-		Enabled: true, Type: "gatewayAPI", Host: "ilm.example.com",
+		Enabled: true, Type: "gatewayAPI", Host: hostName,
 		TLS:        &otilmv1alpha1.EdgeTLSSpec{Source: "secret", SecretRef: ptr("ilm-ingress-tls")},
 		GatewayAPI: &otilmv1alpha1.GatewayAPISpec{GatewayClassName: ptr("istio")},
 	}
@@ -258,7 +266,7 @@ func utilsOnVariant() variant {
 func mcpOnVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Version = version2210
-	spec.Common.HostName = "ilm.example.com"
+	spec.Common.HostName = hostName
 	spec.Keycloak = &otilmv1alpha1.KeycloakSpec{
 		Mode: "managed", Managed: &otilmv1alpha1.ManagedKeycloakSpec{Instances: 1},
 	}
@@ -298,7 +306,7 @@ func mcpExternalVariant() variant {
 func managedKeycloakVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Version = version2200
-	spec.Common.HostName = "ilm.example.com"
+	spec.Common.HostName = hostName
 	spec.Keycloak = &otilmv1alpha1.KeycloakSpec{
 		Mode: "managed", Managed: &otilmv1alpha1.ManagedKeycloakSpec{Instances: 1},
 	}
@@ -361,6 +369,15 @@ func managedDBNoPoolerVariant() variant {
 	spec := managedDBSpec()
 	spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{Managed: false}
 	return variant{name: "managed-db-no-pooler", platform: platformFor(spec)}
+}
+
+// databaseSocketTimeoutVariant: the managed database with the pooler and
+// spec.database.socketTimeoutSeconds set. Locks the timeout on Core's and the scheduler's JDBC_URL
+// and the migration connection (Flyway on Core, Liquibase on the scheduler) with socketTimeout=0.
+func databaseSocketTimeoutVariant() variant {
+	spec := managedDBSpec()
+	spec.Database.SocketTimeoutSeconds = ptr(int32(30))
+	return variant{name: "database-socket-timeout", platform: platformFor(spec)}
 }
 
 // version2190Variant: a platform PINNED to the 2.19.0 bundle, with proxy support on so
@@ -456,6 +473,76 @@ func coreStatefulSetVariant() variant {
 	return variant{name: "core-statefulset", platform: platformFor(spec)}
 }
 
+// managedMessagingSpec is a 2.20.0 platform on a managed single-node broker with the management
+// UI exposed and Core's time-quality integration on, so the RabbitmqCluster carries the
+// operator-owned additionalConfig and the topology includes the time-quality queues.
+func managedMessagingSpec() otilmv1alpha1.PlatformSpec {
+	spec := fullFeatureSpec()
+	spec.Version = version2200
+	spec.Messaging = otilmv1alpha1.MessagingSpec{
+		Mode: "managed", BrokerType: "rabbitmq", Port: 5672,
+		Managed: &otilmv1alpha1.ManagedMessagingSpec{
+			Replicas: 1,
+			Storage:  otilmv1alpha1.StorageSpec{Size: "5Gi"},
+		},
+		Management:  otilmv1alpha1.MessagingManagementSpec{Expose: true},
+		TimeQuality: otilmv1alpha1.TimeQualitySpec{Enabled: true},
+	}
+	return spec
+}
+
+// managedMessagingVariant: the managed broker and its full topology (vhost, users, permissions,
+// exchanges, queues, bindings) as the 2.20.0 bundle renders them.
+func managedMessagingVariant() variant {
+	return variant{name: "managed-messaging", platform: platformFor(managedMessagingSpec())}
+}
+
+// managedMessaging2210Variant: managedMessagingVariant's CR on the 2.21.0 preview bundle. Its diff
+// against managed-messaging's golden is the 2.21.0 bundle's managed-broker delta.
+func managedMessaging2210Variant() variant {
+	spec := managedMessagingSpec()
+	spec.Version = version2210
+	return variant{name: "managed-messaging-2210", platform: platformFor(spec)}
+}
+
+// managedHAVariant: a three-copy managed platform — the high-availability profile, three database
+// instances behind three pooler instances, a three-node broker and two Keycloak instances (whose
+// CR TestGoldenManagedKeycloakResolved snapshots).
+func managedHAVariant() variant {
+	spec := managedMessagingSpec()
+	spec.Common.HostName = hostName
+	spec.HighAvailability = &otilmv1alpha1.HighAvailabilitySpec{Enabled: true}
+	spec.Database = managedDBSpec().Database
+	spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{
+		Managed: true, Instances: 3, Parameters: map[string]string{"server_login_retry": "1"},
+	}
+	spec.Messaging.Managed.Replicas = 3
+	spec.Keycloak = &otilmv1alpha1.KeycloakSpec{
+		Mode: "managed", Managed: &otilmv1alpha1.ManagedKeycloakSpec{Instances: 2},
+	}
+	return variant{name: "managed-ha", platform: platformFor(spec)}
+}
+
+// poolerPlacementVariant: the managed database with its pooler spread one per node — a required
+// pod anti-affinity on the pooler's label and a rollout that never surges.
+func poolerPlacementVariant() variant {
+	spec := managedDBSpec()
+	zero := intstr.FromInt32(0)
+	spec.Database.PgBouncer = &otilmv1alpha1.PgBouncerSpec{
+		Managed: true, Instances: 3,
+		Affinity: &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+			RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
+				TopologyKey:   "kubernetes.io/hostname",
+				LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"cnpg.io/poolerName": "ilm-db-pooler"}},
+			}},
+		}},
+		Strategy: &otilmv1alpha1.DeploymentStrategySpec{
+			Type: "RollingUpdate", RollingUpdate: &otilmv1alpha1.RollingUpdateSpec{MaxSurge: &zero},
+		},
+	}
+	return variant{name: "managed-db-pooler-placement", platform: platformFor(spec)}
+}
+
 // ---- the snapshot test ------------------------------------------------------
 
 // TestGoldenVariants renders each variant, serializes it to canonical YAML, and asserts
@@ -478,15 +565,18 @@ func TestGoldenVariants(t *testing.T) {
 // not return them, because the controller applies them through its own gate, so TestGoldenVariants
 // cannot pin them. They go through the same serialization as the render.
 func TestGoldenManagedKeycloakResolved(t *testing.T) {
-	v := managedKeycloakVariant()
-	// The controller defaults the shared image registry on its copy of the Platform before it
-	// resolves these objects, so the snapshot does too.
-	platformbuilder.DefaultImageRegistry(v.platform)
-	got, err := serializeObjects(platformbuilder.ResolveManagedKeycloak(v.platform))
-	if err != nil {
-		t.Fatalf("resolve the managed Keycloak objects of variant %q: %v", v.name, err)
+	for _, v := range []variant{managedKeycloakVariant(), managedHAVariant()} {
+		t.Run(v.name, func(t *testing.T) {
+			// The controller defaults the shared image registry on its copy of the Platform before
+			// it resolves these objects, so the snapshot does too.
+			platformbuilder.DefaultImageRegistry(v.platform)
+			got, err := serializeObjects(platformbuilder.ResolveManagedKeycloak(v.platform))
+			if err != nil {
+				t.Fatalf("resolve the managed Keycloak objects of variant %q: %v", v.name, err)
+			}
+			assertGolden(t, v.name+"-resolved", got)
+		})
 	}
-	assertGolden(t, v.name+"-resolved", got)
 }
 
 // assertGolden asserts that got is byte-equal to the golden file <name>.golden.yaml. With -update

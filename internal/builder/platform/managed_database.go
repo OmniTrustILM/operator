@@ -419,7 +419,42 @@ func buildCNPGPooler(p *otilmv1alpha1.Platform) *unstructured.Unstructured {
 		"type":      cnpgPoolerTypeRW,
 		"pgbouncer": pgbouncer,
 	}
-	return newManagedUnstructured(p, cnpgAPIVersion, cnpgKindPooler, ManagedPoolerName(p), managedPoolerRole, spec)
+	placementErr := addPoolerPlacement(spec, pb)
+	u := newManagedUnstructured(p, cnpgAPIVersion, cnpgKindPooler, ManagedPoolerName(p), managedPoolerRole, spec)
+	if placementErr != nil {
+		setManagedDatabaseError(u, placementErr)
+	}
+	return u
+}
+
+// addPoolerPlacement adds the pgBouncer block's optional placement to the Pooler spec: the
+// affinity goes into spec.template (with the empty containers list the Pooler CRD requires;
+// CloudNativePG supplies the pgbouncer container) and the rollout into spec.deploymentStrategy.
+// Nothing is added for an unset field, so a Platform without placement renders as before.
+func addPoolerPlacement(spec map[string]interface{}, pb *otilmv1alpha1.PgBouncerSpec) error {
+	if pb == nil {
+		return nil
+	}
+	if pb.Affinity != nil {
+		affinity, err := toUnstructured(pb.Affinity)
+		if err != nil {
+			return fmt.Errorf("database.pgBouncer.affinity could not be rendered: %w", err)
+		}
+		spec["template"] = map[string]interface{}{
+			"spec": map[string]interface{}{
+				"containers": []interface{}{},
+				"affinity":   affinity,
+			},
+		}
+	}
+	if pb.Strategy != nil {
+		strategy, err := toUnstructured(common.BuildDeploymentStrategy(pb.Strategy))
+		if err != nil {
+			return fmt.Errorf("database.pgBouncer.strategy could not be rendered: %w", err)
+		}
+		spec["deploymentStrategy"] = strategy
+	}
+	return nil
 }
 
 // poolerInstances returns the configured pooler instance count, defaulting to 1.

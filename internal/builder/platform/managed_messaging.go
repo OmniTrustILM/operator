@@ -41,6 +41,8 @@ package platform
 // and the operator reads them back by reference (never inlined).
 
 import (
+	"fmt"
+
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/pkg/bom"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -134,6 +136,16 @@ func managedUserCredentialsSecretName(p *otilmv1alpha1.Platform, role bom.Messag
 // probing readiness.
 func ManagedMessagingClusterGVK() schema.GroupVersionKind {
 	return schema.GroupVersionKind{Group: rabbitmqGroup, Version: rabbitmqVersion, Kind: rmqKindCluster}
+}
+
+// ManagedMessagingQueueGVK is the GroupVersionKind of the topology's Queue objects.
+func ManagedMessagingQueueGVK() schema.GroupVersionKind {
+	return schema.GroupVersionKind{Group: rabbitmqGroup, Version: rabbitmqVersion, Kind: rmqKindQueue}
+}
+
+// ManagedMessagingBindingGVK is the GroupVersionKind of the topology's Binding objects.
+func ManagedMessagingBindingGVK() schema.GroupVersionKind {
+	return schema.GroupVersionKind{Group: rabbitmqGroup, Version: rabbitmqVersion, Kind: rmqKindBinding}
 }
 
 // ManagedMessagingVhostGVK returns the preset GroupVersionKind of the Vhost topology CR the
@@ -306,10 +318,8 @@ func buildRabbitmqCluster(p *otilmv1alpha1.Platform) *unstructured.Unstructured 
 	// management HTTP listener (15672); AMQP (5672) carries no HTTP path, so the broker clients
 	// (Core/proxy/scheduler) are unaffected. The prefix MUST equal the gateway route path, so both
 	// read the same gatewayMqPath constant. additionalConfig is an operator-owned protected path.
-	if p.Spec.Messaging.Management.Expose {
-		spec["rabbitmq"] = map[string]interface{}{
-			"additionalConfig": "management.path_prefix = " + gatewayMqPath + "\n",
-		}
+	if cfg := brokerAdditionalConfig(p); cfg != "" {
+		spec["rabbitmq"] = map[string]interface{}{"additionalConfig": cfg}
 	}
 
 	u := newManagedUnstructured(p, rabbitmqAPIVersion, rmqKindCluster, ManagedMessagingName(p), managedMessagingRole, spec)
@@ -326,6 +336,33 @@ func buildRabbitmqCluster(p *otilmv1alpha1.Platform) *unstructured.Unstructured 
 // managedReplicas returns the configured node count, defaulting to 1 (the CRD also
 // defaults this, but the builder is a pure function callable without apiserver defaulting
 // in unit tests).
+// quorumTargetGroupSize is the membership continuous membership reconciliation grows every quorum
+// queue to. It is fixed rather than derived from the replica count, so growing the broker changes
+// only its replicas and never its configuration (which would restart every broker pod): on fewer
+// nodes the queues simply have one member per node, and three voters tolerate the loss of one.
+const quorumTargetGroupSize = 3
+
+// quorumWALMaxSizeBytes caps the Raft write-ahead log quorum queues share at 32 MiB (the default is
+// 512 MiB), so a small broker volume, such as an appliance's, cannot fill up with it. ILM's message
+// rate is low, so the smaller log costs nothing noticeable. The Helm chart sets the same value.
+const quorumWALMaxSizeBytes = 32 << 20
+
+// brokerAdditionalConfig composes the operator-owned rabbitmq.conf lines in a stable order: the
+// management path prefix when the UI is exposed, then continuous membership reconciliation and the
+// write-ahead log cap when the bundle's queues are quorum. Empty when neither applies, so older bundles render unchanged.
+func brokerAdditionalConfig(p *otilmv1alpha1.Platform) string {
+	var cfg string
+	if p.Spec.Messaging.Management.Expose {
+		cfg += "management.path_prefix = " + gatewayMqPath + "\n"
+	}
+	if resolveBundle(p).Messaging.QueueType == bom.QueueTypeQuorum {
+		cfg += "quorum_queue.continuous_membership_reconciliation.enabled = true\n" +
+			fmt.Sprintf("quorum_queue.continuous_membership_reconciliation.target_group_size = %d\n", quorumTargetGroupSize) +
+			fmt.Sprintf("raft.wal_max_size_bytes = %d\n", quorumWALMaxSizeBytes)
+	}
+	return cfg
+}
+
 func managedReplicas(m *otilmv1alpha1.ManagedMessagingSpec) int32 {
 	if m.Replicas < 1 {
 		return 1
@@ -352,6 +389,9 @@ func buildVhost(p *otilmv1alpha1.Platform, vhost string) *unstructured.Unstructu
 	spec := map[string]interface{}{
 		"name":                     vhost, // Vhost spec.name
 		"rabbitmqClusterReference": clusterReference(p),
+	}
+	if t := resolveBundle(p).Messaging.QueueType; t != "" {
+		spec["defaultQueueType"] = t
 	}
 	return newManagedUnstructured(p, rabbitmqAPIVersion, rmqKindVhost, ManagedMessagingVhostName(p), managedTopologyRole, spec)
 }
@@ -420,6 +460,9 @@ func buildQueue(p *otilmv1alpha1.Platform, vhost string, q bom.MessagingQueue) *
 	// Integer values are int64 in the BOM so the unstructured render accepts them.
 	if len(q.Arguments) > 0 {
 		spec["arguments"] = q.Arguments
+	}
+	if t := resolveBundle(p).Messaging.QueueType; t != "" {
+		spec["type"] = t
 	}
 	return newManagedUnstructured(p, rabbitmqAPIVersion, rmqKindQueue,
 		topologyObjectName(p, vhost, "queue", q.Name), managedTopologyRole, spec)

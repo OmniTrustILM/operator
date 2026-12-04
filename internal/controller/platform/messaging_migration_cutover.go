@@ -168,6 +168,17 @@ func (s cutoverStage) rollsCore() bool {
 // contribution is the render it hands back: the TARGET bundle throughout, with Core's workload
 // withheld until stage 3.
 func (r *Reconciler) migrationCuttingOverPhase(ctx context.Context, p *otilmv1alpha1.Platform, render migrationRender) (migrationRender, bool, ctrl.Result, error) {
+	if queueConversionInFlight(p) {
+		converted, handled, res, err := r.cutoverQueueConversion(ctx, p)
+		if handled || err != nil {
+			return render, true, res, err
+		}
+		if !converted {
+			render.holdCore, render.requeue = true, true
+			return render, false, ctrl.Result{}, nil
+		}
+	}
+
 	measured, err := r.measureCutover(ctx, p)
 	if err != nil {
 		res, aerr := r.applyOrDegrade(ctx, p, reasonMigrationCutoverError, err)
@@ -202,6 +213,12 @@ func (r *Reconciler) migrationCuttingOverPhase(ctx context.Context, p *otilmv1al
 // their work — declaring the topology, rolling Core — is the reconcile's ordinary apply.
 func (r *Reconciler) cutoverStageStep(ctx context.Context, p *otilmv1alpha1.Platform, measured cutoverMeasurement) (string, error) {
 	switch measured.stage {
+	case cutoverStageCore:
+		// A deferred release leaves Core on the fence's list, so the next pass measures this stage
+		// again after this pass's apply has rolled the target template onto it.
+		if _, err := r.releaseFencedWorkload(ctx, p, coreDeploymentName); err != nil {
+			return reasonMigrationFenceError, err
+		}
 	case cutoverStageProvisioning:
 		// Releasing these is the stage's own step: they are fenced workloads, so nothing else
 		// will ever scale them back up, and Core's init containers cannot finish without them.
@@ -301,6 +318,11 @@ func (r *Reconciler) measureCutover(ctx context.Context, p *otilmv1alpha1.Platfo
 		return cutoverMeasurement{stage: cutoverStageProvisioning, blockedOn: scheduler.blockedOn}, nil
 	}
 
+	// Core is fenced only by a queue conversion; it is released at this stage, once the target
+	// render has reached its template.
+	if _, fenced := fencedWorkloadFor(p, coreDeploymentName); fenced {
+		return cutoverMeasurement{stage: cutoverStageCore}, nil
+	}
 	core, err := r.coreRolledOut(ctx, p)
 	if err != nil {
 		return cutoverMeasurement{}, err
@@ -723,6 +745,8 @@ func cutoverReleaseImage(p *otilmv1alpha1.Platform, name string) (string, error)
 		return platformbuilder.ResolveScheduler(p).Image, nil
 	case gatewayWorkloadName:
 		return platformbuilder.ResolveGateway(p).Image, nil
+	case coreDeploymentName:
+		return platformbuilder.ResolveCore(p).Image, nil
 	default:
 		return "", fmt.Errorf("the messaging migration's cutover cannot resolve the rendered image for workload %q, "+
 			"so it cannot tell whether the target render has reached it", name)

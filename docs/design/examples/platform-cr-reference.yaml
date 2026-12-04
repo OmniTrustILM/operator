@@ -164,6 +164,9 @@ spec:
       # already uses those keys; set them to read e.g. POSTGRES_USER / POSTGRES_PASSWORD.
       usernameKey: username
       passwordKey: password
+    # Optional: how long Core and the scheduler wait for a database reply (both modes); their
+    # migrations keep no timeout. Unset = no timeout.
+    # socketTimeoutSeconds: 30
     # [IMPLEMENTED] managed database (mode: managed) — operator-provisioned via the
     # CloudNativePG operator (must be installed; serves postgresql.cnpg.io). When managed,
     # host/name/credentials above are NOT required — the operator reads back the generated
@@ -171,7 +174,12 @@ spec:
     # user-mappable). managed.* is FLAT (no "cluster" wrapper); pgBouncer is a top-level
     # sibling of managed (not nested under it).
     #   mode: managed
-    #   pgBouncer: { managed: true, instances: 2, parameters: {} }   # CNPG Pooler — ON by default for a managed DB; opt out with managed: false
+    #   pgBouncer:                     # CNPG Pooler — ON by default for a managed DB; opt out with managed: false
+    #     managed: true
+    #     instances: 2
+    #     parameters: {}
+    #     affinity: {}                 # pooler pod placement (core/v1 Affinity); pods carry cnpg.io/poolerName: <platform>-db-pooler
+    #     strategy: {}                 # pooler Deployment rollout (type Recreate|RollingUpdate); with one pod per node on every node use rollingUpdate { maxSurge: 0 }
     #   managed:
     #     instances: 3
     #     version: "18"                # major PG version → CloudNativePG image (latest supported)
