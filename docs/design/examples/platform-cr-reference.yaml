@@ -199,7 +199,7 @@ spec:
     host: rabbitmq.example.com
     port: 5672                         # omitted → 5671 for servicebus, 5672 otherwise
     virtualHost: ilm
-    credentials:                       # external mode: bring-your-own credentials Secret (not with entraId)
+    credentials:                       # external mode: bring-your-own credentials Secret
       secretRef: ilm-messaging
       # Optional in-Secret key overrides (default username/password); managed mode uses the
       # Messaging Topology Operator's generated-Secret keys, NOT user-mappable.

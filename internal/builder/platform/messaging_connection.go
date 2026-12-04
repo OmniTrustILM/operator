@@ -16,7 +16,8 @@ package platform
 // modes through one MessagingConnection, every downstream consumer (BuildMessagingConfigMap
 // host/port, sharedCredSecretEnv's BROKER_* creds, the provisioning init container) stays
 // mode-agnostic — a managed broker is wired EXACTLY like an external one (a host/port + a
-// secretKeyRef into a credentials Secret), with only the source of those facts differing.
+// secretKeyRef into a credentials Secret, which Entra ID authentication to Service Bus goes
+// without), with only the source of those facts differing.
 
 import (
 	"fmt"
@@ -27,7 +28,8 @@ import (
 )
 
 // MessagingConnection is the resolved, mode-agnostic broker connection the platform's
-// components are wired to. For external mode it is the CR coordinates verbatim; for
+// components are wired to. For external mode it is the CR coordinates, the port defaulted by
+// broker type when unset; for
 // managed mode it is the RabbitMQ Cluster Operator-generated broker Service, port 5672,
 // the provisioned vhost, and the Messaging Topology Operator-generated per-user
 // credentials Secrets (Core's for the main BROKER_* creds, the provisioner's for the
@@ -46,8 +48,8 @@ type MessagingConnection struct {
 	// VirtualHost is the broker virtual host.
 	VirtualHost string
 	// CredentialsSecretName names the Secret holding the username/password the platform's
-	// Core and scheduler authenticate with (the caller's Secret for external mode,
-	// the Topology-generated Core-user Secret for managed mode). The Core-user Secret carries
+	// Core and scheduler authenticate with (the caller's Secret for external mode, empty with
+	// Entra ID, the Topology-generated Core-user Secret for managed mode). The Core-user Secret carries
 	// both the username and password keys the wiring profile reads, and Core's BROKER_* env
 	// is wired to it by reference.
 	CredentialsSecretName string
@@ -82,9 +84,10 @@ type MessagingConnection struct {
 
 // ResolveMessagingConnection resolves the mode-agnostic MessagingConnection for a Platform:
 //
-//   - external → the spec coordinates (host/port/virtualHost) and credentials.secretRef
-//     verbatim, with the in-Secret keys resolved as pick(spec override, bom default); no
-//     managed provisioner Secret.
+//   - external → the spec host/virtualHost verbatim, the port defaulted by broker type when
+//     unset (externalBrokerPort), and credentials.secretRef unless authentication=entraId,
+//     with the in-Secret keys resolved as pick(spec override, bom default); no managed
+//     provisioner Secret.
 //   - managed  → Host is the RabbitMQ broker Service "<cluster>" (the Cluster Operator
 //     names the client Service after the RabbitmqCluster), Port is 5672, VirtualHost is
 //     the provisioned vhost (spec.messaging.virtualHost or the default), and
@@ -133,7 +136,8 @@ func ResolveMessagingConnection(p *otilmv1alpha1.Platform) MessagingConnection {
 	return conn
 }
 
-// The broker dialect and authentication values the spec's enums allow.
+// brokerTypeServiceBus / authenticationEntraID are spec.messaging enum literals; the ports are
+// each broker type's default AMQP port.
 const (
 	brokerTypeServiceBus  = "servicebus"
 	authenticationEntraID = "entraId"
@@ -165,8 +169,7 @@ func externalBrokerPort(p *otilmv1alpha1.Platform) int32 {
 }
 
 // serviceBusEnv returns the broker type and AMQPS URL that switch Core and the scheduler to
-// Service Bus, or nothing for any other broker. A bundle whose wiring leaves the names empty
-// renders nothing, since its components cannot use Service Bus.
+// Service Bus, or nothing for any other broker.
 func serviceBusEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile, mq MessagingConnection) []common.EnvPair {
 	if !MessagingServiceBus(p) {
 		return nil

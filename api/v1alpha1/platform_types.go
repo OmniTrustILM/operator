@@ -183,10 +183,9 @@ type PgBouncerSpec struct {
 // Topology-generated per-user credentials Secrets).
 //
 // The XValidation rules enforce that the mode-specific block is actually present:
-// external needs host and, unless it authenticates with Entra ID, credentials.secretRef
-// (without them the connection coordinates are incomplete and the platform would only surface
-// a late failure), and managed needs the managed block (the RabbitmqCluster sizing). Either
-// omission would otherwise surface only as a late failure.
+// external needs host and, unless it authenticates with Entra ID, credentials.secretRef, and
+// managed needs the managed block (the RabbitmqCluster sizing). Either omission would
+// otherwise surface only as a late failure.
 // +kubebuilder:validation:XValidation:rule="self.mode != 'external' || (has(self.host) && self.host.size() > 0 && ((has(self.authentication) && self.authentication == 'entraId') || (has(self.credentials) && has(self.credentials.secretRef) && self.credentials.secretRef.size() > 0)))",message="messaging.host and messaging.credentials.secretRef are required when mode=external (credentials are optional with authentication=entraId)"
 // +kubebuilder:validation:XValidation:rule="self.mode != 'managed' || has(self.managed)",message="messaging.managed is required when mode=managed"
 // +kubebuilder:validation:XValidation:rule="!has(self.authentication) || self.authentication != 'entraId' || (self.mode == 'external' && self.brokerType == 'servicebus')",message="messaging.authentication=entraId requires mode=external and brokerType=servicebus"
@@ -201,7 +200,8 @@ type MessagingSpec struct {
 	Mode string `json:"mode,omitempty"`
 	// BrokerType selects the AMQP 1.0 broker dialect: rabbitmq or servicebus. With servicebus
 	// (Azure Service Bus, external mode only) the operator also points Core and the scheduler
-	// at amqps://<host>:<port>; a BROKER_URL set in their env takes precedence.
+	// at amqps://<host>:<port>; a BROKER_URL in the component's own env or a keyed secretRefs or
+	// configMapRefs entry takes precedence.
 	// +kubebuilder:validation:Enum=rabbitmq;servicebus
 	// +kubebuilder:default=rabbitmq
 	BrokerType string `json:"brokerType,omitempty"`
@@ -236,9 +236,9 @@ type MessagingSpec struct {
 	// Credentials references the Secret holding the broker username/password and lets the
 	// user map the in-Secret keys (usernameKey/passwordKey, defaulting to username/password).
 	// Required for external mode unless authentication=entraId, which ignores it; ignored when
-	// mode=managed (the operator reads back the
-	// Topology-generated per-user credentials Secrets, whose keys are the upstream operator's
-	// — the user key mapping applies to external mode only).
+	// mode=managed (the operator reads back the Topology-generated per-user credentials
+	// Secrets, whose keys are the upstream operator's — the user key mapping applies to
+	// external mode only).
 	// +optional
 	Credentials *CredentialsRef `json:"credentials,omitempty"`
 	// Managed configures the operator-provisioned RabbitMQ cluster (RabbitMQ Cluster

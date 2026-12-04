@@ -104,7 +104,7 @@ func TestEntraIDRendersNoBrokerCredentials(t *testing.T) {
 }
 
 func TestServiceBusEnvFollowsTheBundle(t *testing.T) {
-	for _, v := range []string{"2.17.0", "2.18.0", "2.19.0", "2.20.0", "2.21.0"} {
+	for _, v := range bom.AllVersions() {
 		p := serviceBusPlatform()
 		p.Spec.Version = v
 		b, ok := bom.BundleFor(v)

@@ -489,12 +489,14 @@ The URLs the script writes follow a deliberate split: the browser-facing issuer,
 
 ## Azure Service Bus
 
-An external broker with `messaging.brokerType: servicebus` is an Azure Service Bus namespace. The operator sets `BROKER_TYPE=SERVICEBUS` and `BROKER_URL=amqps://<host>:<port>` on Core and the scheduler, and `messaging.port` defaults to `5671`, the AMQP-over-TLS port Service Bus listens on, when you leave it out. A `BROKER_URL` in `core.env` or `scheduler.env` takes precedence, for example one that carries connection options of your own. Service Bus needs platform version 2.18.0 or later: the 2.17.0 components speak RabbitMQ only, so the operator renders neither variable for that version. The bundled provisioning service (`provisioning.mode: deploy`) is RabbitMQ-specific, so admission rejects it alongside Service Bus.
+An external broker with `messaging.brokerType: servicebus` is an Azure Service Bus namespace. The operator sets `BROKER_TYPE=SERVICEBUS` and `BROKER_URL=amqps://<host>:<port>` on Core and the scheduler, and `messaging.port` defaults to `5671`, the AMQP-over-TLS port Service Bus listens on, when you leave it out. A `BROKER_URL` in `core.env` or `scheduler.env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence, for example one that carries connection options of your own; one from `spec.additionalEnv` or a whole-Secret or whole-ConfigMap source does not, as for every variable the operator sets. Service Bus needs platform version 2.18.0 or later: the 2.17.0 components speak RabbitMQ only, so the operator renders neither variable for that version. `provisioning.mode: deploy` is not available with Service Bus; see [Provisioning the bundled service](#provisioning-the-bundled-service).
 
 `messaging.authentication` selects how Core and the scheduler authenticate to the namespace:
 
 - `credentials`, the default when it is unset: with a shared access policy, whose name and key are the `username` and `password` in `credentials.secretRef`.
-- `entraId`: with Microsoft Entra ID. `credentials` is then optional and ignored, and the operator passes no broker username or password. Give Core and the scheduler the Entra ID identity through the `BROKER_AZURE_*` variables in each one's `env`, and a client secret through `secretRefs`. Workload identity additionally takes the pod label and service account annotation Azure asks for, through each component's `podLabels` and `serviceAccount.annotations`.
+- `entraId`: with Microsoft Entra ID. `credentials` is then optional and ignored, and the operator passes no broker username or password. Give Core and the scheduler the Entra ID identity through the `BROKER_AZURE_*` variables in each one's `env`, and a client secret through `secretRefs`. From platform 2.21.0, whose Core and scheduler read `BROKER_AZURE_CREDENTIAL_TYPE`, workload or managed identity can replace the client secret; workload identity also takes the pod label and service account annotation Azure asks for, through each component's `podLabels` and `serviceAccount.annotations`.
+
+Service Bus closes a connection when the Entra ID token it was opened with expires, about every hour. From platform 2.21.0, Core and the scheduler reconnect through failover on their own, so the plain URL is enough. Before 2.21.0 they do not: give both a `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in their `env`, as the sample linked below does.
 
 ```yaml
 spec:
@@ -823,7 +825,7 @@ The in-Secret keys below are the **defaults**. For the typed external-infrastruc
 | Spec field | Secret type | Keys the operator reads | Key override (default) |
 |---|---|---|---|
 | `spec.database.credentials.secretRef` (external) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
-| `spec.messaging.credentials.secretRef` (external, not with `authentication: entraId`) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
+| `spec.messaging.credentials.secretRef` (external; ignored with `authentication: entraId`) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
 | `spec.common.trustedCertificates.secretRef` | generic | `ca.crt` | `caKey` (`ca.crt`) |
 | `spec.provisioning.apiKeySecretRef` | generic | `provisioningApiKey` | `apiKey` (`provisioningApiKey`) |
 | `spec.registerAdmin.certificate.secretRef` (`certificate.source: provided`) | `kubernetes.io/tls` | `tls.crt`, `tls.key` | `certKey` (`tls.crt`), `privateKeyKey` (`tls.key`) |

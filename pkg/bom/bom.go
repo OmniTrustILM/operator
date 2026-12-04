@@ -530,7 +530,7 @@ type WiringProfile struct {
 	MessagingVHostEnv string
 	MessagingCred     CredentialEnv
 	// BrokerTypeEnv / BrokerURLEnv select Azure Service Bus and its AMQPS URL on Core and the
-	// scheduler (empty in a bundle whose components cannot use Service Bus renders nothing).
+	// scheduler; empty, and so not rendered, in a bundle whose components cannot use Service Bus.
 	BrokerTypeEnv string
 	BrokerURLEnv  string
 	// MessagingConfigMapName is the ConfigMap holding the broker host/port.
