@@ -108,7 +108,8 @@ var _ = Describe("Connector samples", func() {
 		nd, err := decodeConnectorSample(filepath.Join(samplesDir(), "connector_network_discovery.yaml"))
 		Expect(err).NotTo(HaveOccurred())
 
-		replicas, found, err := unstructured.NestedInt64(nd.Object, "spec", "replicas")
+		// The YAML decoder yields float64 for every number, which NestedInt64 rejects, so read raw fields.
+		replicas, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "replicas")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(found).To(BeTrue())
 		Expect(replicas).To(BeNumerically(">", 1))
@@ -119,7 +120,7 @@ var _ = Describe("Connector samples", func() {
 		Expect(surge).To(BeEquivalentTo(0), "every old pod must stop before a new one starts")
 		Expect(nestedString(nd, "spec", "strategy", "rollingUpdate", "maxUnavailable")).To(Equal("100%"))
 
-		grace, found, err := unstructured.NestedInt64(nd.Object, "spec", "lifecycle", "terminationGracePeriodSeconds")
+		grace, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "lifecycle", "terminationGracePeriodSeconds")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(found).To(BeTrue())
 		Expect(grace).To(BeNumerically(">=", 30), "a pod must outlive the slice it is serving")
