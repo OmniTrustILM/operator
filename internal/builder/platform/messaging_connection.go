@@ -16,8 +16,8 @@ package platform
 // modes through one MessagingConnection, every downstream consumer (BuildMessagingConfigMap
 // host/port, sharedCredSecretEnv's BROKER_* creds, the provisioning init container) stays
 // mode-agnostic — a managed broker is wired EXACTLY like an external one (a host/port + a
-// secretKeyRef into a credentials Secret, which Entra ID authentication to Service Bus goes
-// without), with only the source of those facts differing.
+// secretKeyRef into a credentials Secret, or none with Entra ID), with only the source of
+// those facts differing.
 
 import (
 	"fmt"
@@ -128,16 +128,15 @@ func ResolveMessagingConnection(p *otilmv1alpha1.Platform) MessagingConnection {
 		PasswordKey:           msgCredPasswordKey(creds, w),
 		// External provisioning credentials are configured via spec.provisioning, not here.
 	}
-	// Core and the scheduler prefer Entra ID over a username/password, so a SAS key left in a
-	// Secret would only be carried into the pods for nothing.
+	// Core and the scheduler prefer Entra ID over a username/password, so a SAS key left in the
+	// Secret stays out of the pods.
 	if MessagingEntraID(p) {
 		conn.CredentialsSecretName = ""
 	}
 	return conn
 }
 
-// brokerTypeServiceBus / authenticationEntraID are spec.messaging enum literals; the ports are
-// each broker type's default AMQP port.
+// spec.messaging enum values, and each broker type's default AMQP port.
 const (
 	brokerTypeServiceBus  = "servicebus"
 	authenticationEntraID = "entraId"
