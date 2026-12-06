@@ -137,6 +137,19 @@ var _ = Describe("Connector samples", func() {
 			envVars = append(envVars, k.(map[string]interface{})["envVar"].(string))
 		}
 		Expect(envVars).To(ConsistOf("JDBC_USERNAME", "JDBC_PASSWORD"))
+
+		// The root filesystem is read-only by default, and Tomcat exits at startup without a writable /tmp.
+		vols, found, err := unstructured.NestedSlice(nd.Object, "spec", "volumes")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		var emptyDirMounts []string
+		for _, v := range vols {
+			vol := v.(map[string]interface{})
+			if _, ok := vol["emptyDir"]; ok {
+				emptyDirMounts = append(emptyDirMounts, vol["mountPath"].(string))
+			}
+		}
+		Expect(emptyDirMounts).To(ContainElement("/tmp"))
 	})
 
 	It("a sample that registers through an in-cluster Core runs in Core's namespace", func() {

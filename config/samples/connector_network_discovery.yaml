@@ -53,6 +53,15 @@ spec:
         - secretKey: password
           envVar: JDBC_PASSWORD
 
+  # The container runs on a read-only root filesystem. Tomcat creates its work directory in /tmp
+  # at startup and exits when it cannot, so the pod gets a small writable /tmp.
+  volumes:
+    - name: tmp
+      mountPath: /tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 1Mi
+
   lifecycle:
     # A pod being replaced finishes the slice it is serving before it exits: a slice answers
     # within 20 s and the connector waits up to 25 s for it on shutdown.
