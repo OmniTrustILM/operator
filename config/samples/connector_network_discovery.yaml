@@ -4,6 +4,9 @@
 # replays it, so any replica can serve any call and a run survives losing a pod. Its v1 interface
 # keeps its runs in PostgreSQL and was never limited to one replica.
 #
+# Discovery v2 needs ILM 2.21.0 or later: this connector release refuses v2 runs from an older
+# Core. Its v1 interface works with any release.
+#
 # The database credentials are delivered as POD ENV via secretKeyRef:
 #   kubectl create secret generic network-discovery-provider-db -n ilm \
 #     --from-literal=username=<user> --from-literal=password=<password>
