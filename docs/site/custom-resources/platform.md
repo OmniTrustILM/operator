@@ -489,7 +489,7 @@ The URLs the script writes follow a deliberate split: the browser-facing issuer,
 
 ## Azure Service Bus
 
-An external broker with `messaging.brokerType: servicebus` is an Azure Service Bus namespace. The operator sets `BROKER_TYPE=SERVICEBUS` and `BROKER_URL=amqps://<host>:<port>` on Core and the scheduler, and `messaging.port` defaults to `5671`, the AMQP-over-TLS port Service Bus listens on, when you leave it out. A `BROKER_URL` in `core.env` or `scheduler.env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence; one from `spec.additionalEnv` or a whole-Secret or whole-ConfigMap source does not, as for every variable the operator sets. With `core.timeQualityMonitor` on, its sidecar gets the same type and the plain URL, and connects with its own `credentials`, a shared access policy, under either authentication. Service Bus needs platform version 2.18.0 or later; on 2.17.0 the operator renders neither variable. `provisioning.mode: deploy` is not available with Service Bus; see [Provisioning the bundled service](#provisioning-the-bundled-service).
+An external broker with `messaging.brokerType: servicebus` is an Azure Service Bus namespace. The operator sets `BROKER_TYPE=SERVICEBUS` and `BROKER_URL=amqps://<host>:<port>` on Core and the scheduler, and `messaging.port` defaults to `5671`, the AMQP-over-TLS port Service Bus listens on, when you leave it out. A `BROKER_URL` in `core.env` or `scheduler.env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence; one from `spec.additionalEnv` or a whole-Secret or whole-ConfigMap source does not, as for every variable the operator sets. With `core.timeQualityMonitor` on, its sidecar gets the same type and the plain URL, and authenticates as `messaging.authentication` says, like Core ([below](#the-time-quality-monitor-sidecar)). Service Bus needs platform version 2.18.0 or later; on 2.17.0 the operator renders neither variable. `provisioning.mode: deploy` is not available with Service Bus; see [Provisioning the bundled service](#provisioning-the-bundled-service).
 
 `messaging.authentication` says how Core and the scheduler authenticate to the namespace, and so whether the operator passes them the broker credentials:
 
@@ -508,6 +508,28 @@ spec:
 ```
 
 The complete shape, with the Entra ID settings of both components, ships as [`platform_servicebus_entra_id.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_servicebus_entra_id.yaml).
+
+### The time-quality monitor sidecar
+
+With `credentials`, the sidecar connects with its own `core.timeQualityMonitor.credentials`, a shared access policy. With `entraId` it authenticates with Entra ID too: `core.timeQualityMonitor.credentials` is optional and ignored, and the operator passes the sidecar no broker username or password. Give it its own Entra ID settings in `core.timeQualityMonitor.env`, `secretRefs` and `configMapRefs`; admission requires at least one of them under `entraId`. Neither Core's `env` nor `spec.additionalEnv` reaches the sidecar. It reads the same `BROKER_AZURE_*` variables as Core:
+
+- **Client secret:** `BROKER_AZURE_TENANT_ID` and `BROKER_AZURE_CLIENT_ID` in `env`, and `BROKER_AZURE_CLIENT_SECRET` from a keyed `secretRefs` entry.
+- **Workload identity:** `BROKER_AZURE_CREDENTIAL_TYPE: workload-identity` in `env`. With Core's pod labelled and its service account annotated for workload identity, the sidecar authenticates as Core's identity. Set this type even where Core uses `managed-identity`: the monitor's managed identity credential does not use the federated token that workload identity provides.
+- **Managed identity:** `BROKER_AZURE_CREDENTIAL_TYPE: managed-identity`, with `BROKER_AZURE_CLIENT_ID` for a user-assigned identity, on a pod without workload identity.
+
+Workload and managed identity need a time-quality monitor that reads `BROKER_AZURE_CREDENTIAL_TYPE`, which arrives with platform 2.21.0; until then, `core.timeQualityMonitor.image.tag` can select such a release. A variable in the sidecar's `env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence over one the operator renders; a whole-Secret or whole-ConfigMap source does not. The operator does not watch these Secrets, so restart Core's pods after rotating the client secret.
+
+```yaml
+spec:
+  core:
+    timeQualityMonitor:
+      enabled: true
+      env:
+        - { name: BROKER_AZURE_CREDENTIAL_TYPE, value: workload-identity }
+```
+
+A sidecar that cannot authenticate when it starts never becomes ready, and neither does Core's pod. When a later reconnect fails, the sidecar reports `DEGRADED` on its health endpoint and stays ready while it retries.
+
 ## Connection pooling (PgBouncer)
 
 **This applies to a managed database only.** An external database brings its own pooling.
@@ -831,7 +853,7 @@ The in-Secret keys below are the **defaults**. For the typed external-infrastruc
 | `spec.registerAdmin.password.secretRef` (the password method) | generic | `password` | `passwordKey` (`password`) |
 | `spec.provisioning.deploy.bootstrapSecretRef` (`provisioning.mode: deploy`) | generic | `securityApiKey`, `tokenSigningKey` | `apiKeyKey` (`securityApiKey`), `tokenSigningKeyKey` (`tokenSigningKey`) |
 | `spec.provisioning.deploy.provisionerCredentials` / `proxyCredentials` | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
-| `spec.core.timeQualityMonitor.credentials.secretRef` (external broker only) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
+| `spec.core.timeQualityMonitor.credentials.secretRef` (external broker without Entra ID only) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
 | `spec.edge.tls.secretRef` (`tls.source: secret`) | `kubernetes.io/tls` | `tls.crt`, `tls.key` | not mappable — the Ingress reads the standard keys |
 
 Point the operator at your own key names rather than renaming them:
