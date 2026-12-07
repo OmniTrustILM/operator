@@ -14,6 +14,7 @@ import (
 	"github.com/OmniTrustILM/operator/pkg/bom"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 )
 
 const (
@@ -64,6 +65,41 @@ func TestRabbitMQRendersNoServiceBusEnv(t *testing.T) {
 		_, ok = envValue(c.Env, w.BrokerURLEnv)
 		assert.Falsef(t, ok, "%s", name)
 	}
+}
+
+func withTimeQualityMonitor(p *otilmv1alpha1.Platform) *otilmv1alpha1.Platform {
+	p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{
+		Enabled:     true,
+		Credentials: &otilmv1alpha1.CredentialsRef{SecretRef: testTQMonitorSecretRef},
+	}
+	return p
+}
+
+func sidecarEnv(p *otilmv1alpha1.Platform) map[string]corev1.EnvVar {
+	env := map[string]corev1.EnvVar{}
+	for _, e := range timeQualityMonitorSidecar(p).Env {
+		env[e.Name] = e
+	}
+	return env
+}
+
+func TestServiceBusReachesTheTimeQualityMonitor(t *testing.T) {
+	w := bom.Wiring()
+	for name, p := range map[string]*otilmv1alpha1.Platform{"sas": serviceBusPlatform(), "entraId": entraIDPlatform()} {
+		withTimeQualityMonitor(p)
+		// A failover URL is for Core's Java client; the monitor's client takes the plain one.
+		p.Spec.Core.Env = append(p.Spec.Core.Env,
+			otilmv1alpha1.EnvVar{Name: w.BrokerURLEnv, Value: "failover:(amqps://other:5671)"})
+		env := sidecarEnv(p)
+		assert.Equalf(t, "SERVICEBUS", env[w.BrokerTypeEnv].Value, "%s", name)
+		assert.Equalf(t, testServiceBusURL, env[w.BrokerURLEnv].Value, "%s", name)
+		require.NotNilf(t, env[w.MessagingCred.UsernameEnv].ValueFrom, "%s", name)
+		assert.Equalf(t, testTQMonitorSecretRef, env[w.MessagingCred.UsernameEnv].ValueFrom.SecretKeyRef.Name,
+			"%s: the monitor keeps its own credentials", name)
+	}
+	env := sidecarEnv(withTimeQualityMonitor(basePlatform()))
+	assert.NotContains(t, env, w.BrokerTypeEnv)
+	assert.NotContains(t, env, w.BrokerURLEnv)
 }
 
 func TestUnsetPortDefaultsByBrokerType(t *testing.T) {
