@@ -2,13 +2,16 @@
 #
 # Its Discovery v2 interface keeps nothing between calls: Core stores every run's position and
 # replays it, so any replica can serve any call and a run survives losing a pod. Its v1 interface
-# keeps its runs in PostgreSQL and was never limited to one replica.
+# was never limited to one replica either: any replica reads a v1 run's history and results from
+# PostgreSQL, though the scan itself runs on the pod that started it and stops if that pod goes.
 #
 # Discovery v2 needs ILM 2.21.0 or later: this connector release refuses v2 runs from an older
 # Core. Its v1 interface works with any release.
 #
-# The database credentials are delivered as POD ENV via secretKeyRef:
+# The database URL and credentials are delivered as POD ENV via secretKeyRef. Set the URL to the
+# read-write endpoint of the PostgreSQL database the connector uses:
 #   kubectl create secret generic network-discovery-provider-db -n ilm \
+#     --from-literal=url='jdbc:postgresql://<host>:5432/<database>?characterEncoding=UTF-8' \
 #     --from-literal=username=<user> --from-literal=password=<password>
 apiVersion: otilm.com/v1alpha1
 kind: Connector
@@ -41,13 +44,13 @@ spec:
   env:
     - name: PORT
       value: "8080"
-    - name: JDBC_URL
-      value: "jdbc:postgresql://postgresql.ilm.svc.cluster.local:5432/ilm?characterEncoding=UTF-8"
 
   secretRefs:
     - name: network-discovery-provider-db
       type: env
       keys:
+        - secretKey: url
+          envVar: JDBC_URL
         - secretKey: username
           envVar: JDBC_USERNAME
         - secretKey: password

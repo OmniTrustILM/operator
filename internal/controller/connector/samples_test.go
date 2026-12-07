@@ -125,18 +125,32 @@ var _ = Describe("Connector samples", func() {
 		Expect(found).To(BeTrue())
 		Expect(grace).To(BeNumerically(">=", 30), "a pod must outlive the slice it is serving")
 
-		// The database credentials come from a Secret, never as inline env values.
+		// A node drain takes down at most one replica at a time.
+		pdbEnabled, found, err := unstructured.NestedBool(nd.Object, "spec", "lifecycle", "podDisruptionBudget", "enabled")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(pdbEnabled).To(BeTrue())
+		maxUnavailable, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "lifecycle", "podDisruptionBudget", "maxUnavailable")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(maxUnavailable).To(BeNumerically("==", 1))
+
 		refs, found, err := unstructured.NestedSlice(nd.Object, "spec", "secretRefs")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(found).To(BeTrue())
 		Expect(refs).To(HaveLen(1))
 		ref := refs[0].(map[string]interface{})
 		Expect(ref["type"]).To(Equal("env"))
-		var envVars []string
+		envBySecretKey := map[string]string{}
 		for _, k := range ref["keys"].([]interface{}) {
-			envVars = append(envVars, k.(map[string]interface{})["envVar"].(string))
+			key := k.(map[string]interface{})
+			envBySecretKey[key["secretKey"].(string)] = key["envVar"].(string)
 		}
-		Expect(envVars).To(ConsistOf("JDBC_USERNAME", "JDBC_PASSWORD"))
+		Expect(envBySecretKey).To(Equal(map[string]string{
+			"url":      "JDBC_URL",
+			"username": "JDBC_USERNAME",
+			"password": "JDBC_PASSWORD",
+		}))
 
 		// The root filesystem is read-only by default, and Tomcat exits at startup without a writable /tmp.
 		vols, found, err := unstructured.NestedSlice(nd.Object, "spec", "volumes")
