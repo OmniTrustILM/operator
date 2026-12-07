@@ -83,11 +83,16 @@ func TimeQualityMonitorCredentialsSecretName(p *otilmv1alpha1.Platform) string {
 //     whose topology has no monitor role (2.17.0) yields an empty Secret name.
 //   - EXTERNAL messaging → the CR's own credentials.secretRef, with the user's key overrides
 //     when set (the CEL rule makes the reference mandatory there).
+//   - Entra ID → nothing: like Core, the sidecar then authenticates with the Entra ID settings in
+//     its own env, so a shared access key stays out of the pod.
 //
 // SECURITY: this returns NAMES only. The values are projected by secretKeyRef and are never
 // read, copied, logged, or placed in status.
 func timeQualityMonitorCredentials(p *otilmv1alpha1.Platform) (secret, usernameKey, passwordKey string) {
 	w := wiringFor(p)
+	if MessagingEntraID(p) {
+		return "", "", ""
+	}
 	if MessagingManaged(p) {
 		if !resolveBundle(p).Messaging.HasUserRole(bom.MessagingUserMonitor) {
 			return "", "", ""
@@ -105,8 +110,12 @@ func timeQualityMonitorCredentials(p *otilmv1alpha1.Platform) (secret, usernameK
 // timeQualityMonitorSidecar renders the time-quality-monitor container: the bundle's private
 // image, the monitor's listen port and log level, the broker coordinates (host/port from the
 // shared messaging ConfigMap, vhost from the resolved connection, credentials by secretKeyRef),
-// and the chart's /health liveness + readiness probes. The common BuildDeployment path
-// SCC-hardens it like every other container.
+// the sidecar's own env and env refs, and the chart's /health liveness + readiness probes. The
+// common BuildDeployment path SCC-hardens it like every other container.
+//
+// The sidecar's own entries follow a component's precedence: inline env wins over the rendered
+// variables and keyed refs over both, one entry per name, while whole-source refs become envFrom,
+// which never overrides an explicit variable.
 //
 // Read-only root filesystem: ENABLED. The monitor serves HTTP and talks AMQP; it writes nothing
 // to disk.
@@ -137,8 +146,8 @@ func timeQualityMonitorSidecar(p *otilmv1alpha1.Platform) corev1.Container {
 		}}},
 		{Name: w.MessagingVHostEnv, Value: ResolveMessagingConnection(p).VirtualHost},
 	}
-	// The plain URL, never a component's BROKER_URL override: a failover:(...) form is for the
-	// Java clients of Core and the scheduler, not the monitor's.
+	// The plain URL, never Core's BROKER_URL override: a failover:(...) form is for the Java
+	// clients of Core and the scheduler, not the monitor's.
 	for _, e := range serviceBusEnv(p, w, ResolveMessagingConnection(p)) {
 		if e.Name != "" {
 			env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
@@ -153,6 +162,21 @@ func timeQualityMonitorSidecar(p *otilmv1alpha1.Platform) corev1.Container {
 				LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: passKey,
 			}}},
 		)
+	}
+	for _, e := range spec.Env {
+		env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+	}
+	var envFrom []corev1.EnvFromSource
+	refs := make([]common.RefBindings, 0, len(spec.SecretRefs)+len(spec.ConfigMapRefs))
+	for i := range spec.SecretRefs {
+		refs = append(refs, common.BuildSecretRef(&spec.SecretRefs[i]))
+	}
+	for i := range spec.ConfigMapRefs {
+		refs = append(refs, common.BuildConfigMapRef(&spec.ConfigMapRefs[i]))
+	}
+	for _, b := range refs {
+		env = append(env, b.Env...)
+		envFrom = append(envFrom, b.EnvFrom...)
 	}
 
 	probe := &corev1.Probe{
@@ -181,7 +205,8 @@ func timeQualityMonitorSidecar(p *otilmv1alpha1.Platform) corev1.Container {
 		Command:         imageCommand(p.Spec.Common.Image, spec.Image),
 		Args:            imageArgs(p.Spec.Common.Image, spec.Image),
 		Ports:           []corev1.ContainerPort{{ContainerPort: timeQualityMonitorPort}},
-		Env:             env,
+		Env:             common.KeepLastOfEachName(env),
+		EnvFrom:         envFrom,
 		LivenessProbe:   probe,
 		ReadinessProbe:  probe.DeepCopy(),
 		SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: readOnlyRootFS()},

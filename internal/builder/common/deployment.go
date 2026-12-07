@@ -193,14 +193,14 @@ func buildContainerEnv(c Component) []corev1.EnvVar {
 		})
 	}
 	if c.UniqueEnvNames {
-		return keepLastOfEachName(env)
+		return KeepLastOfEachName(env)
 	}
 	return env
 }
 
-// keepLastOfEachName drops every entry that a later entry of the same name overrides. The entries
+// KeepLastOfEachName drops every entry that a later entry of the same name overrides. The entries
 // left keep their order, each where it stands.
-func keepLastOfEachName(env []corev1.EnvVar) []corev1.EnvVar {
+func KeepLastOfEachName(env []corev1.EnvVar) []corev1.EnvVar {
 	last := make(map[string]int, len(env))
 	for i, e := range env {
 		last[e.Name] = i

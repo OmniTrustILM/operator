@@ -184,7 +184,7 @@ The chart's per-service blocks map to each component's shared override surface. 
 | `<service>.additionalEnv.variables` | `spec.<component>.env` | COVERED |
 | `<service>.logging.level` | `spec.<component>.env` (`LOGGING_LEVEL_*`) or `spec.common.logging.level` | PARTIAL (`# TODO`) |
 
-Three more top-level values are Core-specific and converter-mapped directly, not through a per-service block above: `workloadType` → `spec.core.workloadType`; `platformInstanceId` → `spec.core.instanceId`; and `timeQualityMonitor.*` → `spec.core.timeQualityMonitor.*`, whose broker credentials — when `messaging.mode: external` — are referenced through a scaffolded `time-quality-monitor-credentials` Secret (see [2. Prerequisite secrets](#2-prerequisite-secrets-the-manual-part)).
+Three more top-level values are Core-specific and converter-mapped directly, not through a per-service block above: `workloadType` → `spec.core.workloadType`; `platformInstanceId` → `spec.core.instanceId`; and `timeQualityMonitor.*` → `spec.core.timeQualityMonitor.*`, with its `additionalEnv` going to the sidecar's `env`, `secretRefs` and `configMapRefs`, and whose broker credentials — when `messaging.mode: external` — are referenced through a scaffolded `time-quality-monitor-credentials` Secret (see [2. Prerequisite secrets](#2-prerequisite-secrets-the-manual-part)).
 
 ### First-admin bootstrap and provisioning
 
