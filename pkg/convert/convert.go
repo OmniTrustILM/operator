@@ -1289,7 +1289,47 @@ func (r *Result) mapTimeQualityMonitor(tqm vals, spec *otilmv1alpha1.PlatformSpe
 		})
 		m.Credentials = &otilmv1alpha1.CredentialsRef{SecretRef: timeQualityMonitorSecretName}
 	}
+	r.mapMonitorEnv(mapOf(tqm["additionalEnv"]), m)
 	spec.Core.TimeQualityMonitor = m
+}
+
+// mapMonitorEnv maps the sidecar's own additionalEnv: a plain variable to env, a secretKeyRef or
+// configMapKeyRef variable to a keyed ref of the same name, and the whole-source secrets and
+// configMaps to unkeyed refs. Names only, as everywhere in the converter: no value is read from a
+// Secret. Any other valueFrom has no sidecar field and is reported by its variable's name.
+func (r *Result) mapMonitorEnv(ae vals, m *otilmv1alpha1.TimeQualityMonitorSpec) {
+	for _, v := range slice(ae["variables"]) {
+		entry := mapOf(v)
+		name := str(entry["name"])
+		if name == "" {
+			continue
+		}
+		from := mapOf(entry["valueFrom"])
+		secret, configMap := mapOf(from["secretKeyRef"]), mapOf(from["configMapKeyRef"])
+		switch {
+		case len(from) == 0:
+			m.Env = append(m.Env, otilmv1alpha1.EnvVar{Name: name, Value: str(entry["value"])})
+		case str(secret["name"]) != "" && str(secret["key"]) != "":
+			m.SecretRefs = append(m.SecretRefs, otilmv1alpha1.SecretRef{
+				Name: str(secret["name"]), Type: otilmv1alpha1.RefTypeEnv,
+				Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: str(secret["key"]), EnvVar: ptrTo(name)}},
+			})
+		case str(configMap["name"]) != "" && str(configMap["key"]) != "":
+			m.ConfigMapRefs = append(m.ConfigMapRefs, otilmv1alpha1.ConfigMapRef{
+				Name: str(configMap["name"]), Type: otilmv1alpha1.RefTypeEnv,
+				Keys: []otilmv1alpha1.ConfigMapKeyMapping{{ConfigMapKey: str(configMap["key"]), EnvVar: ptrTo(name)}},
+			})
+		default:
+			r.unmapped = append(r.unmapped, "timeQualityMonitor.additionalEnv.variables["+name+"]"+
+				" (the sidecar takes plain values, secretKeyRef and configMapKeyRef only)")
+		}
+	}
+	for _, name := range stringSlice(ae["secrets"]) {
+		m.SecretRefs = append(m.SecretRefs, otilmv1alpha1.SecretRef{Name: name, Type: otilmv1alpha1.RefTypeEnv})
+	}
+	for _, name := range stringSlice(ae["configMaps"]) {
+		m.ConfigMapRefs = append(m.ConfigMapRefs, otilmv1alpha1.ConfigMapRef{Name: name, Type: otilmv1alpha1.RefTypeEnv})
+	}
 }
 
 // flagUnmappedMonitorKeys reports every timeQualityMonitor sub-key the CR cannot express, by

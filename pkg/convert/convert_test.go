@@ -624,6 +624,49 @@ func TestConvertMapsCoreFeatureValues(t *testing.T) {
 	assert.Contains(t, out, "timeQualityMonitor.logging")
 }
 
+// TestConvertMapsTimeQualityMonitorEnv proves the sidecar's own additionalEnv reaches its env and
+// env refs instead of vanishing inside the known timeQualityMonitor block, and that a variable
+// the CR cannot express is reported by name.
+func TestConvertMapsTimeQualityMonitorEnv(t *testing.T) {
+	r := Convert(vals{"timeQualityMonitor": vals{
+		"enabled": true,
+		"additionalEnv": vals{
+			"variables": []interface{}{
+				vals{"name": "BROKER_AZURE_CREDENTIAL_TYPE", "value": "client-secret"},
+				vals{"name": "BROKER_AZURE_CLIENT_SECRET", "valueFrom": vals{
+					"secretKeyRef": vals{"name": "tq-entra", "key": "client-secret"}}},
+				vals{"name": "BROKER_AZURE_TENANT_ID", "valueFrom": vals{
+					"configMapKeyRef": vals{"name": "tq-ids", "key": "tenant-id"}}},
+				vals{"name": "POD_NAME", "valueFrom": vals{
+					"fieldRef": vals{"fieldPath": "metadata.name"}}},
+			},
+			"secrets":    []interface{}{"tq-extra-secret"},
+			"configMaps": []interface{}{"tq-extra-config"},
+		},
+	}}, "ilm", "ilm")
+	m := r.Platform.Spec.Core.TimeQualityMonitor
+	require.NotNil(t, m)
+
+	assert.Equal(t, []otilmv1alpha1.EnvVar{{Name: "BROKER_AZURE_CREDENTIAL_TYPE", Value: "client-secret"}}, m.Env)
+	require.Len(t, m.SecretRefs, 2)
+	assert.Equal(t, "tq-entra", m.SecretRefs[0].Name)
+	assert.Equal(t, otilmv1alpha1.RefTypeEnv, m.SecretRefs[0].Type)
+	require.Len(t, m.SecretRefs[0].Keys, 1)
+	assert.Equal(t, "client-secret", m.SecretRefs[0].Keys[0].SecretKey)
+	assert.Equal(t, "BROKER_AZURE_CLIENT_SECRET", *m.SecretRefs[0].Keys[0].EnvVar)
+	assert.Equal(t, otilmv1alpha1.SecretRef{Name: "tq-extra-secret", Type: otilmv1alpha1.RefTypeEnv}, m.SecretRefs[1])
+	require.Len(t, m.ConfigMapRefs, 2)
+	assert.Equal(t, "tq-ids", m.ConfigMapRefs[0].Name)
+	assert.Equal(t, "tenant-id", m.ConfigMapRefs[0].Keys[0].ConfigMapKey)
+	assert.Equal(t, "BROKER_AZURE_TENANT_ID", *m.ConfigMapRefs[0].Keys[0].EnvVar)
+	assert.Equal(t, otilmv1alpha1.ConfigMapRef{Name: "tq-extra-config", Type: otilmv1alpha1.RefTypeEnv}, m.ConfigMapRefs[1])
+
+	out, err := r.Render()
+	require.NoError(t, err)
+	assert.Contains(t, out, "timeQualityMonitor.additionalEnv.variables[POD_NAME]")
+	assert.NotContains(t, out, "BROKER_AZURE_CLIENT_SECRET (", "a mapped variable is not reported")
+}
+
 // TestConvertMessagingBlockIsReportedPerSubKey pins the other half of the messaging contract.
 // The chart-local messaging block is only PARTLY mapped — timeQuality maps, the broker
 // coordinates come from global.messaging — and flagUnmappedTopLevel inspects top-level keys
