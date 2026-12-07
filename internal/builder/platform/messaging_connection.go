@@ -15,9 +15,7 @@ package platform
 // It is the messaging twin of db_connection.go's DatabaseConnection: by funnelling both
 // modes through one MessagingConnection, every downstream consumer (BuildMessagingConfigMap
 // host/port, sharedCredSecretEnv's BROKER_* creds, the provisioning init container) stays
-// mode-agnostic — a managed broker is wired EXACTLY like an external one (a host/port + a
-// secretKeyRef into a credentials Secret, or none with Entra ID), with only the source of
-// those facts differing.
+// mode-agnostic, with only the source of those facts differing.
 
 import (
 	"fmt"
@@ -167,8 +165,6 @@ func externalBrokerPort(p *otilmv1alpha1.Platform) int32 {
 	return rabbitMQAMQPPort
 }
 
-// serviceBusEnv returns the broker type and AMQPS URL that switch Core and the scheduler to
-// Service Bus, or nothing for any other broker.
 func serviceBusEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile, mq MessagingConnection) []common.EnvPair {
 	if !MessagingServiceBus(p) {
 		return nil

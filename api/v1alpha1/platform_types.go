@@ -208,8 +208,9 @@ type MessagingSpec struct {
 	// Authentication selects how Core and the scheduler authenticate to the broker:
 	// "credentials" (the default when empty) with the username/password in credentials, or
 	// "entraId" (brokerType=servicebus only) with Microsoft Entra ID. With entraId,
-	// credentials are optional and ignored, and the Entra ID settings go through the
-	// components' env and secretRefs.
+	// credentials are optional and not passed on, and the Entra ID settings go through the
+	// components' env and secretRefs; Core and the scheduler use Entra ID whenever those
+	// settings are complete, so remove them when switching back to credentials.
 	// +kubebuilder:validation:Enum=credentials;entraId
 	// +optional
 	Authentication string `json:"authentication,omitempty"`

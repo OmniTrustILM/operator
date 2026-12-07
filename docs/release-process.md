@@ -480,7 +480,8 @@ The user guide under `docs/site/` is synced into https://docs.otilm.com by
 1. In `OmniTrustILM/documentation`, open `docusaurus.config.js` and set
    `operatorDocsRef` to the tag you just pushed (`vX.Y.Z`) and `operatorVersion` to
    `X.Y.Z`.
-2. Run `yarn docusaurus download-remote-operator-docs` and commit the refreshed pages
+2. Run `yarn docusaurus download-remote-operator-docs` and
+   `yarn docusaurus download-remote-operator-cr-docs`, and commit the refreshed pages
    under `docs/certificate-key/installation-guide/deployment/deployment-operator/`.
 3. Run `NODE_OPTIONS="--max_old_space_size=10240" yarn build`.
 4. Open the PR against the `documentation` branch with screenshots of the changed pages

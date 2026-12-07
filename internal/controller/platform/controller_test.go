@@ -585,11 +585,11 @@ var _ = Describe("Platform Controller", func() {
 			Expect(k8sClient.Create(ctx, p)).To(Succeed())
 			markRequiredDeploymentsReady(ns)
 
-			Eventually(func() otilmv1alpha1.PlatformPhase {
-				got := &otilmv1alpha1.Platform{}
-				_ = k8sClient.Get(ctx, types.NamespacedName{Name: "ilm", Namespace: ns}, got)
-				return got.Status.Phase
-			}, platformTimeout, platformInterval).Should(Equal(otilmv1alpha1.PlatformPhaseRunning))
+			Eventually(func(g Gomega) {
+				var got otilmv1alpha1.Platform
+				g.Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "ilm", Namespace: ns}, &got)).To(Succeed())
+				g.Expect(got.Status.Phase).To(Equal(otilmv1alpha1.PlatformPhaseRunning))
+			}, platformTimeout, platformInterval).Should(Succeed())
 
 			for _, name := range []string{"core", "scheduler"} {
 				dep := &appsv1.Deployment{}

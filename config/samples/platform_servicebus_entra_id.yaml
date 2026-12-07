@@ -7,8 +7,7 @@
 #
 # Core and the scheduler authenticate here as an Entra ID application with a client secret.
 # The BROKER_AZURE_* variables in core.env / scheduler.env and the secretRefs entries carry
-# that identity. From platform 2.21.0, BROKER_AZURE_CREDENTIAL_TYPE selects workload or
-# managed identity instead.
+# that identity.
 #
 # Before platform 2.21.0, Core and the scheduler do not reconnect on their own when Service Bus
 # closes a connection at the hourly Entra ID token expiry, so BROKER_URL below wraps the
@@ -19,8 +18,9 @@
 #   - The ILM operator running in the cluster (make deploy / helm install).
 #   - Platform version 2.18.0 or later (2.17.0 speaks RabbitMQ only).
 #   - An external PostgreSQL reachable at database.host:port with database.name.
-#   - A Service Bus namespace with the platform's topics, and an Entra ID application that
-#     may send and receive on them.
+#   - A Service Bus namespace with the platform's topics and the subscriptions, with their
+#     filters, that Core and the scheduler consume from, created in advance, and an Entra ID
+#     application that may send and receive on them.
 #
 # SECRETS YOU MUST CREATE FIRST (same namespace as the Platform):
 #   # DB credentials — operator reads keys "username" and "password":

@@ -36,7 +36,6 @@ func entraIDPlatform() *otilmv1alpha1.Platform {
 	return p
 }
 
-// brokerComponents returns the two components that connect to the broker.
 func brokerComponents(p *otilmv1alpha1.Platform) map[string]common.Component {
 	return map[string]common.Component{"core": ResolveCore(p), "scheduler": ResolveScheduler(p)}
 }
