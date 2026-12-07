@@ -308,6 +308,7 @@ Anything that applies to *every* component lives under `spec.common`; a per-comp
 | Let the operator run RabbitMQ | [`platform_managed_rabbitmq.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_managed_rabbitmq.yaml) | `messaging.mode: managed` |
 | Let the operator run Keycloak | [`platform_managed_keycloak.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_managed_keycloak.yaml) | `keycloak.mode: managed` |
 | Mix external and managed | [`platform_mixed_infra.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_mixed_infra.yaml) | per-dependency `mode` |
+| Connect to Azure Service Bus with Entra ID | [`platform_servicebus_entra_id.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_servicebus_entra_id.yaml) | `messaging.brokerType: servicebus`, `messaging.authentication: entraId` |
 | Turn the database pooler **off** | [`platform_managed_postgres_no_pooler.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_managed_postgres_no_pooler.yaml) | `database.pgBouncer.managed: false` |
 | Pin upstream engine versions | [`platform_managed_pinned_versions.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_managed_pinned_versions.yaml) | `*.managed.version` |
 | Run the stateless tier in HA | [`platform_high_availability.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_high_availability.yaml) | `highAvailability.enabled` |
@@ -322,7 +323,7 @@ Anything that applies to *every* component lives under `spec.common`; a per-comp
 
 `database` and `messaging` are required; `keycloak` is optional. Each picks its mode independently:
 
-- **`external`** — you run the service and give the operator the connection coordinates plus a credentials `Secret` (`credentials.secretRef`). No upstream operator is needed. The in-Secret key names are mappable (`usernameKey`/`passwordKey`), so a Vault, External Secrets, or CloudNativePG-shaped Secret works without renaming keys. An external broker has one protocol requirement: it must speak **AMQP 1.0**, and `messaging.brokerType` names the dialect — `rabbitmq`, the default, or `servicebus` for Azure Service Bus. An external database shared with a managed Keycloak must already contain the `keycloak` schema, which Keycloak does not create: run `CREATE SCHEMA IF NOT EXISTS keycloak AUTHORIZATION <database user>` once in the `database.name` database, where `<database user>` is the user in the credentials Secret.
+- **`external`** — you run the service and give the operator the connection coordinates plus a credentials `Secret` (`credentials.secretRef`). No upstream operator is needed. The in-Secret key names are mappable (`usernameKey`/`passwordKey`), so a Vault, External Secrets, or CloudNativePG-shaped Secret works without renaming keys. An external broker has one protocol requirement: it must speak **AMQP 1.0**, and `messaging.brokerType` names the dialect — `rabbitmq`, the default, or `servicebus` for [Azure Service Bus](#azure-service-bus), which can also do without the credentials Secret. An external database shared with a managed Keycloak must already contain the `keycloak` schema, which Keycloak does not create: run `CREATE SCHEMA IF NOT EXISTS keycloak AUTHORIZATION <database user>` once in the `database.name` database, where `<database user>` is the user in the credentials Secret.
 - **`managed`** — the operator renders the upstream custom resource (a CloudNativePG `Cluster`, a `RabbitmqCluster` plus its topology, or a `Keycloak`) and **reads back** the generated coordinates and credentials by reference. You create **no** credentials Secret for that dependency.
 
 Mixing is common — keep the database on the managed-Postgres service you already run while letting the operator run the broker and Keycloak:
@@ -486,6 +487,27 @@ The URLs the script writes follow a deliberate split: the browser-facing issuer,
 
 **Overrides.** `keycloak.managed.overrides` is a JSON-merge patch applied onto the rendered `Keycloak` spec. Operator-owned paths are rejected: `metadata.name`, `metadata.namespace`, `metadata.ownerReferences`, `spec.db` (the database-sharing contract), `spec.hostname` (the edge-host wiring), and `spec.proxy` (the gateway `X-Forwarded` trust — overriding it would make Keycloak advertise wrong-scheme URLs behind the edge).
 
+## Azure Service Bus
+
+An external broker with `messaging.brokerType: servicebus` is an Azure Service Bus namespace. The operator sets `BROKER_TYPE=SERVICEBUS` and `BROKER_URL=amqps://<host>:<port>` on Core and the scheduler, and `messaging.port` defaults to `5671`, the AMQP-over-TLS port Service Bus listens on, when you leave it out. A `BROKER_URL` in `core.env` or `scheduler.env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence; one from `spec.additionalEnv` or a whole-Secret or whole-ConfigMap source does not, as for every variable the operator sets. With `core.timeQualityMonitor` on, its sidecar gets the same type and the plain URL, and connects with its own `credentials`, a shared access policy, under either authentication. Service Bus needs platform version 2.18.0 or later; on 2.17.0 the operator renders neither variable. `provisioning.mode: deploy` is not available with Service Bus; see [Provisioning the bundled service](#provisioning-the-bundled-service).
+
+`messaging.authentication` says how Core and the scheduler authenticate to the namespace, and so whether the operator passes them the broker credentials:
+
+- `credentials`, the default when it is unset: with a shared access policy, whose name and key are the `username` and `password` in `credentials.secretRef`.
+- `entraId`: with Microsoft Entra ID. `credentials` is then optional and ignored, and the operator passes no broker username or password. Give Core and the scheduler the Entra ID identity through the `BROKER_AZURE_*` variables in each one's `env`, and a client secret through `secretRefs`. From platform 2.21.0, whose Core and scheduler read `BROKER_AZURE_CREDENTIAL_TYPE`, workload or managed identity can replace the client secret; workload identity also takes the pod label and service account annotation Azure asks for, through each component's `podLabels` and `serviceAccount.annotations`. Core and the scheduler use Entra ID whenever their `BROKER_AZURE_*` settings are complete, so when you switch back to `credentials`, remove those settings from both.
+
+Service Bus closes a connection when the Entra ID token it was opened with expires, about every hour. From platform 2.21.0, Core and the scheduler reconnect through failover on their own, so the plain URL is enough. Before 2.21.0 they do not: give both a `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in their `env`, as the sample linked below does. The 2.21.0 preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so both need the released 2.21.0.
+
+```yaml
+spec:
+  messaging:
+    mode: external
+    brokerType: servicebus
+    authentication: entraId
+    host: <namespace>.servicebus.windows.net   # port defaults to 5671
+```
+
+The complete shape, with the Entra ID settings of both components, ships as [`platform_servicebus_entra_id.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_servicebus_entra_id.yaml).
 ## Connection pooling (PgBouncer)
 
 **This applies to a managed database only.** An external database brings its own pooling.
@@ -802,7 +824,7 @@ The in-Secret keys below are the **defaults**. For the typed external-infrastruc
 | Spec field | Secret type | Keys the operator reads | Key override (default) |
 |---|---|---|---|
 | `spec.database.credentials.secretRef` (external) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
-| `spec.messaging.credentials.secretRef` (external) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
+| `spec.messaging.credentials.secretRef` (external; ignored with `authentication: entraId`) | generic or `basic-auth` | `username`, `password` | `usernameKey` (`username`), `passwordKey` (`password`) |
 | `spec.common.trustedCertificates.secretRef` | generic | `ca.crt` | `caKey` (`ca.crt`) |
 | `spec.provisioning.apiKeySecretRef` | generic | `provisioningApiKey` | `apiKey` (`provisioningApiKey`) |
 | `spec.registerAdmin.certificate.secretRef` (`certificate.source: provided`) | `kubernetes.io/tls` | `tls.crt`, `tls.key` | `certKey` (`tls.crt`), `privateKeyKey` (`tls.key`) |

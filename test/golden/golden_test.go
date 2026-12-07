@@ -174,6 +174,7 @@ func variants() []variant {
 		mcpExternalVariant(),
 		managedKeycloakVariant(),
 		externalMessagingVariant(),
+		serviceBusEntraIDVariant(),
 		gatewayOptionsVariant(),
 		managedDBVariant(),
 		managedDBNoPoolerVariant(),
@@ -323,6 +324,18 @@ func externalMessagingVariant() variant {
 	spec.Messaging.Port = 7896
 	spec.AdditionalEnv = []otilmv1alpha1.EnvVar{{Name: "OTEL_SDK_DISABLED", Value: "false"}}
 	return variant{name: "external-messaging", platform: platformFor(spec)}
+}
+
+// serviceBusEntraIDVariant: an external Azure Service Bus that Core and the scheduler reach with
+// Entra ID, so there is no credentials Secret, and no port, which then defaults to 5671.
+func serviceBusEntraIDVariant() variant {
+	spec := fullFeatureSpec()
+	spec.Messaging.BrokerType = "servicebus"
+	spec.Messaging.Authentication = "entraId"
+	spec.Messaging.Host = "ilm.servicebus.windows.net"
+	spec.Messaging.Port = 0
+	spec.Messaging.Credentials = nil
+	return variant{name: "servicebus-entra-id", platform: platformFor(spec)}
 }
 
 // gatewayOptionsVariant: the gateway cors + request-logging options plus the messaging

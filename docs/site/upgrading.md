@@ -120,6 +120,12 @@ One class of move is **not** an ordinary rolling update: a version change that r
 Setting `spec.version` to a version older than the running `status.observedVersion` makes the platform `Degraded` with reason `DowngradeForbidden`, and **applies nothing** — the running version keeps serving. A stateful platform that has migrated its schema cannot be rolled back in place; recovering an older version means restoring from a backup. Verify a restorable backup exists before you move a platform version.
 :::
 
+## Azure Service Bus wiring
+
+An operator update leaves a RabbitMQ platform unchanged. For a platform with `messaging.brokerType: servicebus` on version 2.18.0 or later, the operator now sets `BROKER_TYPE` and `BROKER_URL` on Core and the scheduler, which earlier started in RabbitMQ mode unless you set both in their `env`. Values you set in a component's `env`, or through a keyed `secretRefs` or `configMapRefs` entry, keep precedence, so a platform that worked around the gap there renders as before. One set fleet-wide in `spec.additionalEnv`, or through a whole-Secret or whole-ConfigMap source, does not: move it to the components' `env`. You can remove your own values unless your `BROKER_URL` carries options of your own, such as the failover form Entra ID needs before platform 2.21.0. See [Azure Service Bus](./custom-resources/platform.md#azure-service-bus).
+
+`messaging.port` no longer has a CRD default: a new Platform without a port gets `5671` for Service Bus and `5672` for RabbitMQ. A Platform created earlier without a port stores the old default, `5672`, and keeps it through `kubectl apply` and patches. A full replace from a manifest without `messaging.port` (`kubectl replace`, a client `Update`) drops it, and a Service Bus Platform then moves to `5671`, which rolls Core and the scheduler. Set `messaging.port: 5671` in a Service Bus Platform's manifest.
+
 ## Upgrading managed Keycloak
 
 The prerequisite installer deploys Keycloak Operator **26.8.1**. When `keycloak.managed.version` is omitted, the upstream operator selects its matching **26.8.1** server image. Upgrading that prerequisite therefore also upgrades Keycloak instances that use its default image. An explicit `keycloak.managed.version` remains unchanged; the historical engine versions in the bundle table above are unchanged too.
