@@ -7713,8 +7713,9 @@ spec:
                       "credentials" (the default when empty) with the username/password in credentials, or
                       "entraId" (brokerType=servicebus only) with Microsoft Entra ID. With entraId,
                       credentials are optional and not passed on, and the Entra ID settings go through the
-                      components' env and secretRefs; Core and the scheduler use Entra ID whenever those
-                      settings are complete, so remove them when switching back to credentials.
+                      components' env and secretRefs; Core, the scheduler and the time-quality monitor use Entra
+                      ID whenever those settings are complete, so remove them, the monitor's own included, when
+                      switching back to credentials.
                     enum:
                     - credentials
                     - entraId

@@ -664,7 +664,7 @@ func TestConvertMapsTimeQualityMonitorEnv(t *testing.T) {
 	out, err := r.Render()
 	require.NoError(t, err)
 	assert.Contains(t, out, "timeQualityMonitor.additionalEnv.variables[POD_NAME]")
-	assert.NotContains(t, out, "BROKER_AZURE_CLIENT_SECRET (", "a mapped variable is not reported")
+	assert.NotContains(t, out, "variables[BROKER_AZURE_CLIENT_SECRET]", "a mapped variable is not reported")
 }
 
 // TestConvertMessagingBlockIsReportedPerSubKey pins the other half of the messaging contract.
