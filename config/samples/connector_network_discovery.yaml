@@ -35,9 +35,9 @@ spec:
   # Old pods first: Recreate terminates every old pod before a new one starts; a zero-surge
   # rolling update would still start new pods while the old ones shut down. A pod of a release
   # that held Discovery v2 runs in memory refuses the checkpoints the new one hands out, so the
-  # two must not serve side by side. Checkpointed runs pause for the gap and continue, because
-  # Core retries their calls until a new pod answers; a run an old pod held in memory ends with
-  # that pod.
+  # two must not serve side by side. Checkpointed runs pause for the gap and continue: Core
+  # retries their calls, for over an hour by default, until a new pod answers. A run an old pod
+  # held in memory ends with that pod.
   strategy:
     type: Recreate
 
