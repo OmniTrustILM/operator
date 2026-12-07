@@ -724,8 +724,11 @@ type QueueArgument struct {
 // CREDENTIALS. The monitor authenticates to the broker as the platform's dedicated monitor
 // user. In MANAGED messaging the operator wires the topology-generated monitor-user Secret
 // automatically and Credentials may be left unset. In EXTERNAL messaging the operator manages
-// no broker users, so Credentials.secretRef is REQUIRED (enforced by a PlatformSpec CEL rule).
-// No credential value is ever held here — only a Secret reference.
+// no broker users, so Credentials.secretRef is REQUIRED (enforced by a PlatformSpec CEL rule)
+// unless messaging.authentication=entraId. With entraId the sidecar authenticates with Entra
+// ID like Core: Credentials is ignored, and the sidecar's Entra ID settings go through Env,
+// SecretRefs and ConfigMapRefs, at least one of which must then be set. No credential value is
+// ever held here — only a Secret reference.
 //
 // TWO BEHAVIORAL COUPLINGS to know before enabling this:
 //
@@ -755,11 +758,32 @@ type TimeQualityMonitorSpec struct {
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 
 	// Credentials references the Secret holding the monitor's broker username/password, and
-	// lets the user map the in-Secret keys. REQUIRED when messaging.mode=external; ignored when
-	// messaging.mode=managed (the operator reads back the topology-generated monitor-user
-	// Secret, whose keys are the upstream operator's).
+	// lets the user map the in-Secret keys. REQUIRED when messaging.mode=external unless
+	// messaging.authentication=entraId, which ignores it; ignored when messaging.mode=managed
+	// (the operator reads back the topology-generated monitor-user Secret, whose keys are the
+	// upstream operator's).
 	// +optional
 	Credentials *CredentialsRef `json:"credentials,omitempty"`
+
+	// Env is a list of non-sensitive inline environment variables for the sidecar, such as its
+	// Entra ID settings (BROKER_AZURE_CREDENTIAL_TYPE, BROKER_AZURE_TENANT_ID,
+	// BROKER_AZURE_CLIENT_ID). A variable of the same name as one the operator renders wins.
+	// spec.additionalEnv and Core's own env do not reach the sidecar.
+	// +optional
+	Env []EnvVar `json:"env,omitempty"`
+
+	// SecretRefs references Secrets consumed as sidecar env, such as BROKER_AZURE_CLIENT_SECRET.
+	// A ref with keys renders one variable per key, which wins over a rendered variable of the
+	// same name; a ref without keys renders envFrom, which never overrides an explicit variable.
+	// +kubebuilder:validation:XValidation:rule="self.all(r, r.type == 'env')",message="core.timeQualityMonitor.secretRefs support type=env only"
+	// +optional
+	SecretRefs []SecretRef `json:"secretRefs,omitempty"`
+
+	// ConfigMapRefs references ConfigMaps consumed as sidecar env, with the same precedence as
+	// SecretRefs.
+	// +kubebuilder:validation:XValidation:rule="self.all(r, r.type == 'env')",message="core.timeQualityMonitor.configMapRefs support type=env only"
+	// +optional
+	ConfigMapRefs []ConfigMapRef `json:"configMapRefs,omitempty"`
 }
 
 // CoreSpec configures the ILM Core component. It embeds the shared ComponentSpec
@@ -1489,9 +1513,12 @@ const (
 // A fifth cross-field rule gates the time-quality-monitor sidecar's credentials on the broker
 // mode: with a MANAGED broker the operator wires the topology-generated monitor-user Secret,
 // but with an EXTERNAL broker it manages no users and has nothing to wire, so the CR must name
-// a Secret. It lives here (not on TimeQualityMonitorSpec) because messaging.mode is in a
-// sibling sub-tree that rule cannot see.
-// +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled) || !self.core.timeQualityMonitor.enabled || self.messaging.mode == 'managed' || (has(self.core.timeQualityMonitor.credentials) && has(self.core.timeQualityMonitor.credentials.secretRef) && self.core.timeQualityMonitor.credentials.secretRef.size() > 0)",message="core.timeQualityMonitor.credentials.secretRef is required when messaging.mode=external (with an external broker the operator has no generated monitor-user Secret to wire)"
+// a Secret, unless the sidecar authenticates with Entra ID. Under Entra ID the sidecar gets no
+// username/password, so it can start only with Entra ID settings of its own: a companion rule
+// requires at least one sidecar env source. Both live here (not on TimeQualityMonitorSpec)
+// because messaging is a sibling sub-tree that rule cannot see.
+// +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled) || !self.core.timeQualityMonitor.enabled || self.messaging.mode == 'managed' || (has(self.messaging.authentication) && self.messaging.authentication == 'entraId') || (has(self.core.timeQualityMonitor.credentials) && has(self.core.timeQualityMonitor.credentials.secretRef) && self.core.timeQualityMonitor.credentials.secretRef.size() > 0)",message="core.timeQualityMonitor.credentials.secretRef is required when messaging.mode=external, unless messaging.authentication=entraId (with an external broker the operator has no generated monitor-user Secret to wire)"
+// +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled) || !self.core.timeQualityMonitor.enabled || !has(self.messaging.authentication) || self.messaging.authentication != 'entraId' || (has(self.core.timeQualityMonitor.env) && self.core.timeQualityMonitor.env.size() > 0) || (has(self.core.timeQualityMonitor.secretRefs) && self.core.timeQualityMonitor.secretRefs.size() > 0) || (has(self.core.timeQualityMonitor.configMapRefs) && self.core.timeQualityMonitor.configMapRefs.size() > 0)",message="core.timeQualityMonitor needs its Entra ID settings in env, secretRefs or configMapRefs when messaging.authentication=entraId (the sidecar then gets no broker username/password)"
 //
 // A sixth cross-field rule gates MCP with the managed identity on a MANAGED Keycloak: the operator
 // provisions MCP's Keycloak objects (its client, client scopes and delegation permission) through

@@ -103,8 +103,10 @@ spec:
               A fifth cross-field rule gates the time-quality-monitor sidecar's credentials on the broker
               mode: with a MANAGED broker the operator wires the topology-generated monitor-user Secret,
               but with an EXTERNAL broker it manages no users and has nothing to wire, so the CR must name
-              a Secret. It lives here (not on TimeQualityMonitorSpec) because messaging.mode is in a
-              sibling sub-tree that rule cannot see.
+              a Secret, unless the sidecar authenticates with Entra ID. Under Entra ID the sidecar gets no
+              username/password, so it can start only with Entra ID settings of its own: a companion rule
+              requires at least one sidecar env source. Both live here (not on TimeQualityMonitorSpec)
+              because messaging is a sibling sub-tree that rule cannot see.
 
               A sixth cross-field rule gates MCP with the managed identity on a MANAGED Keycloak: the operator
               provisions MCP's Keycloak objects (its client, client scopes and delegation permission) through
@@ -2509,12 +2511,65 @@ spec:
                       pod is, so a failing monitor takes Core out of its Service's endpoints along with it;
                       disabling the sidecar is the escape hatch.
                     properties:
+                      configMapRefs:
+                        description: |-
+                          ConfigMapRefs references ConfigMaps consumed as sidecar env, with the same precedence as
+                          SecretRefs.
+                        items:
+                          description: ConfigMapRef defines a reference to a Kubernetes
+                            configmap.
+                          properties:
+                            keys:
+                              description: Keys defines the individual key mappings
+                                from the configmap.
+                              items:
+                                description: ConfigMapKeyMapping defines the mapping
+                                  of a key from a configmap.
+                                properties:
+                                  configMapKey:
+                                    description: ConfigMapKey is the key in the configmap
+                                      to reference.
+                                    type: string
+                                  envVar:
+                                    description: EnvVar is the environment variable
+                                      name to map to (for env type).
+                                    type: string
+                                  path:
+                                    description: Path is the file path to mount to
+                                      (for volume type).
+                                    type: string
+                                type: object
+                              type: array
+                            mountPath:
+                              description: MountPath is the path to mount the configmap
+                                (required when type=volume).
+                              type: string
+                            name:
+                              description: Name is the name of the configmap.
+                              type: string
+                            type:
+                              description: Type defines how the configmap is consumed
+                                (env or volume).
+                              enum:
+                              - env
+                              - volume
+                              type: string
+                          required:
+                          - name
+                          - type
+                          type: object
+                        type: array
+                        x-kubernetes-validations:
+                        - message: core.timeQualityMonitor.configMapRefs support type=env
+                            only
+                          rule: self.all(r, r.type == 'env')
                       credentials:
                         description: |-
                           Credentials references the Secret holding the monitor's broker username/password, and
-                          lets the user map the in-Secret keys. REQUIRED when messaging.mode=external; ignored when
-                          messaging.mode=managed (the operator reads back the topology-generated monitor-user
-                          Secret, whose keys are the upstream operator's).
+                          lets the user map the in-Secret keys. REQUIRED when messaging.mode=external unless
+                          messaging.authentication=entraId, which ignores it; ignored when messaging.mode=managed
+                          (the operator reads back the topology-generated monitor-user Secret, whose keys are the
+                          upstream operator's).
                         properties:
                           passwordKey:
                             description: |-
@@ -2539,6 +2594,28 @@ spec:
                         description: Enabled deploys the time-quality-monitor sidecar
                           on the Core pod.
                         type: boolean
+                      env:
+                        description: |-
+                          Env is a list of non-sensitive inline environment variables for the sidecar, such as its
+                          Entra ID settings (BROKER_AZURE_CREDENTIAL_TYPE, BROKER_AZURE_TENANT_ID,
+                          BROKER_AZURE_CLIENT_ID). A variable of the same name as one the operator renders wins.
+                          spec.additionalEnv and Core's own env do not reach the sidecar.
+                        items:
+                          description: EnvVar defines an environment variable for
+                            a workload.
+                          properties:
+                            name:
+                              description: Name is the environment variable name.
+                              type: string
+                            value:
+                              description: |-
+                                Value is the environment variable value. It is optional so a valueless or
+                                empty-string variable can be set, mirroring core/v1 EnvVar.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
                       image:
                         description: |-
                           Image overrides the sidecar's image settings per field. Unset fields fall back to the
@@ -2655,6 +2732,59 @@ spec:
                               More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                             type: object
                         type: object
+                      secretRefs:
+                        description: |-
+                          SecretRefs references Secrets consumed as sidecar env, such as BROKER_AZURE_CLIENT_SECRET.
+                          A ref with keys renders one variable per key, which wins over a rendered variable of the
+                          same name; a ref without keys renders envFrom, which never overrides an explicit variable.
+                        items:
+                          description: SecretRef defines a reference to a Kubernetes
+                            secret.
+                          properties:
+                            keys:
+                              description: Keys defines the individual key mappings
+                                from the secret.
+                              items:
+                                description: RefKeyMapping defines the mapping of
+                                  a key from a secret or configmap.
+                                properties:
+                                  envVar:
+                                    description: EnvVar is the environment variable
+                                      name to map to (for env type).
+                                    type: string
+                                  path:
+                                    description: Path is the file path to mount to
+                                      (for volume type).
+                                    type: string
+                                  secretKey:
+                                    description: SecretKey is the key in the secret
+                                      to reference.
+                                    type: string
+                                type: object
+                              type: array
+                            mountPath:
+                              description: MountPath is the path to mount the secret
+                                (required when type=volume).
+                              type: string
+                            name:
+                              description: Name is the name of the secret.
+                              type: string
+                            type:
+                              description: Type defines how the secret is consumed
+                                (env or volume).
+                              enum:
+                              - env
+                              - volume
+                              type: string
+                          required:
+                          - name
+                          - type
+                          type: object
+                        type: array
+                        x-kubernetes-validations:
+                        - message: core.timeQualityMonitor.secretRefs support type=env
+                            only
+                          rule: self.all(r, r.type == 'env')
                     type: object
                   tolerations:
                     description: Tolerations allow the component's pods to schedule
@@ -9408,12 +9538,24 @@ spec:
                 || !has(self.highAvailability.enabled) || !self.highAvailability.enabled
                 || (has(self.core.replicas) && self.core.replicas <= 1)'
             - message: core.timeQualityMonitor.credentials.secretRef is required when
-                messaging.mode=external (with an external broker the operator has
-                no generated monitor-user Secret to wire)
+                messaging.mode=external, unless messaging.authentication=entraId (with
+                an external broker the operator has no generated monitor-user Secret
+                to wire)
               rule: '!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled)
                 || !self.core.timeQualityMonitor.enabled || self.messaging.mode ==
-                ''managed'' || (has(self.core.timeQualityMonitor.credentials) && has(self.core.timeQualityMonitor.credentials.secretRef)
-                && self.core.timeQualityMonitor.credentials.secretRef.size() > 0)'
+                ''managed'' || (has(self.messaging.authentication) && self.messaging.authentication
+                == ''entraId'') || (has(self.core.timeQualityMonitor.credentials)
+                && has(self.core.timeQualityMonitor.credentials.secretRef) && self.core.timeQualityMonitor.credentials.secretRef.size()
+                > 0)'
+            - message: core.timeQualityMonitor needs its Entra ID settings in env,
+                secretRefs or configMapRefs when messaging.authentication=entraId
+                (the sidecar then gets no broker username/password)
+              rule: '!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled)
+                || !self.core.timeQualityMonitor.enabled || !has(self.messaging.authentication)
+                || self.messaging.authentication != ''entraId'' || (has(self.core.timeQualityMonitor.env)
+                && self.core.timeQualityMonitor.env.size() > 0) || (has(self.core.timeQualityMonitor.secretRefs)
+                && self.core.timeQualityMonitor.secretRefs.size() > 0) || (has(self.core.timeQualityMonitor.configMapRefs)
+                && self.core.timeQualityMonitor.configMapRefs.size() > 0)'
             - message: mcp.enabled requires keycloak.mode=managed (the operator provisions
                 MCP's Keycloak objects through the admin API), or mcp.identity.mode
                 external for an identity provider the platform does not manage

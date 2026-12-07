@@ -1121,6 +1121,55 @@ var _ = Describe("Platform CEL validation", func() {
 			p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{Enabled: false}
 			Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		})
+
+		entraID := func(ns string) *otilmv1alpha1.Platform {
+			p := platformIn(freshNS(ns))
+			p.Spec.Messaging = otilmv1alpha1.MessagingSpec{
+				Mode: "external", BrokerType: "servicebus", Authentication: "entraId", Host: "ns.servicebus.windows.net",
+			}
+			return p
+		}
+		It("accepts a monitor with Entra ID settings and no credentials under Entra ID", func() {
+			workloadIdentity := []otilmv1alpha1.EnvVar{{Name: "BROKER_AZURE_CREDENTIAL_TYPE", Value: "workload-identity"}}
+			clientSecret := []otilmv1alpha1.SecretRef{{Name: "tq-entra", Type: otilmv1alpha1.RefTypeEnv}}
+			settings := []otilmv1alpha1.ConfigMapRef{{Name: "tq-entra", Type: otilmv1alpha1.RefTypeEnv}}
+			for ns, m := range map[string]*otilmv1alpha1.TimeQualityMonitorSpec{
+				"cel-tqm-entra-env":       {Enabled: true, Env: workloadIdentity},
+				"cel-tqm-entra-secret":    {Enabled: true, SecretRefs: clientSecret},
+				"cel-tqm-entra-configmap": {Enabled: true, ConfigMapRefs: settings},
+			} {
+				p := entraID(ns)
+				p.Spec.Core.TimeQualityMonitor = m
+				Expect(k8sClient.Create(ctx, p)).To(Succeed(), ns)
+			}
+		})
+		It("rejects a monitor with no Entra ID settings under Entra ID, even with credentials", func() {
+			p := entraID("cel-tqm-entra-none")
+			p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{
+				Enabled:     true,
+				Credentials: &otilmv1alpha1.CredentialsRef{SecretRef: "tq-monitor"},
+			}
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("core.timeQualityMonitor needs its Entra ID settings"))
+		})
+		It("rejects sidecar refs mounted as volumes", func() {
+			p := entraID("cel-tqm-volume-ref")
+			path := "/etc/entra"
+			p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{
+				Enabled: true,
+				SecretRefs: []otilmv1alpha1.SecretRef{
+					{Name: "tq-entra", Type: otilmv1alpha1.RefTypeVolume, MountPath: &path},
+				},
+				ConfigMapRefs: []otilmv1alpha1.ConfigMapRef{
+					{Name: "tq-entra", Type: otilmv1alpha1.RefTypeVolume, MountPath: &path},
+				},
+			}
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("core.timeQualityMonitor.secretRefs support type=env only"))
+			Expect(err.Error()).To(ContainSubstring("core.timeQualityMonitor.configMapRefs support type=env only"))
+		})
 	})
 
 	// mcp.enabled depends on three facts that live in OTHER sections of the spec, so its rules sit
