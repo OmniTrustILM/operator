@@ -15,18 +15,19 @@ package platform
 // It is the messaging twin of db_connection.go's DatabaseConnection: by funnelling both
 // modes through one MessagingConnection, every downstream consumer (BuildMessagingConfigMap
 // host/port, sharedCredSecretEnv's BROKER_* creds, the provisioning init container) stays
-// mode-agnostic — a managed broker is wired EXACTLY like an external one (a host/port + a
-// secretKeyRef into a credentials Secret), with only the source of those facts differing.
+// mode-agnostic, with only the source of those facts differing.
 
 import (
 	"fmt"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	"github.com/OmniTrustILM/operator/internal/builder/common"
 	"github.com/OmniTrustILM/operator/pkg/bom"
 )
 
 // MessagingConnection is the resolved, mode-agnostic broker connection the platform's
-// components are wired to. For external mode it is the CR coordinates verbatim; for
+// components are wired to. For external mode it is the CR coordinates, the port defaulted by
+// broker type when unset; for
 // managed mode it is the RabbitMQ Cluster Operator-generated broker Service, port 5672,
 // the provisioned vhost, and the Messaging Topology Operator-generated per-user
 // credentials Secrets (Core's for the main BROKER_* creds, the provisioner's for the
@@ -45,8 +46,8 @@ type MessagingConnection struct {
 	// VirtualHost is the broker virtual host.
 	VirtualHost string
 	// CredentialsSecretName names the Secret holding the username/password the platform's
-	// Core and scheduler authenticate with (the caller's Secret for external mode,
-	// the Topology-generated Core-user Secret for managed mode). The Core-user Secret carries
+	// Core and scheduler authenticate with (the caller's Secret for external mode, empty with
+	// Entra ID, the Topology-generated Core-user Secret for managed mode). The Core-user Secret carries
 	// both the username and password keys the wiring profile reads, and Core's BROKER_* env
 	// is wired to it by reference.
 	CredentialsSecretName string
@@ -81,9 +82,10 @@ type MessagingConnection struct {
 
 // ResolveMessagingConnection resolves the mode-agnostic MessagingConnection for a Platform:
 //
-//   - external → the spec coordinates (host/port/virtualHost) and credentials.secretRef
-//     verbatim, with the in-Secret keys resolved as pick(spec override, bom default); no
-//     managed provisioner Secret.
+//   - external → the spec host/virtualHost verbatim, the port defaulted by broker type when
+//     unset (externalBrokerPort), and credentials.secretRef unless authentication=entraId,
+//     with the in-Secret keys resolved as pick(spec override, bom default); no managed
+//     provisioner Secret.
 //   - managed  → Host is the RabbitMQ broker Service "<cluster>" (the Cluster Operator
 //     names the client Service after the RabbitmqCluster), Port is 5672, VirtualHost is
 //     the provisioned vhost (spec.messaging.virtualHost or the default), and
@@ -114,15 +116,62 @@ func ResolveMessagingConnection(p *otilmv1alpha1.Platform) MessagingConnection {
 		}
 	}
 	creds := p.Spec.Messaging.Credentials
-	return MessagingConnection{
+	conn := MessagingConnection{
 		Host:        p.Spec.Messaging.Host,
-		Port:        p.Spec.Messaging.Port,
+		Port:        externalBrokerPort(p),
 		VirtualHost: p.Spec.Messaging.VirtualHost,
 		// External: the user's mapping wins; the wiring profile supplies the default key.
 		CredentialsSecretName: credentialsSecretRef(creds),
 		UsernameKey:           msgCredUsernameKey(creds, w),
 		PasswordKey:           msgCredPasswordKey(creds, w),
 		// External provisioning credentials are configured via spec.provisioning, not here.
+	}
+	// Core and the scheduler prefer Entra ID over a username/password, so a SAS key left in the
+	// Secret stays out of the pods.
+	if MessagingEntraID(p) {
+		conn.CredentialsSecretName = ""
+	}
+	return conn
+}
+
+// spec.messaging enum values, and each broker type's default AMQP port.
+const (
+	brokerTypeServiceBus  = "servicebus"
+	authenticationEntraID = "entraId"
+	serviceBusAMQPSPort   = 5671
+	rabbitMQAMQPPort      = 5672
+)
+
+// MessagingServiceBus reports whether the platform connects to an external Azure Service Bus.
+func MessagingServiceBus(p *otilmv1alpha1.Platform) bool {
+	return !MessagingManaged(p) && p.Spec.Messaging.BrokerType == brokerTypeServiceBus
+}
+
+// MessagingEntraID reports whether Core and the scheduler authenticate to an external Service Bus
+// with Entra ID instead of the broker credentials.
+func MessagingEntraID(p *otilmv1alpha1.Platform) bool {
+	return MessagingServiceBus(p) && p.Spec.Messaging.Authentication == authenticationEntraID
+}
+
+// externalBrokerPort returns spec.messaging.port, or the broker type's AMQP port when it is unset:
+// Service Bus takes AMQP over TLS only.
+func externalBrokerPort(p *otilmv1alpha1.Platform) int32 {
+	if port := p.Spec.Messaging.Port; port != 0 {
+		return port
+	}
+	if MessagingServiceBus(p) {
+		return serviceBusAMQPSPort
+	}
+	return rabbitMQAMQPPort
+}
+
+func serviceBusEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile, mq MessagingConnection) []common.EnvPair {
+	if !MessagingServiceBus(p) {
+		return nil
+	}
+	return []common.EnvPair{
+		{Name: w.BrokerTypeEnv, Value: "SERVICEBUS"},
+		{Name: w.BrokerURLEnv, Value: fmt.Sprintf("amqps://%s:%d", mq.Host, mq.Port)},
 	}
 }
 

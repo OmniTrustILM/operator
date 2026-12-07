@@ -137,6 +137,13 @@ func timeQualityMonitorSidecar(p *otilmv1alpha1.Platform) corev1.Container {
 		}}},
 		{Name: w.MessagingVHostEnv, Value: ResolveMessagingConnection(p).VirtualHost},
 	}
+	// The plain URL, never a component's BROKER_URL override: a failover:(...) form is for the
+	// Java clients of Core and the scheduler, not the monitor's.
+	for _, e := range serviceBusEnv(p, w, ResolveMessagingConnection(p)) {
+		if e.Name != "" {
+			env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+		}
+	}
 	if secret, userKey, passKey := timeQualityMonitorCredentials(p); secret != "" {
 		env = append(env,
 			corev1.EnvVar{Name: w.MessagingCred.UsernameEnv, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{

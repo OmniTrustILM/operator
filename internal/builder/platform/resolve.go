@@ -258,6 +258,7 @@ func sharedDBAndMessagingEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) ([]
 		{Name: w.DatabaseURLEnv, Value: w.DatabaseURL(db.Host, db.Port, db.Name) + socketTimeoutQuery(p, w)},
 		{Name: w.MessagingVHostEnv, Value: mq.VirtualHost},
 	}
+	env = append(env, serviceBusEnv(p, w, mq)...)
 	cmEnv := []common.ConfigMapEnvRef{
 		{EnvVar: w.MessagingHostEnv, ConfigMapName: w.MessagingConfigMapName, ConfigMapKey: w.MessagingHostKey},
 		{EnvVar: w.MessagingPortEnv, ConfigMapName: w.MessagingConfigMapName, ConfigMapKey: w.MessagingPortKey},
@@ -327,8 +328,8 @@ func keyedRefEnvNames(spec otilmv1alpha1.ComponentSpec) []string {
 
 // sharedCredSecretEnv returns the secretKeyRef wiring for the database and messaging
 // credentials shared between Core and scheduler. When the resolved credentials
-// Secret name is empty the corresponding refs are omitted (the pod is still valid but the
-// service will fail to connect — the operator validates presence at admission time).
+// Secret name is empty the corresponding refs are omitted: the CEL rules require the Secret
+// wherever the components need it, and Entra ID authentication to Service Bus needs none.
 func sharedCredSecretEnv(p *otilmv1alpha1.Platform, w bom.WiringProfile) []common.SecretEnvRef {
 	var refs []common.SecretEnvRef
 	// Mode-agnostic DB credentials Secret: the caller's Secret (external) or the
