@@ -102,6 +102,70 @@ var _ = Describe("Connector samples", func() {
 		Expect(found).To(BeFalse(), "this connector needs no Secret of its own")
 	})
 
+	It("the network discovery sample runs several replicas, old pods first", func() {
+		// A valid Connector could still run its replicas side by side across an upgrade, or cut a
+		// slice short on shutdown; assert the settings the sample exists to show.
+		nd, err := decodeConnectorSample(filepath.Join(samplesDir(), "connector_network_discovery.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+
+		// The YAML decoder yields float64 for every number, which NestedInt64 rejects, so read raw fields.
+		replicas, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "replicas")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(replicas).To(BeNumerically(">", 1))
+
+		// Only Recreate waits for every old pod to terminate; a zero-surge rolling update still overlaps them.
+		Expect(nestedString(nd, "spec", "strategy", "type")).To(Equal("Recreate"))
+		_, found, err = unstructured.NestedFieldNoCopy(nd.Object, "spec", "strategy", "rollingUpdate")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeFalse(), "Recreate takes no rollingUpdate block")
+
+		grace, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "lifecycle", "terminationGracePeriodSeconds")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(grace).To(BeNumerically(">=", 30), "a pod must outlive the slice it is serving")
+
+		// A node drain takes down at most one replica at a time.
+		pdbEnabled, found, err := unstructured.NestedBool(nd.Object, "spec", "lifecycle", "podDisruptionBudget", "enabled")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(pdbEnabled).To(BeTrue())
+		maxUnavailable, found, err := unstructured.NestedFieldNoCopy(nd.Object, "spec", "lifecycle", "podDisruptionBudget", "maxUnavailable")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(maxUnavailable).To(BeNumerically("==", 1))
+
+		refs, found, err := unstructured.NestedSlice(nd.Object, "spec", "secretRefs")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(refs).To(HaveLen(1))
+		ref := refs[0].(map[string]interface{})
+		Expect(ref["type"]).To(Equal("env"))
+		envBySecretKey := map[string]string{}
+		for _, k := range ref["keys"].([]interface{}) {
+			key := k.(map[string]interface{})
+			envBySecretKey[key["secretKey"].(string)] = key["envVar"].(string)
+		}
+		Expect(envBySecretKey).To(Equal(map[string]string{
+			"url":      "JDBC_URL",
+			"username": "JDBC_USERNAME",
+			"password": "JDBC_PASSWORD",
+		}))
+
+		// The root filesystem is read-only by default, and Tomcat exits at startup without a writable /tmp.
+		vols, found, err := unstructured.NestedSlice(nd.Object, "spec", "volumes")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		var emptyDirMounts []string
+		for _, v := range vols {
+			vol := v.(map[string]interface{})
+			if _, ok := vol["emptyDir"]; ok {
+				emptyDirMounts = append(emptyDirMounts, vol["mountPath"].(string))
+			}
+		}
+		Expect(emptyDirMounts).To(ContainElement("/tmp"))
+	})
+
 	It("a sample that registers through an in-cluster Core runs in Core's namespace", func() {
 		// The connector's NetworkPolicy admits only its own namespace and the operator, so Core
 		// reaches a connector it registered only when both share a namespace.
