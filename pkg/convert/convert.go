@@ -435,18 +435,79 @@ func (r *Result) mapLogging(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	}
 }
 
-// mapAdditionalEnv maps the top-level additionalEnv.variables onto spec.additionalEnv
-// (non-sensitive inline env applied to every component).
+// mapAdditionalEnv maps the top-level additionalEnv.variables onto spec.additionalEnv (non-sensitive
+// inline env applied to every component), which holds plain values only.
 func (r *Result) mapAdditionalEnv(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	ae := mapOf(values["additionalEnv"])
-	for _, v := range slice(ae["variables"]) {
-		m := mapOf(v)
-		name := str(m["name"])
+	r.mapEnvVariables("additionalEnv.variables", slice(ae["variables"]), envTarget{env: &spec.AdditionalEnv})
+}
+
+// envTarget is where a chart additionalEnv.variables list lands in the CR. A nil ref list means the
+// field holds plain values only.
+type envTarget struct {
+	env           *[]otilmv1alpha1.EnvVar
+	secretRefs    *[]otilmv1alpha1.SecretRef
+	configMapRefs *[]otilmv1alpha1.ConfigMapRef
+}
+
+// mapEnvVariables maps a chart additionalEnv.variables list onto t, and reports under path, by the
+// variable's name, each one the CR cannot hold as the chart meant it.
+func (r *Result) mapEnvVariables(path string, variables []interface{}, t envTarget) {
+	for _, v := range variables {
+		entry := mapOf(v)
+		name := str(entry["name"])
 		if name == "" {
 			continue
 		}
-		spec.AdditionalEnv = append(spec.AdditionalEnv, otilmv1alpha1.EnvVar{Name: name, Value: str(m["value"])})
+		if reason := mapEnvVariable(name, entry, t); reason != "" {
+			r.unmapped = append(r.unmapped, path+"["+name+"] ("+reason+")")
+		}
 	}
+}
+
+// mapEnvVariable maps one variable and returns why it was not mapped, or "". A plain value is copied
+// unless its name marks it as a secret, whose value the converter never transcribes. A secretKeyRef or
+// configMapKeyRef becomes a keyed ref of the same name where the target takes refs. An optional
+// reference is not mapped, because a CR reference is always required.
+func mapEnvVariable(name string, entry vals, t envTarget) string {
+	from := mapOf(entry["valueFrom"])
+	secret, configMap := mapOf(from["secretKeyRef"]), mapOf(from["configMapKeyRef"])
+	secretOptional, _ := boolOf(secret["optional"])
+	configMapOptional, _ := boolOf(configMap["optional"])
+	switch {
+	case len(from) == 0 && secretVariableName(name):
+		return "a secret value is never copied; put it in a Secret and reference it"
+	case len(from) == 0:
+		*t.env = append(*t.env, otilmv1alpha1.EnvVar{Name: name, Value: str(entry["value"])})
+	case secretOptional || configMapOptional:
+		return "an optional reference has no Platform equivalent"
+	case keyedRef(secret) && t.secretRefs != nil:
+		*t.secretRefs = append(*t.secretRefs, otilmv1alpha1.SecretRef{
+			Name: str(secret["name"]), Type: otilmv1alpha1.RefTypeEnv,
+			Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: str(secret["key"]), EnvVar: ptrTo(name)}},
+		})
+	case keyedRef(configMap) && t.configMapRefs != nil:
+		*t.configMapRefs = append(*t.configMapRefs, otilmv1alpha1.ConfigMapRef{
+			Name: str(configMap["name"]), Type: otilmv1alpha1.RefTypeEnv,
+			Keys: []otilmv1alpha1.ConfigMapKeyMapping{{ConfigMapKey: str(configMap["key"]), EnvVar: ptrTo(name)}},
+		})
+	case keyedRef(secret) || keyedRef(configMap):
+		return "this list holds plain values only; reference it from each component's secretRefs or configMapRefs"
+	default:
+		return "only plain values, secretKeyRef and configMapKeyRef convert"
+	}
+	return ""
+}
+
+// keyedRef reports whether a secretKeyRef or configMapKeyRef names both its source and its key.
+func keyedRef(ref vals) bool {
+	return str(ref["name"]) != "" && str(ref["key"]) != ""
+}
+
+// secretVariableName reports whether a variable's name marks its value as a secret.
+func secretVariableName(name string) bool {
+	upper := strings.ToUpper(name)
+	return strings.HasSuffix(upper, "PASSWORD") || strings.HasSuffix(upper, "SECRET") || strings.HasSuffix(upper, "TOKEN")
 }
 
 // mapEdge maps the chart's ingress block (+ letsEncrypt) onto spec.edge. The public FQDN
@@ -724,7 +785,7 @@ func (r *Result) mapComponents(values vals, spec *otilmv1alpha1.PlatformSpec) {
 		}
 		comp := cm.get(spec)
 		r.mapComponentImage(block, comp, cm.valuesKey)
-		r.mapComponentEnv(block, comp)
+		r.mapComponentEnv(block, comp, cm.valuesKey)
 		r.mapComponentResources(block, comp)
 		r.mapComponentReplicas(block, comp)
 		// Per-component logging.level is wired by the operator as an env var; surface it as
@@ -767,16 +828,12 @@ func (r *Result) mapComponentImage(block vals, comp *otilmv1alpha1.ComponentSpec
 	}
 }
 
-// mapComponentEnv fills a component's additionalEnv.variables onto comp.Env (non-sensitive
-// inline env). Secret-bearing additionalEnv (.secrets/.configMaps) is flagged.
-func (r *Result) mapComponentEnv(block vals, comp *otilmv1alpha1.ComponentSpec) {
+// mapComponentEnv fills a component's additionalEnv.variables onto its env and keyed refs.
+// Secret-bearing additionalEnv (.secrets/.configMaps) is flagged.
+func (r *Result) mapComponentEnv(block vals, comp *otilmv1alpha1.ComponentSpec, valuesKey string) {
 	ae := mapOf(block["additionalEnv"])
-	for _, v := range slice(ae["variables"]) {
-		m := mapOf(v)
-		if name := str(m["name"]); name != "" {
-			comp.Env = append(comp.Env, otilmv1alpha1.EnvVar{Name: name, Value: str(m["value"])})
-		}
-	}
+	r.mapEnvVariables(valuesKey+".additionalEnv.variables", slice(ae["variables"]),
+		envTarget{env: &comp.Env, secretRefs: &comp.SecretRefs, configMapRefs: &comp.ConfigMapRefs})
 }
 
 // mapComponentResources copies a component's resources block verbatim (requests/limits) into
@@ -1293,37 +1350,12 @@ func (r *Result) mapTimeQualityMonitor(tqm vals, spec *otilmv1alpha1.PlatformSpe
 	spec.Core.TimeQualityMonitor = m
 }
 
-// mapMonitorEnv maps the sidecar's own additionalEnv: a plain variable to env, a secretKeyRef or
-// configMapKeyRef variable to a keyed ref of the same name, and the whole-source secrets and
-// configMaps to unkeyed refs. Names only, as everywhere in the converter: no value is read from a
-// Secret. Any other valueFrom has no sidecar field and is reported by its variable's name.
+// mapMonitorEnv maps the sidecar's own additionalEnv: its variables like a component's, and the
+// whole-source secrets and configMaps to unkeyed refs. Names only, as everywhere in the converter: no
+// value is read from a Secret.
 func (r *Result) mapMonitorEnv(ae vals, m *otilmv1alpha1.TimeQualityMonitorSpec) {
-	for _, v := range slice(ae["variables"]) {
-		entry := mapOf(v)
-		name := str(entry["name"])
-		if name == "" {
-			continue
-		}
-		from := mapOf(entry["valueFrom"])
-		secret, configMap := mapOf(from["secretKeyRef"]), mapOf(from["configMapKeyRef"])
-		switch {
-		case len(from) == 0:
-			m.Env = append(m.Env, otilmv1alpha1.EnvVar{Name: name, Value: str(entry["value"])})
-		case str(secret["name"]) != "" && str(secret["key"]) != "":
-			m.SecretRefs = append(m.SecretRefs, otilmv1alpha1.SecretRef{
-				Name: str(secret["name"]), Type: otilmv1alpha1.RefTypeEnv,
-				Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: str(secret["key"]), EnvVar: ptrTo(name)}},
-			})
-		case str(configMap["name"]) != "" && str(configMap["key"]) != "":
-			m.ConfigMapRefs = append(m.ConfigMapRefs, otilmv1alpha1.ConfigMapRef{
-				Name: str(configMap["name"]), Type: otilmv1alpha1.RefTypeEnv,
-				Keys: []otilmv1alpha1.ConfigMapKeyMapping{{ConfigMapKey: str(configMap["key"]), EnvVar: ptrTo(name)}},
-			})
-		default:
-			r.unmapped = append(r.unmapped, "timeQualityMonitor.additionalEnv.variables["+name+"]"+
-				" (the sidecar takes plain values, secretKeyRef and configMapKeyRef only)")
-		}
-	}
+	r.mapEnvVariables("timeQualityMonitor.additionalEnv.variables", slice(ae["variables"]),
+		envTarget{env: &m.Env, secretRefs: &m.SecretRefs, configMapRefs: &m.ConfigMapRefs})
 	for _, name := range stringSlice(ae["secrets"]) {
 		m.SecretRefs = append(m.SecretRefs, otilmv1alpha1.SecretRef{Name: name, Type: otilmv1alpha1.RefTypeEnv})
 	}
