@@ -496,7 +496,7 @@ An external broker with `messaging.brokerType: servicebus` is an Azure Service B
 - `credentials`, the default when it is unset: with a shared access policy, whose name and key are the `username` and `password` in `credentials.secretRef`.
 - `entraId`: with Microsoft Entra ID. `credentials` is then optional and ignored, and the operator passes no broker username or password. Give Core and the scheduler the Entra ID identity through the `BROKER_AZURE_*` variables in each one's `env`, and a client secret through `secretRefs`. From platform 2.21.0, whose Core and scheduler read `BROKER_AZURE_CREDENTIAL_TYPE`, workload or managed identity can replace the client secret; workload identity also takes the pod label and service account annotation Azure asks for, through each component's `podLabels` and `serviceAccount.annotations`. Core and the scheduler use Entra ID whenever their `BROKER_AZURE_*` settings are complete, so when you switch back to `credentials`, remove those settings from both, and from the time-quality monitor sidecar's own env.
 
-Service Bus closes a connection when the Entra ID token it was opened with expires, about every hour. From platform 2.21.0, Core and the scheduler reconnect through failover on their own, so the plain URL is enough. Before 2.21.0 they do not: give both a `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in their `env`, as the sample linked below does. The 2.21.0 preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so both need the released 2.21.0.
+Service Bus closes a connection when the Entra ID token it was opened with expires: about every hour with a client secret or workload identity, about every 24 hours with a managed identity. Core and the scheduler recover, but before platform 2.21.0 the sends and receives on the closed connection fail first. A `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in both components' `env`, as the sample linked below has, avoids those failures. From 2.21.0 Core and the scheduler wrap the plain URL in failover themselves; the 2.21.0 preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so that needs the released 2.21.0. Token expiry, reconnects and the connection options are described in [Azure Service Bus messaging](https://docs.otilm.com/docs/certificate-key/installation-guide/deployment/azure-service-bus#connection-and-token-expiry).
 
 ```yaml
 spec:
@@ -517,10 +517,15 @@ With `credentials`, the sidecar connects with its own `core.timeQualityMonitor.c
 - **Workload identity:** `BROKER_AZURE_CREDENTIAL_TYPE: workload-identity` in `env`. With Core's pod labeled and its service account annotated for workload identity, the sidecar authenticates as Core's identity. Set this type even where Core uses `managed-identity`: the monitor's managed identity credential does not use the federated token that workload identity provides.
 - **Managed identity:** `BROKER_AZURE_CREDENTIAL_TYPE: managed-identity`, with `BROKER_AZURE_CLIENT_ID` for a user-assigned identity, on a pod without workload identity.
 
-Workload and managed identity need a time-quality monitor that reads `BROKER_AZURE_CREDENTIAL_TYPE`, from platform 2.21.0; monitor 1.0.x supports only the client secret. A variable in the sidecar's `env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence over one the operator renders; a whole-Secret or whole-ConfigMap source does not. The operator does not watch these Secrets, so restart Core's pods after rotating the client secret.
+Workload and managed identity need a time-quality monitor that reads `BROKER_AZURE_CREDENTIAL_TYPE`, from platform 2.21.0; monitor 1.0.x supports only the client secret, and the 2.21.0 preview bundle still runs monitor 1.0.1, so they need the released 2.21.0. A variable in the sidecar's `env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence over one the operator renders; a whole-Secret or whole-ConfigMap source does not. Leave `LISTEN_PORT` unset: the probes call the monitor on port 8082. The operator does not watch these Secrets, so restart Core's pods after rotating the client secret.
+
+Core sends the monitor its configuration only with `messaging.timeQuality.enabled`, so the example sets both:
 
 ```yaml
 spec:
+  messaging:
+    timeQuality:
+      enabled: true
   core:
     timeQualityMonitor:
       enabled: true
@@ -528,7 +533,7 @@ spec:
         - { name: BROKER_AZURE_CREDENTIAL_TYPE, value: workload-identity }
 ```
 
-A sidecar that cannot authenticate when it starts never becomes ready, and neither does Core's pod. When a later reconnect fails, the sidecar reports `DEGRADED` on its health endpoint and stays ready through its few redials, `RETRIES` (default 3) `BACKOFF` apart (default 100 ms); if they all fail it exits and restarts, and Core's pod is not ready until it connects again. Both can be raised in the sidecar's `env`.
+A sidecar that cannot authenticate when it starts never becomes ready, and neither does Core's pod. When a later reconnect fails, the sidecar reports `DEGRADED` on its health endpoint and stays ready through its few redials, `RETRIES` of them on the `BACKOFF` schedule; if they all fail it exits and restarts, and Core's pod is not ready until it connects again. Both can be raised in the sidecar's `env`.
 
 ## Connection pooling (PgBouncer)
 
@@ -1202,7 +1207,7 @@ The `restricted-v2` guarantees are enforced in code and asserted by a builder un
 - **De-rendered children are pruned.** Turning a feature off removes the objects it had rendered. Setting `edge.enabled: false`, or removing the `edge` block, deletes the Ingress, Gateway, and cert-manager objects the operator had created; disabling `utils` removes its Deployment and Service, and disabling `mcp` removes the MCP server's Deployment and Service, its gateway route, and, with the managed identity, the `<platform>-mcp-client` Secret. The operator reconciles the full owned set each pass and collects what is no longer desired. Managed infrastructure is deliberately excluded from that prune.
 - **Read-only root filesystem, on every container.** Every workload runs with a read-only root: the nginx-based fe-administrator, the Kong gateway, OPA, the init containers, and the JVM (Core, scheduler, utils, mcp-server) and .NET (auth) main containers. Each has its sole writable path backed by an in-memory `/tmp` ephemeral volume, and auth additionally gets `TMPDIR=/tmp` so the .NET runtime's keyring and temp writes land there.
 - **Optional certificate env vars are wired defensively.** Secret-backed env such as the administrator certificate, the provisioning API key, and the trusted-certificates bundle is injected through `secretKeyRef` with the reference marked optional, so Core **starts** rather than wedging on `CreateContainerConfigError` while a referenced Secret is briefly absent, then picks the value up on a later roll.
-- **Referenced Secrets are watched.** The operator watches the Secrets a platform references and re-reconciles on change. A change to the composed configuration rolls the affected workload through a `checksum/config` pod-template annotation — Core for its trusted-certificate bundle, relayed OIDC client Secret, and in-pod scripts; the gateway for its declarative Kong configuration; the MCP server for the Secret that holds its client secret and for the trusted-certificate bundle the operator composes.
+- **Secrets the platform's own fields reference are watched.** The operator watches them and re-reconciles on change; Secrets named in a component's or the time-quality monitor's `secretRefs` are not, so restart that workload after changing one. A change to the composed configuration rolls the affected workload through a `checksum/config` pod-template annotation — Core for its trusted-certificate bundle, relayed OIDC client Secret, and in-pod scripts; the gateway for its declarative Kong configuration; the MCP server for the Secret that holds its client secret and for the trusted-certificate bundle the operator composes.
 - **One platform per namespace.** A `Platform` is a per-namespace singleton, because the operator renders its children under clean, unscoped names. Only the oldest platform in a namespace reconciles; a second is degraded immediately with reason `AnotherPlatformExists`. To run several platforms, use separate namespaces.
 
 ## Where to look next

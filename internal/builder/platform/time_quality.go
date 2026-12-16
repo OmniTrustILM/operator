@@ -82,9 +82,9 @@ func TimeQualityMonitorCredentialsSecretName(p *otilmv1alpha1.Platform) string {
 //     the upstream operator's key convention (which matches the wiring defaults). A bundle
 //     whose topology has no monitor role (2.17.0) yields an empty Secret name.
 //   - EXTERNAL messaging → the CR's own credentials.secretRef, with the user's key overrides
-//     when set (the CEL rule makes the reference mandatory there).
+//     when set.
 //   - Entra ID → nothing: like Core, the sidecar then authenticates with the Entra ID settings in
-//     its own env, so a shared access key stays out of the pod.
+//     its own env, and the operator wires it no shared access key.
 //
 // SECURITY: this returns NAMES only. The values are projected by secretKeyRef and are never
 // read, copied, logged, or placed in status.

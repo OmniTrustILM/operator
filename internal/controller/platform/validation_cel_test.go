@@ -1143,6 +1143,11 @@ var _ = Describe("Platform CEL validation", func() {
 				Expect(k8sClient.Create(ctx, p)).To(Succeed(), ns)
 			}
 		})
+		It("accepts a DISABLED monitor with no Entra ID settings under Entra ID", func() {
+			p := entraID("cel-tqm-entra-off")
+			p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{Enabled: false}
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		})
 		It("rejects a monitor with no Entra ID settings under Entra ID, even with credentials", func() {
 			p := entraID("cel-tqm-entra-none")
 			p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{
