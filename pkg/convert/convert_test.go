@@ -678,6 +678,7 @@ func TestConvertNeverCopiesSecretLiteralsFromAdditionalEnv(t *testing.T) {
 		}},
 		"schedulerService": vals{"additionalEnv": vals{"variables": []interface{}{
 			vals{"name": "BROKER_PASSWORD", "value": "scheduler-password-value"},
+			vals{"name": `{{ print "BROKER_AZURE_CLIENT_SECRET" }}`, "value": "templated-secret-value"},
 		}}},
 		"timeQualityMonitor": vals{"enabled": true, "additionalEnv": vals{"variables": []interface{}{
 			vals{"name": "broker_azure_token", "value": "monitor-token-value"},
@@ -689,12 +690,13 @@ func TestConvertNeverCopiesSecretLiteralsFromAdditionalEnv(t *testing.T) {
 	assert.Empty(t, r.Platform.Spec.Core.TimeQualityMonitor.Env)
 	out, err := r.Render()
 	require.NoError(t, err)
-	for _, value := range []string{"fleet-secret-value", "scheduler-password-value", "monitor-token-value"} {
+	for _, value := range []string{"fleet-secret-value", "scheduler-password-value", "templated-secret-value", "monitor-token-value"} {
 		assert.NotContains(t, out, value)
 	}
 	for _, path := range []string{
 		"additionalEnv.variables[BROKER_AZURE_CLIENT_SECRET]",
 		"schedulerService.additionalEnv.variables[BROKER_PASSWORD]",
+		`schedulerService.additionalEnv.variables[{{ print "BROKER_AZURE_CLIENT_SECRET" }}]`,
 		"timeQualityMonitor.additionalEnv.variables[broker_azure_token]",
 	} {
 		assert.Contains(t, out, path)

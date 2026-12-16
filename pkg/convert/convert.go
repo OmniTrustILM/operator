@@ -468,13 +468,16 @@ func (r *Result) mapEnvVariables(path string, variables []interface{}, t envTarg
 // mapEnvVariable maps one variable and returns why it was not mapped, or "". A plain value is copied
 // unless its name marks it as a secret, whose value the converter never transcribes. A secretKeyRef or
 // configMapKeyRef becomes a keyed ref of the same name where the target takes refs. An optional
-// reference is not mapped, because a CR reference is always required.
+// reference is not mapped, because a CR reference is always required. A templated name is not mapped
+// either: the chart resolves it at render time, so it can name a secret the name check cannot see.
 func mapEnvVariable(name string, entry vals, t envTarget) string {
 	from := mapOf(entry["valueFrom"])
 	secret, configMap := mapOf(from["secretKeyRef"]), mapOf(from["configMapKeyRef"])
 	secretOptional, _ := boolOf(secret["optional"])
 	configMapOptional, _ := boolOf(configMap["optional"])
 	switch {
+	case strings.Contains(name, "{{"):
+		return "the converter does not evaluate Helm templates; set it by hand"
 	case len(from) == 0 && secretVariableName(name):
 		return "a secret value is never copied; put it in a Secret and reference it"
 	case len(from) == 0:
