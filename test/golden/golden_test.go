@@ -175,6 +175,7 @@ func variants() []variant {
 		managedKeycloakVariant(),
 		externalMessagingVariant(),
 		serviceBusEntraIDVariant(),
+		serviceBusEntraIDTimeQualityVariant(),
 		gatewayOptionsVariant(),
 		managedDBVariant(),
 		managedDBNoPoolerVariant(),
@@ -336,6 +337,27 @@ func serviceBusEntraIDVariant() variant {
 	spec.Messaging.Port = 0
 	spec.Messaging.Credentials = nil
 	return variant{name: "servicebus-entra-id", platform: platformFor(spec)}
+}
+
+// serviceBusEntraIDTimeQualityVariant: the Entra ID platform with the monitor sidecar, which then
+// gets no username/password and authenticates with its own Entra ID settings: inline IDs and the
+// client secret by a keyed Secret reference.
+func serviceBusEntraIDTimeQualityVariant() variant {
+	p := serviceBusEntraIDVariant().platform
+	clientSecret := "BROKER_AZURE_CLIENT_SECRET"
+	p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{
+		Enabled: true,
+		Env: []otilmv1alpha1.EnvVar{
+			{Name: "BROKER_AZURE_CREDENTIAL_TYPE", Value: "client-secret"},
+			{Name: "BROKER_AZURE_TENANT_ID", Value: "00000000-0000-0000-0000-000000000001"},
+			{Name: "BROKER_AZURE_CLIENT_ID", Value: "00000000-0000-0000-0000-000000000002"},
+		},
+		SecretRefs: []otilmv1alpha1.SecretRef{{
+			Name: "time-quality-monitor-entra-id", Type: otilmv1alpha1.RefTypeEnv,
+			Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: "client-secret", EnvVar: &clientSecret}},
+		}},
+	}
+	return variant{name: "servicebus-entra-id-time-quality", platform: p}
 }
 
 // gatewayOptionsVariant: the gateway cors + request-logging options plus the messaging

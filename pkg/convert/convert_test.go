@@ -624,6 +624,138 @@ func TestConvertMapsCoreFeatureValues(t *testing.T) {
 	assert.Contains(t, out, "timeQualityMonitor.logging")
 }
 
+// TestConvertMapsTimeQualityMonitorEnv proves the sidecar's own additionalEnv reaches its env and
+// env refs instead of vanishing inside the known timeQualityMonitor block, and that a variable
+// the CR cannot express is reported by name.
+func TestConvertMapsTimeQualityMonitorEnv(t *testing.T) {
+	r := Convert(vals{"timeQualityMonitor": vals{
+		"enabled": true,
+		"additionalEnv": vals{
+			"variables": []interface{}{
+				vals{"name": "BROKER_AZURE_CREDENTIAL_TYPE", "value": "client-secret"},
+				vals{"name": "BROKER_AZURE_CLIENT_SECRET", "valueFrom": vals{
+					"secretKeyRef": vals{"name": "tq-entra", "key": "client-secret"}}},
+				vals{"name": "BROKER_AZURE_TENANT_ID", "valueFrom": vals{
+					"configMapKeyRef": vals{"name": "tq-ids", "key": "tenant-id"}}},
+				vals{"name": "POD_NAME", "valueFrom": vals{
+					"fieldRef": vals{"fieldPath": "metadata.name"}}},
+			},
+			"secrets":    []interface{}{"tq-extra-secret"},
+			"configMaps": []interface{}{"tq-extra-config"},
+		},
+	}}, "ilm", "ilm")
+	m := r.Platform.Spec.Core.TimeQualityMonitor
+	require.NotNil(t, m)
+
+	assert.Equal(t, []otilmv1alpha1.EnvVar{{Name: "BROKER_AZURE_CREDENTIAL_TYPE", Value: "client-secret"}}, m.Env)
+	require.Len(t, m.SecretRefs, 2)
+	assert.Equal(t, "tq-entra", m.SecretRefs[0].Name)
+	assert.Equal(t, otilmv1alpha1.RefTypeEnv, m.SecretRefs[0].Type)
+	require.Len(t, m.SecretRefs[0].Keys, 1)
+	assert.Equal(t, "client-secret", m.SecretRefs[0].Keys[0].SecretKey)
+	assert.Equal(t, "BROKER_AZURE_CLIENT_SECRET", *m.SecretRefs[0].Keys[0].EnvVar)
+	assert.Equal(t, otilmv1alpha1.SecretRef{Name: "tq-extra-secret", Type: otilmv1alpha1.RefTypeEnv}, m.SecretRefs[1])
+	require.Len(t, m.ConfigMapRefs, 2)
+	assert.Equal(t, "tq-ids", m.ConfigMapRefs[0].Name)
+	assert.Equal(t, otilmv1alpha1.RefTypeEnv, m.ConfigMapRefs[0].Type)
+	assert.Equal(t, "tenant-id", m.ConfigMapRefs[0].Keys[0].ConfigMapKey)
+	assert.Equal(t, "BROKER_AZURE_TENANT_ID", *m.ConfigMapRefs[0].Keys[0].EnvVar)
+	assert.Equal(t, otilmv1alpha1.ConfigMapRef{Name: "tq-extra-config", Type: otilmv1alpha1.RefTypeEnv}, m.ConfigMapRefs[1])
+
+	out, err := r.Render()
+	require.NoError(t, err)
+	assert.Contains(t, out, "timeQualityMonitor.additionalEnv.variables[POD_NAME]")
+	assert.NotContains(t, out, "variables[BROKER_AZURE_CLIENT_SECRET]", "a mapped variable is not reported")
+}
+
+// TestConvertNeverCopiesSecretLiteralsFromAdditionalEnv proves a literal value whose name marks it as a
+// secret stays out of the CR on all three additionalEnv paths, as the header promises, and is reported by name.
+func TestConvertNeverCopiesSecretLiteralsFromAdditionalEnv(t *testing.T) {
+	r := Convert(vals{
+		"additionalEnv": vals{"variables": []interface{}{
+			vals{"name": "BROKER_AZURE_CLIENT_SECRET", "value": "fleet-secret-value"},
+			vals{"name": "OTEL_SDK_DISABLED", "value": "true"},
+		}},
+		"schedulerService": vals{"additionalEnv": vals{"variables": []interface{}{
+			vals{"name": "BROKER_PASSWORD", "value": "scheduler-password-value"},
+			vals{"name": `{{ print "BROKER_AZURE_CLIENT_SECRET" }}`, "value": "templated-secret-value"},
+		}}},
+		"timeQualityMonitor": vals{"enabled": true, "additionalEnv": vals{"variables": []interface{}{
+			vals{"name": "broker_azure_token", "value": "monitor-token-value"},
+		}}},
+	}, "ilm", "ilm")
+
+	assert.Equal(t, []otilmv1alpha1.EnvVar{{Name: "OTEL_SDK_DISABLED", Value: "true"}}, r.Platform.Spec.AdditionalEnv)
+	assert.Empty(t, r.Platform.Spec.Scheduler.Env)
+	assert.Empty(t, r.Platform.Spec.Core.TimeQualityMonitor.Env)
+	out, err := r.Render()
+	require.NoError(t, err)
+	for _, value := range []string{"fleet-secret-value", "scheduler-password-value", "templated-secret-value", "monitor-token-value"} {
+		assert.NotContains(t, out, value)
+	}
+	for _, path := range []string{
+		"additionalEnv.variables[BROKER_AZURE_CLIENT_SECRET]",
+		"schedulerService.additionalEnv.variables[BROKER_PASSWORD]",
+		`schedulerService.additionalEnv.variables[{{ print "BROKER_AZURE_CLIENT_SECRET" }}]`,
+		"timeQualityMonitor.additionalEnv.variables[broker_azure_token]",
+	} {
+		assert.Contains(t, out, path)
+	}
+}
+
+// TestConvertMapsAdditionalEnvReferences proves a secretKeyRef or configMapKeyRef variable becomes a keyed ref
+// where the CR field takes refs, and is reported, never emptied, where it does not or when it is optional.
+func TestConvertMapsAdditionalEnvReferences(t *testing.T) {
+	secretRef := func(name, key string, optional bool) vals {
+		ref := vals{"name": name, "key": key}
+		if optional {
+			ref["optional"] = true
+		}
+		return vals{"secretKeyRef": ref}
+	}
+	r := Convert(vals{
+		"additionalEnv": vals{"variables": []interface{}{
+			vals{"name": "BROKER_AZURE_TENANT_ID", "valueFrom": secretRef("entra-id", "tenant", false)},
+		}},
+		"schedulerService": vals{"additionalEnv": vals{"variables": []interface{}{
+			vals{"name": "BROKER_AZURE_CLIENT_SECRET", "valueFrom": secretRef("entra-id", "client-secret", false)},
+			vals{"name": "BROKER_AZURE_CLIENT_ID", "valueFrom": vals{
+				"configMapKeyRef": vals{"name": "entra-ids", "key": "client-id"}}},
+			vals{"name": "POD_NAME", "valueFrom": vals{"fieldRef": vals{"fieldPath": "metadata.name"}}},
+		}}},
+		"timeQualityMonitor": vals{"enabled": true, "additionalEnv": vals{"variables": []interface{}{
+			vals{"name": "BROKER_AZURE_CREDENTIAL_TYPE", "value": "client-secret"},
+			vals{"name": "RETRIES", "valueFrom": secretRef("monitor-tuning", "retries", true)},
+		}}},
+	}, "ilm", "ilm")
+	spec := r.Platform.Spec
+
+	assert.Empty(t, spec.AdditionalEnv, "a referenced variable never becomes an empty value")
+	sched := spec.Scheduler.ComponentSpec
+	assert.Empty(t, sched.Env)
+	require.Len(t, sched.SecretRefs, 1)
+	assert.Equal(t, "entra-id", sched.SecretRefs[0].Name)
+	assert.Equal(t, otilmv1alpha1.RefTypeEnv, sched.SecretRefs[0].Type)
+	assert.Equal(t, "client-secret", sched.SecretRefs[0].Keys[0].SecretKey)
+	assert.Equal(t, "BROKER_AZURE_CLIENT_SECRET", *sched.SecretRefs[0].Keys[0].EnvVar)
+	require.Len(t, sched.ConfigMapRefs, 1)
+	assert.Equal(t, otilmv1alpha1.RefTypeEnv, sched.ConfigMapRefs[0].Type)
+	assert.Equal(t, "client-id", sched.ConfigMapRefs[0].Keys[0].ConfigMapKey)
+	assert.Equal(t, "BROKER_AZURE_CLIENT_ID", *sched.ConfigMapRefs[0].Keys[0].EnvVar)
+	assert.Empty(t, spec.Core.TimeQualityMonitor.SecretRefs, "an optional reference is not made required")
+
+	out, err := r.Render()
+	require.NoError(t, err)
+	for _, path := range []string{
+		"additionalEnv.variables[BROKER_AZURE_TENANT_ID]",
+		"schedulerService.additionalEnv.variables[POD_NAME]",
+		"timeQualityMonitor.additionalEnv.variables[RETRIES]",
+	} {
+		assert.Contains(t, out, path)
+	}
+	assert.NotContains(t, out, "variables[BROKER_AZURE_CLIENT_SECRET]", "a mapped reference is not reported")
+}
+
 // TestConvertMessagingBlockIsReportedPerSubKey pins the other half of the messaging contract.
 // The chart-local messaging block is only PARTLY mapped — timeQuality maps, the broker
 // coordinates come from global.messaging — and flagUnmappedTopLevel inspects top-level keys

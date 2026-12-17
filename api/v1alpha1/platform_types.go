@@ -209,8 +209,9 @@ type MessagingSpec struct {
 	// "credentials" (the default when empty) with the username/password in credentials, or
 	// "entraId" (brokerType=servicebus only) with Microsoft Entra ID. With entraId,
 	// credentials are optional and not passed on, and the Entra ID settings go through the
-	// components' env and secretRefs; Core and the scheduler use Entra ID whenever those
-	// settings are complete, so remove them when switching back to credentials.
+	// components' env and secretRefs; Core, the scheduler and the time-quality monitor use Entra
+	// ID whenever those settings are complete, so remove them, the monitor's own included, when
+	// switching back to credentials.
 	// +kubebuilder:validation:Enum=credentials;entraId
 	// +optional
 	Authentication string `json:"authentication,omitempty"`
@@ -724,8 +725,11 @@ type QueueArgument struct {
 // CREDENTIALS. The monitor authenticates to the broker as the platform's dedicated monitor
 // user. In MANAGED messaging the operator wires the topology-generated monitor-user Secret
 // automatically and Credentials may be left unset. In EXTERNAL messaging the operator manages
-// no broker users, so Credentials.secretRef is REQUIRED (enforced by a PlatformSpec CEL rule).
-// No credential value is ever held here — only a Secret reference.
+// no broker users, so Credentials.secretRef is REQUIRED (enforced by a PlatformSpec CEL rule)
+// unless messaging.authentication=entraId. With entraId the sidecar authenticates with Entra
+// ID like Core: Credentials is ignored, and the sidecar's Entra ID settings go through Env,
+// SecretRefs and ConfigMapRefs, at least one of which must then be set. No credential value is
+// ever held here — only a Secret reference.
 //
 // TWO BEHAVIORAL COUPLINGS to know before enabling this:
 //
@@ -755,11 +759,32 @@ type TimeQualityMonitorSpec struct {
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 
 	// Credentials references the Secret holding the monitor's broker username/password, and
-	// lets the user map the in-Secret keys. REQUIRED when messaging.mode=external; ignored when
-	// messaging.mode=managed (the operator reads back the topology-generated monitor-user
-	// Secret, whose keys are the upstream operator's).
+	// lets the user map the in-Secret keys. REQUIRED when messaging.mode=external unless
+	// messaging.authentication=entraId, which ignores it; ignored when messaging.mode=managed
+	// (the operator reads back the topology-generated monitor-user Secret, whose keys are the
+	// upstream operator's).
 	// +optional
 	Credentials *CredentialsRef `json:"credentials,omitempty"`
+
+	// Env is a list of non-sensitive inline environment variables for the sidecar, such as its
+	// Entra ID settings (BROKER_AZURE_CREDENTIAL_TYPE, BROKER_AZURE_TENANT_ID,
+	// BROKER_AZURE_CLIENT_ID). A variable of the same name as one the operator renders wins.
+	// spec.additionalEnv and Core's own env do not reach the sidecar.
+	// +optional
+	Env []EnvVar `json:"env,omitempty"`
+
+	// SecretRefs references Secrets consumed as sidecar env, such as BROKER_AZURE_CLIENT_SECRET.
+	// A ref with keys renders one variable per key, which wins over a rendered variable of the
+	// same name; a ref without keys renders envFrom, which never overrides an explicit variable.
+	// +kubebuilder:validation:XValidation:rule="self.all(r, r.type == 'env')",message="core.timeQualityMonitor.secretRefs support type=env only"
+	// +optional
+	SecretRefs []SecretRef `json:"secretRefs,omitempty"`
+
+	// ConfigMapRefs references ConfigMaps consumed as sidecar env, with the same precedence as
+	// SecretRefs.
+	// +kubebuilder:validation:XValidation:rule="self.all(r, r.type == 'env')",message="core.timeQualityMonitor.configMapRefs support type=env only"
+	// +optional
+	ConfigMapRefs []ConfigMapRef `json:"configMapRefs,omitempty"`
 }
 
 // CoreSpec configures the ILM Core component. It embeds the shared ComponentSpec
@@ -1467,33 +1492,36 @@ const (
 // this CEL rule is the create-time guard; the builder also no-ops the render for a
 // non-rabbitmq broker, so a stale object can never render a broken service.)
 // +kubebuilder:validation:XValidation:rule="!has(self.provisioning) || self.provisioning.mode != 'deploy' || self.messaging.brokerType == 'rabbitmq'",message="provisioning.mode=deploy requires messaging.brokerType=rabbitmq (the provisioning-rabbitmq service is RabbitMQ-specific)"
-// A second cross-field rule: an enabled edge needs a public host, satisfied by EITHER
+// Another cross-field rule: an enabled edge needs a public host, satisfied by EITHER
 // edge.host (per-edge override) OR the canonical common.hostName. It lives here (not on
 // EdgeSpec) because common.hostName is in a sibling sub-tree the EdgeSpec rule cannot see —
 // so a hand-written CR that sets only common.hostName with an enabled edge is accepted.
 // +kubebuilder:validation:XValidation:rule="!has(self.edge) || !has(self.edge.enabled) || !self.edge.enabled || (has(self.edge.host) && self.edge.host.size() > 0) || (has(self.common) && has(self.common.hostName) && self.common.hostName.size() > 0)",message="an enabled edge needs a public host: set edge.host or common.hostName"
 //
-// A third cross-field rule gates the password admin method on a MANAGED Keycloak: the
+// Another cross-field rule gates the password admin method on a MANAGED Keycloak: the
 // operator creates the realm user via the Keycloak admin API, which only exists when the
 // operator provisions Keycloak (keycloak.mode=managed). It lives here (not on
 // RegisterAdminSpec) because keycloak.mode is in a sibling sub-tree the RegisterAdminSpec
 // rule cannot see. The certificate method has no such requirement.
 // +kubebuilder:validation:XValidation:rule="!has(self.registerAdmin) || !has(self.registerAdmin.password) || !has(self.registerAdmin.password.enabled) || !self.registerAdmin.password.enabled || (has(self.keycloak) && self.keycloak.mode == 'managed')",message="registerAdmin.password requires keycloak.mode=managed (the operator creates the realm user via the Keycloak admin API)"
 //
-// A fourth cross-field rule closes the HA hole in core.instanceId's own guards: the HA profile
+// Another cross-field rule closes the HA hole in core.instanceId's own guards: the HA profile
 // gives a component that sets NEITHER replicas NOR autoscaling a multi-replica default, which
 // the CoreSpec rules cannot see (highAvailability is in a sibling sub-tree). With HA enabled,
 // an explicit instanceId therefore requires an explicit single-replica core.
 // +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.instanceId) || !has(self.highAvailability) || !has(self.highAvailability.enabled) || !self.highAvailability.enabled || (has(self.core.replicas) && self.core.replicas <= 1)",message="core.instanceId with highAvailability.enabled requires an explicit single-replica core (set core.replicas: 1): the HA profile would otherwise give core a multi-replica default, and one explicit id shared by every replica emits identical certificate serial numbers"
 //
-// A fifth cross-field rule gates the time-quality-monitor sidecar's credentials on the broker
+// Another cross-field rule gates the time-quality-monitor sidecar's credentials on the broker
 // mode: with a MANAGED broker the operator wires the topology-generated monitor-user Secret,
 // but with an EXTERNAL broker it manages no users and has nothing to wire, so the CR must name
-// a Secret. It lives here (not on TimeQualityMonitorSpec) because messaging.mode is in a
-// sibling sub-tree that rule cannot see.
-// +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled) || !self.core.timeQualityMonitor.enabled || self.messaging.mode == 'managed' || (has(self.core.timeQualityMonitor.credentials) && has(self.core.timeQualityMonitor.credentials.secretRef) && self.core.timeQualityMonitor.credentials.secretRef.size() > 0)",message="core.timeQualityMonitor.credentials.secretRef is required when messaging.mode=external (with an external broker the operator has no generated monitor-user Secret to wire)"
+// a Secret, unless the sidecar authenticates with Entra ID. Under Entra ID the sidecar gets no
+// username/password, so it can start only with Entra ID settings of its own: a companion rule
+// requires at least one sidecar env source. Both live here (not on TimeQualityMonitorSpec)
+// because messaging is a sibling sub-tree that rule cannot see.
+// +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled) || !self.core.timeQualityMonitor.enabled || self.messaging.mode == 'managed' || (has(self.messaging.authentication) && self.messaging.authentication == 'entraId') || (has(self.core.timeQualityMonitor.credentials) && has(self.core.timeQualityMonitor.credentials.secretRef) && self.core.timeQualityMonitor.credentials.secretRef.size() > 0)",message="core.timeQualityMonitor.credentials.secretRef is required when messaging.mode=external, unless messaging.authentication=entraId (with an external broker the operator has no generated monitor-user Secret to wire)"
+// +kubebuilder:validation:XValidation:rule="!has(self.core) || !has(self.core.timeQualityMonitor) || !has(self.core.timeQualityMonitor.enabled) || !self.core.timeQualityMonitor.enabled || !has(self.messaging.authentication) || self.messaging.authentication != 'entraId' || (has(self.core.timeQualityMonitor.env) && self.core.timeQualityMonitor.env.size() > 0) || (has(self.core.timeQualityMonitor.secretRefs) && self.core.timeQualityMonitor.secretRefs.size() > 0) || (has(self.core.timeQualityMonitor.configMapRefs) && self.core.timeQualityMonitor.configMapRefs.size() > 0)",message="core.timeQualityMonitor needs its Entra ID settings in env, secretRefs or configMapRefs when messaging.authentication=entraId (the sidecar then gets no broker username/password)"
 //
-// A sixth cross-field rule gates MCP with the managed identity on a MANAGED Keycloak: the operator
+// Another cross-field rule gates MCP with the managed identity on a MANAGED Keycloak: the operator
 // provisions MCP's Keycloak objects (its client, client scopes and delegation permission) through
 // the Keycloak admin API, which only exists when the operator provisions Keycloak
 // (keycloak.mode=managed). External identity (mcp.identity.mode=external) provisions nothing, so it
@@ -1501,7 +1529,7 @@ const (
 // because keycloak.mode is in a sibling sub-tree the MCPSpec rule cannot see.
 // +kubebuilder:validation:XValidation:rule="!has(self.mcp) || !has(self.mcp.enabled) || !self.mcp.enabled || (has(self.mcp.identity) && self.mcp.identity.mode == 'external') || (has(self.keycloak) && self.keycloak.mode == 'managed')",message="mcp.enabled requires keycloak.mode=managed (the operator provisions MCP's Keycloak objects through the admin API), or mcp.identity.mode external for an identity provider the platform does not manage"
 //
-// A seventh cross-field rule gives MCP a public host, the one the operator resolves for the
+// Another cross-field rule gives MCP a public host, the one the operator resolves for the
 // platform: the host of an ENABLED edge, otherwise the canonical common.hostName. The host of a
 // disabled edge is ignored by that resolution, so edge.host satisfies the rule only while
 // edge.enabled is true. MCP builds its resource URL (https://<host>/mcp) from the resolved host
@@ -1510,7 +1538,7 @@ const (
 // sibling sub-trees the MCPSpec rule cannot see.
 // +kubebuilder:validation:XValidation:rule="!has(self.mcp) || !has(self.mcp.enabled) || !self.mcp.enabled || (has(self.edge) && has(self.edge.enabled) && self.edge.enabled && has(self.edge.host) && self.edge.host.size() > 0) || (has(self.common) && has(self.common.hostName) && self.common.hostName.size() > 0)",message="mcp.enabled needs a public host: set common.hostName, or edge.host on an enabled edge"
 //
-// An eighth cross-field rule keeps a PINNED managed Keycloak at 26.8.1 or later, the release both
+// Another cross-field rule keeps a PINNED managed Keycloak at 26.8.1 or later, the release both
 // install paths run. An unpinned version is not checked: the Keycloak Operator prerequisite
 // supplies its own matching 26.8.1 server image. External identity is not checked either, because
 // it puts nothing in that Keycloak. The rule lives here because keycloak.managed.version is in a

@@ -391,7 +391,8 @@ var images2200 = func() map[string]Image {
 // Core, fe-administrator and the scheduler stay on their 2.20.0 images until 2.21.0 is published,
 // so a platform on this bundle ignores the OAuth2 provider's allowedDelegates and delegateClaim,
 // and its Core and scheduler neither reconnect after Service Bus closes an Entra ID connection nor
-// read BROKER_AZURE_CREDENTIAL_TYPE. The 2.21.0 release must move all three images.
+// read BROKER_AZURE_CREDENTIAL_TYPE, nor does its time-quality monitor read that variable. The
+// 2.21.0 release must move all three images, and the monitor to a release that reads it.
 var images2210 = func() map[string]Image {
 	m := maps.Clone(images2200)
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}

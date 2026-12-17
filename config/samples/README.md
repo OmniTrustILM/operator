@@ -52,7 +52,7 @@ needs cert-manager + an ingress controller regardless). Install commands are in
 | [`platform_managed_rabbitmq.yaml`](./platform_managed_rabbitmq.yaml) | Managed RabbitMQ via the RabbitMQ operators (DB external). |
 | [`platform_managed_keycloak.yaml`](./platform_managed_keycloak.yaml) | Managed Keycloak via the Keycloak Operator (sharing the platform DB). |
 | [`platform_mixed_infra.yaml`](./platform_mixed_infra.yaml) | **Mix modes per dependency**: external DB + managed messaging + managed Keycloak. |
-| [`platform_servicebus_entra_id.yaml`](./platform_servicebus_entra_id.yaml) | External Azure Service Bus reached with **Entra ID** — no messaging credentials Secret. |
+| [`platform_servicebus_entra_id.yaml`](./platform_servicebus_entra_id.yaml) | External Azure Service Bus reached with **Entra ID** — no messaging credentials Secret; an optional time-quality monitor sidecar on Entra ID too. |
 
 ### Connection pooling (PgBouncer, managed DB only)
 | Sample | Shows |

@@ -9,10 +9,19 @@
 # The BROKER_AZURE_* variables in core.env / scheduler.env and the secretRefs entries carry
 # that identity.
 #
-# Before platform 2.21.0, Core and the scheduler do not reconnect on their own when Service Bus
-# closes a connection at the hourly Entra ID token expiry, so BROKER_URL below wraps the
-# address in failover. From 2.21.0 they do, and the two BROKER_URL entries can go; the 2.21.0
-# preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so that needs the released 2.21.0.
+# The time-quality monitor sidecar, commented out below, authenticates with Entra ID too under
+# authentication: entraId. It reads its own env and secretRefs, never Core's; here it reuses the
+# same application and client secret, and needs the monitor of the released platform 2.21.0,
+# which reads BROKER_AZURE_CREDENTIAL_TYPE. Its image comes from
+# a private repository, so its pull secret must be reachable before you enable it. Enable
+# messaging.timeQuality with it: Core sends the monitor its configuration only then.
+#
+# Core and the scheduler recover when Service Bus closes a connection at the hourly Entra ID
+# token expiry, but before platform 2.21.0 the sends and receives on the closed connection fail
+# first; BROKER_URL below wraps the address in failover to avoid those failures. From 2.21.0
+# Core and the scheduler use failover on their own, and the two BROKER_URL entries can go; the
+# 2.21.0 preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so that needs the released
+# 2.21.0.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
@@ -20,7 +29,8 @@
 #   - An external PostgreSQL reachable at database.host:port with database.name.
 #   - A Service Bus namespace with the platform's topics and the subscriptions, with their
 #     filters, that Core and the scheduler consume from, created in advance, and an Entra ID
-#     application that may send and receive on them.
+#     application that may send and receive on them. With the time-quality monitor, also the
+#     time-quality.* subscriptions that it and Core consume.
 #
 # SECRETS YOU MUST CREATE FIRST (same namespace as the Platform):
 #   # DB credentials — operator reads keys "username" and "password":
@@ -47,6 +57,8 @@ spec:
     brokerType: servicebus
     authentication: entraId
     host: ilm.servicebus.windows.net
+    # timeQuality:
+    #   enabled: true
   core:
     env:
       - { name: BROKER_AZURE_TENANT_ID, value: 00000000-0000-0000-0000-000000000000 }
@@ -59,6 +71,17 @@ spec:
         keys:
           - secretKey: clientSecret
             envVar: BROKER_AZURE_CLIENT_SECRET
+    # timeQualityMonitor:
+    #   enabled: true
+    #   env:
+    #     - { name: BROKER_AZURE_TENANT_ID, value: 00000000-0000-0000-0000-000000000000 }
+    #     - { name: BROKER_AZURE_CLIENT_ID, value: 11111111-1111-1111-1111-111111111111 }
+    #   secretRefs:
+    #     - name: ilm-servicebus-entra
+    #       type: env
+    #       keys:
+    #         - secretKey: clientSecret
+    #           envVar: BROKER_AZURE_CLIENT_SECRET
   scheduler:
     env:
       - { name: BROKER_AZURE_TENANT_ID, value: 00000000-0000-0000-0000-000000000000 }

@@ -93,13 +93,71 @@ func TestServiceBusReachesTheTimeQualityMonitor(t *testing.T) {
 		env := sidecarEnv(p)
 		assert.Equalf(t, "SERVICEBUS", env[w.BrokerTypeEnv].Value, "%s", name)
 		assert.Equalf(t, testServiceBusURL, env[w.BrokerURLEnv].Value, "%s", name)
-		require.NotNilf(t, env[w.MessagingCred.UsernameEnv].ValueFrom, "%s", name)
-		assert.Equalf(t, testTQMonitorSecretRef, env[w.MessagingCred.UsernameEnv].ValueFrom.SecretKeyRef.Name,
-			"%s: the monitor keeps its own credentials", name)
 	}
-	env := sidecarEnv(withTimeQualityMonitor(basePlatform()))
+	env := sidecarEnv(withTimeQualityMonitor(serviceBusPlatform()))
+	require.NotNil(t, env[w.MessagingCred.UsernameEnv].ValueFrom)
+	assert.Equal(t, testTQMonitorSecretRef, env[w.MessagingCred.UsernameEnv].ValueFrom.SecretKeyRef.Name,
+		"with SAS the monitor keeps its own credentials")
+	env = sidecarEnv(withTimeQualityMonitor(basePlatform()))
 	assert.NotContains(t, env, w.BrokerTypeEnv)
 	assert.NotContains(t, env, w.BrokerURLEnv)
+}
+
+func TestEntraIDMonitorRendersNoBrokerCredentials(t *testing.T) {
+	w := bom.Wiring()
+	p := withTimeQualityMonitor(entraIDPlatform())
+	env := sidecarEnv(p)
+	assert.NotContains(t, env, w.MessagingCred.UsernameEnv, "credentials set under Entra ID are ignored")
+	assert.NotContains(t, env, w.MessagingCred.PasswordEnv)
+	assert.Empty(t, TimeQualityMonitorCredentialsSecretName(p), "nothing to watch")
+}
+
+func TestMonitorEnvAndKeyedRefsWinOverRenderedVariables(t *testing.T) {
+	w := bom.Wiring()
+	const customURL = "amqps://other.servicebus.windows.net:5671"
+	clientSecretVar, clientIDVar := "BROKER_AZURE_CLIENT_SECRET", "BROKER_AZURE_CLIENT_ID"
+	p := entraIDPlatform()
+	p.Spec.AdditionalEnv = []otilmv1alpha1.EnvVar{{Name: "OTEL_SDK_DISABLED", Value: "true"}}
+	p.Spec.Core.Env = []otilmv1alpha1.EnvVar{{Name: "BROKER_AZURE_TENANT_ID", Value: "core-tenant"}}
+	p.Spec.Core.TimeQualityMonitor = &otilmv1alpha1.TimeQualityMonitorSpec{
+		Enabled: true,
+		Env: []otilmv1alpha1.EnvVar{
+			{Name: "BROKER_AZURE_CREDENTIAL_TYPE", Value: "client-secret"},
+			{Name: w.BrokerURLEnv, Value: customURL},
+			{Name: clientIDVar, Value: "inline"},
+		},
+		SecretRefs: []otilmv1alpha1.SecretRef{
+			{Name: "tq-entra", Type: otilmv1alpha1.RefTypeEnv,
+				Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: "client-secret", EnvVar: &clientSecretVar}}},
+			{Name: "tq-extra", Type: otilmv1alpha1.RefTypeEnv},
+		},
+		ConfigMapRefs: []otilmv1alpha1.ConfigMapRef{
+			{Name: "tq-ids", Type: otilmv1alpha1.RefTypeEnv,
+				Keys: []otilmv1alpha1.ConfigMapKeyMapping{{ConfigMapKey: "client-id", EnvVar: &clientIDVar}}},
+		},
+	}
+	c := timeQualityMonitorSidecar(p)
+
+	seen := map[string]int{}
+	env := map[string]corev1.EnvVar{}
+	for _, e := range c.Env {
+		seen[e.Name]++
+		env[e.Name] = e
+	}
+	for name, n := range seen {
+		assert.Equalf(t, 1, n, "%s renders once: a server-side apply rejects a duplicate", name)
+	}
+	assert.Equal(t, customURL, env[w.BrokerURLEnv].Value, "the sidecar's own env wins")
+	assert.Equal(t, "client-secret", env["BROKER_AZURE_CREDENTIAL_TYPE"].Value)
+	require.NotNil(t, env[clientSecretVar].ValueFrom)
+	assert.Equal(t, "tq-entra", env[clientSecretVar].ValueFrom.SecretKeyRef.Name)
+	assert.Equal(t, "client-secret", env[clientSecretVar].ValueFrom.SecretKeyRef.Key)
+	require.NotNil(t, env[clientIDVar].ValueFrom, "a keyed ref wins over inline env, as on a component")
+	assert.Equal(t, "tq-ids", env[clientIDVar].ValueFrom.ConfigMapKeyRef.Name)
+	require.Len(t, c.EnvFrom, 1)
+	assert.Equal(t, "tq-extra", c.EnvFrom[0].SecretRef.Name)
+	assert.NotContains(t, env, "OTEL_SDK_DISABLED", "spec.additionalEnv does not reach the sidecar")
+	assert.NotContains(t, env, "BROKER_AZURE_TENANT_ID", "Core's env does not reach the sidecar")
 }
 
 func TestUnsetPortDefaultsByBrokerType(t *testing.T) {
