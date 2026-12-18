@@ -178,6 +178,8 @@ func TestDefaultKeycloakRealmDefinesILMClient(t *testing.T) {
 	require.Contains(t, names, "Username")
 	require.Contains(t, names, "Audience")
 	assert.Equal(t, OIDCClientID, names["Audience"]["config"].(map[string]interface{})["included.client.audience"], "audience includes the ilm client (Core validates aud=ilm)")
+
+	assert.Contains(t, c["defaultClientScopes"], "basic", "the basic scope puts sub in access tokens, which Core needs for Bearer API calls")
 }
 
 // TestDefaultKeycloakRealmNoEdgeFallsBackToWildcard asserts that without an edge host the ilm

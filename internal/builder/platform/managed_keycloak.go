@@ -774,7 +774,7 @@ func defaultKeycloakILMClient(p *otilmv1alpha1.Platform) map[string]interface{} 
 			"post.logout.redirect.uris": keycloakILMPostLogoutURIs(p),
 		},
 		"protocolMappers":     defaultKeycloakILMProtocolMappers(),
-		"defaultClientScopes": []interface{}{"web-origins", "acr", "profile", "roles", "email"},
+		"defaultClientScopes": []interface{}{"web-origins", "acr", "profile", "roles", "basic", "email"},
 	}
 }
 
