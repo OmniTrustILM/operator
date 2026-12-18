@@ -134,7 +134,7 @@ Back up the Keycloak database and review the [Keycloak upgrade guide](https://ww
 
 Apply the updated [upstream operator prerequisites](./installation.md#upstream-operator-prerequisites). The installer keeps the operator in `keycloak`, installs all four upstream CRDs and replaces its older custom cluster-wide grants with upstream RBAC. Do not delete the Keycloak CRDs during an upgrade: deleting them also deletes the existing Keycloak custom resources.
 
-Operator 1.1.0 and earlier gives its `ilm` client no `basic` client scope for the default realm import. Access tokens from that client carry no `sub` claim, and `Core` refuses such tokens with 401. Browser sign-in is unaffected. An operator update leaves the realm as it is, because the realm import is create-only. Repair the client once in the Keycloak admin console: under **Clients → ilm → Client scopes**, add `basic` as a **Default** scope, then request a new token.
+Operator versions up to 1.1.0 create the `ilm` client without the `basic` client scope, in the default realm and in a realm you import without an `ilm` client. Its access tokens then carry no `sub` claim, and `Core` rejects Bearer API calls with 401. Browser sign-in still works. An operator update does not repair the client, because the realm import is create-only. Check it once in the Keycloak admin console: in the platform realm (`keycloak.realm`, `ilm` by default), open **Clients → ilm → Client scopes**, make `basic` a **Default** scope if it is not one already, and request a new token.
 
 ## Worked example: 2.17.0 to 2.18.0
 
