@@ -104,6 +104,7 @@ spec:
       - acr
       - profile
       - roles
+      - basic
       - email
       directAccessGrantsEnabled: true
       enabled: true
