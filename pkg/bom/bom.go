@@ -300,8 +300,9 @@ var bundles = map[string]Bundle{
 		CoreStartupFailureThreshold: 180,
 	},
 	// 2.21.0 — a PREVIEW until the platform images are published; the release-day PR sets
-	// Released (docs/release-process.md). It is the 2.20.0 bundle plus the MCP server image
-	// (images2210) and the Keycloak 26.8.1 pin. The wiring and the messaging topology are 2.20.0's.
+	// Released (docs/release-process.md). It is the 2.20.0 bundle plus the MCP server image and
+	// time-quality-monitor 1.0.3 (images2210) and the Keycloak 26.8.1 pin. The wiring and the
+	// messaging topology are 2.20.0's.
 	version2210: {
 		Components:      images2210,
 		Wiring:          wiring2200,
@@ -385,17 +386,19 @@ var images2200 = func() map[string]Image {
 	return m
 }()
 
-// images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries. A clone,
-// so the two bundles never share a map.
+// images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries, and
+// time-quality-monitor at 1.0.3. A clone, so the two bundles never share a map.
 //
 // Core, fe-administrator and the scheduler stay on their 2.20.0 images until 2.21.0 is published,
 // so a platform on this bundle ignores the OAuth2 provider's allowedDelegates and delegateClaim,
 // and its Core and scheduler neither reconnect after Service Bus closes an Entra ID connection nor
-// read BROKER_AZURE_CREDENTIAL_TYPE, nor does its time-quality monitor read that variable. The
-// 2.21.0 release must move all three images, and the monitor to a release that reads it.
+// read BROKER_AZURE_CREDENTIAL_TYPE. The 2.21.0 release must move all three images.
 var images2210 = func() map[string]Image {
 	m := maps.Clone(images2200)
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}
+	// The sidecar's Entra ID settings need 1.0.3, the first release that reads
+	// BROKER_AZURE_CREDENTIAL_TYPE.
+	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.3", Repository: "ilm-private"}
 	return m
 }()
 
