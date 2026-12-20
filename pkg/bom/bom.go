@@ -300,9 +300,9 @@ var bundles = map[string]Bundle{
 		CoreStartupFailureThreshold: 180,
 	},
 	// 2.21.0 — a PREVIEW until the platform images are published; the release-day PR sets
-	// Released (docs/release-process.md). It is the 2.20.0 bundle plus the MCP server image and
-	// time-quality-monitor 1.0.3 (images2210) and the Keycloak 26.8.1 pin. The wiring and the
-	// messaging topology are 2.20.0's.
+	// Released (docs/release-process.md). It is the 2.20.0 bundle with the images2210 image set,
+	// the Keycloak 26.8.1 pin and quorum queues (messagingTopology2210). The wiring is 2.20.0's:
+	// every variable Core 2.21.0 adds has an in-image default.
 	version2210: {
 		Components:      images2210,
 		Wiring:          wiring2200,
@@ -312,7 +312,8 @@ var bundles = map[string]Bundle{
 		RabbitMQVersion: "4.3.1",
 		CNPGVersion:     "18",
 		KeycloakVersion: keycloakVersion2681,
-		// This bundle still runs the 2.20.0 Core, so it keeps that bundle's migration budget.
+		// 2.20.0's budget of about 30 minutes: Core 2.21.0's migrations build indexes that block
+		// writes on certificate and other large tables.
 		CoreStartupFailureThreshold: 180,
 	},
 	version2170: {
@@ -386,15 +387,19 @@ var images2200 = func() map[string]Image {
 	return m
 }()
 
-// images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries, and
-// time-quality-monitor at 1.0.3. A clone, so the two bundles never share a map.
-//
-// Core, fe-administrator and the scheduler stay on their 2.20.0 images until 2.21.0 is published,
-// so a platform on this bundle ignores the OAuth2 provider's allowedDelegates and delegateClaim,
-// and its Core and scheduler neither reconnect after Service Bus closes an Entra ID connection nor
-// read BROKER_AZURE_CREDENTIAL_TYPE. The 2.21.0 release must move all three images.
+// images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries, with
+// core and frontend-administrator at 2.21.0, scheduler at 1.3.0, auth-opa-policies at 1.4.2,
+// keycloak-theme at 0.1.5, proxy at 1.0.2 and time-quality-monitor at 1.0.3; auth, kong, opa,
+// curl, provisioning-rabbitmq and utils-service keep their 2.20.0 releases. A clone, so the two
+// bundles never share a map.
 var images2210 = func() map[string]Image {
 	m := maps.Clone(images2200)
+	m["core"] = Image{Name: "core", Tag: version2210}
+	m[componentFeAdministrator] = Image{Name: imageNameFeAdministrator, Tag: version2210}
+	m["scheduler"] = Image{Name: "scheduler", Tag: "1.3.0"}
+	m[componentAuthOPAPolicies] = Image{Name: componentAuthOPAPolicies, Tag: "1.4.2"}
+	m[componentKeycloakTheme] = Image{Name: componentKeycloakTheme, Tag: "0.1.5"}
+	m[ComponentProxy] = Image{Name: "proxy", Tag: "1.0.2"}
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}
 	// The sidecar's Entra ID settings need 1.0.3, the first release that reads
 	// BROKER_AZURE_CREDENTIAL_TYPE.

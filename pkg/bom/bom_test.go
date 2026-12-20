@@ -681,10 +681,10 @@ func TestCoreReadGrantCoversItsQueues(t *testing.T) {
 	}
 }
 
-// TestBundle2210 pins the 2.21.0 preview: the 2.20.0 bundle plus the MCP server image,
-// time-quality-monitor 1.0.3 and the Keycloak 26.8.1 pin, and unreleased. Everything else is
-// 2.20.0's, so it is compared against the 2.20.0 bundle, which TestBundle2200 pins in full, instead
-// of being restated.
+// TestBundle2210 pins the 2.21.0 preview: the 2.20.0 bundle plus the MCP server image, the
+// 2.21.0 image moves and the Keycloak 26.8.1 pin, and unreleased. Everything else is 2.20.0's, so
+// it is compared against the 2.20.0 bundle, which TestBundle2200 pins in full, instead of being
+// restated.
 func TestBundle2210(t *testing.T) {
 	b, ok := BundleFor(testVersion2210)
 	require.True(t, ok, "2.21.0 must resolve via explicit spec.version")
@@ -698,11 +698,17 @@ func TestBundle2210(t *testing.T) {
 	want.Released = false
 	want.KeycloakVersion = "26.8.1"
 	want.Components = maps.Clone(b200.Components)
+	want.Components["core"] = Image{Name: "core", Tag: testVersion2210}
+	want.Components["fe-administrator"] = Image{Name: "frontend-administrator", Tag: testVersion2210}
+	want.Components["scheduler"] = Image{Name: "scheduler", Tag: "1.3.0"}
+	want.Components["auth-opa-policies"] = Image{Name: "auth-opa-policies", Tag: "1.4.2"}
+	want.Components["keycloak-theme"] = Image{Name: "keycloak-theme", Tag: "0.1.5"}
+	want.Components["proxy"] = Image{Name: "proxy", Tag: "1.0.2"}
 	want.Components[testComponentMCPServer] = Image{Name: testComponentMCPServer, Tag: "1.0.0"}
 	want.Components["time-quality-monitor"] = Image{Name: "time-quality-monitor", Tag: "1.0.3", Repository: "ilm-private"}
 	want.Messaging = newMessagingTopology2210()
 	assert.Equal(t, want, b,
-		"2.21.0 is 2.20.0 plus the MCP server image, time-quality-monitor 1.0.3, the Keycloak 26.8.1 pin and quorum queues")
+		"2.21.0 is 2.20.0 plus the MCP server image, the 2.21.0 image moves, the Keycloak 26.8.1 pin and quorum queues")
 
 	// The quorum topology is 2.20.0's apart from the queue type and the delivery limit.
 	quorum := b.Messaging
@@ -722,6 +728,7 @@ func TestBundle2210(t *testing.T) {
 
 	assert.Equal(t, "26.6.3", b200.KeycloakVersion, "the released 2.20.0 keeps its Keycloak pin")
 	assert.Equal(t, "1.0.1", b200.Components["time-quality-monitor"].Tag, "the released 2.20.0 keeps its monitor pin")
+	assert.Equal(t, testVersion2200, b200.Components["core"].Tag, "the released 2.20.0 keeps its Core pin")
 }
 
 // TestMCPServerOnlyFrom2210 pins which bundles carry the MCP server image: it is a 2.21.0

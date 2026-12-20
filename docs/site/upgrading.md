@@ -362,6 +362,14 @@ Fencing and Draining run as for any migration. CuttingOver then converts before 
 
 The cutover then continues as usual: the scheduler and provisioning come back, Core rolls, and the gateway reopens last. Moving a message through the hold is at least once: an operator restart in the middle can deliver one message twice. Remote proxies stay enrolled, but each proxy's consumer is cancelled once when its queue is re-declared, and the proxy reconnects to the new queue. A proxy that never settles a delivery keeps its queue, and the conversion, waiting; the wait shows in the condition message.
 
+### What else changes
+
+| Change | How it is handled |
+|---|---|
+| **Application images** — `core` and `frontend-administrator` 2.20.0 to 2.21.0, `scheduler` 1.2.0 to 1.3.0, `auth-opa-policies` 1.4.1 to 1.4.2, `time-quality-monitor` 1.0.1 to 1.0.3, and the managed Keycloak's `keycloak-theme` 0.1.4 to 0.1.5 | Rolled out by the workload updates; on a managed broker, at the cutover. Every other component tag is identical between the two releases. The bundle adds `mcp-server` 1.0.0, which runs only when `mcp.enabled` turns the [MCP server](./custom-resources/platform.md#mcp-server) on. |
+| **Database schema** | Core 2.21.0 self-migrates on boot. Several migrations build indexes that block writes while they run, on `certificate` and other large tables. Core's startup budget stays at about 30 minutes (`failureThreshold` 180), as in 2.20.0. |
+| **Core's configuration** | Every variable Core 2.21.0 adds has a default, so the operator renders the same variables as for 2.20.0. |
+
 ### What you must decide
 
 - **Disable `spec.core.timeQualityMonitor`** for the move, as for any messaging migration. You can enable it again afterwards.
@@ -369,6 +377,8 @@ The cutover then continues as usual: the scheduler and provisioning come back, C
 - **A conversion step that cannot complete yet waits; it does not degrade.** Examples are a broker that does not answer or a queue still being emptied. The step is retried and its cause appears in the `MessagingMigration` condition message (`converting the queues in place; waiting: …`).
 - **Check the result** with `rabbitmqctl list_queues name type members` on a broker pod. Every ILM queue reports `quorum`, with one member per broker node up to three.
 - **An external broker is not converted.** 2.21.0 runs on classic queues too, so the move is neither refused nor needs an acknowledgement. Converting them is optional and matters only on a clustered broker: see [External RabbitMQ: convert to quorum queues](#external-rabbitmq-convert-to-quorum-queues).
+- **A larger database may need a larger startup budget.** If the index builds can outlast about 30 minutes on your data, set `spec.core.probes.startup` explicitly; the CR's probe wins over the bundle's budget.
+- **Back up PostgreSQL first.** The Core schema migration is one-way. Verify a restorable backup before applying.
 
 ## External RabbitMQ: convert to quorum queues
 

@@ -13,9 +13,9 @@
 # not published yet, so it resolves only because spec.version names it. A version whose bundle
 # carries no MCP server renders nothing for it and reports MCPConfigured=False/UnsupportedVersion.
 # The 2.21.0 bundle names the mcp-server 1.0.0 image, which is not published yet; the commented
-# image override under spec.mcp selects the development build. The bundle still runs Core 2.20.0,
-# which ignores a provider's allowedDelegates, so exchangeMode delegation needs Core 2.21.0 or
-# later; this sample uses standard.
+# image override under spec.mcp selects the development build. exchangeMode delegation needs
+# Core 2.21.0, which the bundle runs, to check a provider's allowedDelegates; this sample uses
+# standard.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
