@@ -68,7 +68,8 @@ The switch is `database.pgBouncer.managed`. Full explanation:
 |---|---|
 | [`platform_2170.yaml`](./platform_2170.yaml) | Pin the **platform** bundle (`spec.version`) to ILM 2.17.0. |
 | [`platform_2190.yaml`](./platform_2190.yaml) | Pin the **platform** bundle (`spec.version`) to ILM 2.19.0. |
-| [`platform_2200.yaml`](./platform_2200.yaml) | Pin the **platform** bundle (`spec.version`) to ILM 2.20.0 — the operator's current default; pinning it explicitly is the GitOps-recommended form. |
+| [`platform_2200.yaml`](./platform_2200.yaml) | Pin the **platform** bundle (`spec.version`) to ILM 2.20.0. |
+| [`platform_2210.yaml`](./platform_2210.yaml) | Pin the **platform** bundle (`spec.version`) to ILM 2.21.0 — the operator's current default; pinning it explicitly is the GitOps-recommended form. |
 | [`platform_managed_pinned_versions.yaml`](./platform_managed_pinned_versions.yaml) | Pin each **managed engine** version (PostgreSQL / RabbitMQ / Keycloak) + the major-upgrade guard. |
 
 See [Supported versions](../../docs/site/upgrading.md#supported-versions) for the supported
@@ -105,8 +106,8 @@ matrix and [Upgrading](../../docs/site/upgrading.md) for upgrade procedures.
 ### MCP server
 | Sample | Shows |
 |---|---|
-| [`platform_managed_mcp.yaml`](./platform_managed_mcp.yaml) | The optional **MCP server** on a managed Keycloak: a public host and `mcp.enabled`, on platform version 2.21.0 (a preview bundle — it resolves only because `spec.version` names it). |
-| [`platform_external_mcp.yaml`](./platform_external_mcp.yaml) | The MCP server signing users in through an **external identity provider** (`mcp.identity.mode: external`), on platform version 2.21.0 (a preview bundle, as above). Create the client Secret it references first, with the key `client-secret`. |
+| [`platform_managed_mcp.yaml`](./platform_managed_mcp.yaml) | The optional **MCP server** on a managed Keycloak: a public host and `mcp.enabled`, on platform version 2.21.0, the first bundle that carries it. |
+| [`platform_external_mcp.yaml`](./platform_external_mcp.yaml) | The MCP server signing users in through an **external identity provider** (`mcp.identity.mode: external`), on platform version 2.21.0. Create the client Secret it references first, with the key `client-secret`. |
 
 Full explanation:
 [The Platform CR → MCP server](../../docs/site/custom-resources/platform.md#mcp-server).

@@ -8,12 +8,10 @@
 # users in through that Keycloak (the managed identity); platform_external_mcp.yaml signs them in
 # through an identity provider you run.
 #
-# PLATFORM VERSION. MCP ships in the 2.21.0 bundle, a PREVIEW bundle: its platform artifacts are
-# not published yet, so it resolves only because spec.version names it. A version whose bundle
-# carries no MCP server renders nothing for it and reports MCPConfigured=False/UnsupportedVersion.
-# The 2.21.0 bundle names the mcp-server 1.0.0 image, which is not published yet; the commented
-# image override under spec.mcp selects the development build. Core 2.21.0, which the bundle
-# runs, checks a delegated token against the provider's allowed delegates.
+# PLATFORM VERSION. MCP ships from the 2.21.0 bundle on, with the mcp-server 1.0.0 image. A
+# version whose bundle carries no MCP server renders nothing for it and reports
+# MCPConfigured=False/UnsupportedVersion. Core 2.21.0, which the bundle runs, checks a delegated
+# token against the provider's allowed delegates.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
@@ -76,4 +74,4 @@ spec:
     # access: read-only             # read-only (default) | read-write | full — the tools MCP offers
     # cimd: { enabled: true }       # default on: Claude Code and the hosted Claude apps sign in with a metadata document
     # delegation: { group: "" }     # empty (default): MCP may act for every user; a group name limits it to that group's members
-    # image: { tag: develop-latest }  # the development build, until the bundle's mcp-server:1.0.0 image is published
+    # image: { tag: develop-latest }  # the development build instead of the bundle's mcp-server:1.0.0

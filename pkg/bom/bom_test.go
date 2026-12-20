@@ -227,7 +227,7 @@ func TestSupportedVersionsIncludesDefault(t *testing.T) {
 // bundle changes this list only once its own release-day flip PR marks it Released and
 // updates this expectation.
 func TestSupportedVersionsExplicit(t *testing.T) {
-	assert.Equal(t, []string{testVersion2170, testVersion2180, testVersion2190, testVersion2200}, SupportedVersions())
+	assert.Equal(t, []string{testVersion2170, testVersion2180, testVersion2190, testVersion2200, testVersion2210}, SupportedVersions())
 }
 
 // TestSupportedVersionsExcludesPreviewBundle pins the Released filter with a SYNTHETIC preview
@@ -343,8 +343,8 @@ func TestVersionListsShareTheSemverSort(t *testing.T) {
 	}
 	assert.Equal(t, testVersion2220, AllVersions()[len(AllVersions())-1],
 		"the newest bundle is last in the full key set")
-	assert.Equal(t, testVersion2200, SupportedVersions()[len(SupportedVersions())-1],
-		"the newest RELEASED bundle is last in the advertised set; the 2.21.0 and 2.22.0 previews are not advertised")
+	assert.Equal(t, testVersion2210, SupportedVersions()[len(SupportedVersions())-1],
+		"the newest RELEASED bundle is last in the advertised set; the 2.22.0 preview is not advertised")
 }
 
 // TestPackageWrappersResolveDefaultBundle proves the version-agnostic package wrappers
@@ -583,7 +583,6 @@ func TestBundle2200(t *testing.T) {
 	assert.True(t, b.HasProvisioning)
 
 	assert.Contains(t, SupportedVersions(), testVersion2200)
-	assert.Equal(t, testVersion2200, DefaultVersion, "2.20.0 is the fresh-install default")
 
 	assert.Equal(t, map[string]Image{
 		"core":                 {Name: "core", Tag: testVersion2200},
@@ -682,21 +681,21 @@ func TestCoreReadGrantCoversItsQueues(t *testing.T) {
 	}
 }
 
-// TestBundle2210 pins the 2.21.0 preview: the 2.20.0 bundle plus the MCP server image, the
-// 2.21.0 image moves and the Keycloak 26.8.1 pin, and unreleased. Everything else is 2.20.0's, so
-// it is compared against the 2.20.0 bundle, which TestBundle2200 pins in full, instead of being
-// restated.
+// TestBundle2210 pins the 2.21.0 bundle: the 2.20.0 bundle plus the MCP server image, the 2.21.0
+// image moves, the Keycloak 26.8.1 pin and quorum queues, released and the fresh-install default.
+// Everything else is 2.20.0's, so it is compared against the 2.20.0 bundle, which TestBundle2200
+// pins in full, instead of being restated.
 func TestBundle2210(t *testing.T) {
 	b, ok := BundleFor(testVersion2210)
 	require.True(t, ok, "2.21.0 must resolve via explicit spec.version")
 	b200, ok := BundleFor(testVersion2200)
 	require.True(t, ok)
 
-	assert.False(t, b.Released, "2.21.0 stays a preview until its platform images are published")
-	assert.NotEqual(t, testVersion2210, DefaultVersion, "a preview is never the fresh-install default")
+	assert.True(t, b.Released, "2.21.0 is released: its platform images are published")
+	assert.Contains(t, SupportedVersions(), testVersion2210)
+	assert.Equal(t, testVersion2210, DefaultVersion, "2.21.0 is the fresh-install default")
 
 	want := b200
-	want.Released = false
 	want.KeycloakVersion = "26.8.1"
 	want.Components = maps.Clone(b200.Components)
 	want.Components["core"] = Image{Name: "core", Tag: testVersion2210}

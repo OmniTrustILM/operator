@@ -42,7 +42,7 @@ import (
 //
 // Every bundle is keyed by its OWN version const — never by DefaultVersion — so flipping
 // DefaultVersion can never relabel a bundle or retag its images (the "demotion trap").
-const DefaultVersion = "2.20.0"
+const DefaultVersion = "2.21.0"
 
 // DefaultImageRegistry and DefaultImageRepository are the registry host and
 // repository the ILM component images ship under (the public registry the
@@ -284,9 +284,8 @@ var bundles = map[string]Bundle{
 		CNPGVersion:     "18",
 		KeycloakVersion: keycloakVersion2663,
 	},
-	// 2.20.0 — the operator's DEFAULT and newest RELEASED bundle. It is the 2.19.0 bundle plus
-	// the Discovery v2 work queue (see messagingTopology2200), the images2200 image set and
-	// wiring2200.
+	// 2.20.0 — the 2.19.0 bundle plus the Discovery v2 work queue (see messagingTopology2200), the
+	// images2200 image set and wiring2200.
 	version2200: {
 		Components:      images2200,
 		Wiring:          wiring2200,
@@ -300,16 +299,15 @@ var bundles = map[string]Bundle{
 		// lock and indexes it, which can outlast the default on a large installation.
 		CoreStartupFailureThreshold: 180,
 	},
-	// 2.21.0 — a PREVIEW until the platform images are published; the release-day PR sets
-	// Released (docs/release-process.md). It is the 2.20.0 bundle with the images2210 image set,
-	// the Keycloak 26.8.1 pin and quorum queues (messagingTopology2210). The wiring is 2.20.0's:
-	// every variable Core 2.21.0 adds has an in-image default.
+	// 2.21.0 — the operator's DEFAULT and newest RELEASED bundle. It is the 2.20.0 bundle with the
+	// images2210 image set, the Keycloak 26.8.1 pin and quorum queues (messagingTopology2210). The
+	// wiring is 2.20.0's: every variable Core 2.21.0 adds has an in-image default.
 	version2210: {
 		Components:      images2210,
 		Wiring:          wiring2200,
 		Messaging:       messagingTopology2210,
 		HasProvisioning: true,
-		Released:        false,
+		Released:        true,
 		RabbitMQVersion: "4.3.1",
 		CNPGVersion:     "18",
 		KeycloakVersion: keycloakVersion2681,

@@ -608,7 +608,7 @@ func TestResolveManagedKeycloakAppliesTheme(t *testing.T) {
 	require.Len(t, initContainers, 1)
 	ic := initContainers[0].(map[string]interface{})
 	assert.Equal(t, keycloakInitThemeName, ic["name"])
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/keycloak-theme:0.1.4", ic["image"],
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/keycloak-theme:0.1.5", ic["image"],
 		"theme image resolves from the BOM joined with the shared registry/repository")
 	assert.Equal(t, []interface{}{"/bin/sh", "-c", "cp -a /themes/. /data/"}, ic["command"])
 	icSC := ic["securityContext"].(map[string]interface{})
@@ -686,7 +686,7 @@ func TestResolveManagedKeycloakThemeImageOverride(t *testing.T) {
 		{
 			name:         "unset keeps the bundle image and the shared pull policy",
 			commonPolicy: corev1.PullAlways,
-			want:         themeRef + ":0.1.4",
+			want:         themeRef + ":0.1.5",
 			wantPolicy:   corev1.PullAlways,
 		},
 		{
@@ -712,7 +712,7 @@ func TestResolveManagedKeycloakThemeImageOverride(t *testing.T) {
 			name:         "an override's pull policy beats the shared one",
 			commonPolicy: corev1.PullAlways,
 			themeImage:   &otilmv1alpha1.ImageSpec{PullPolicy: string(corev1.PullNever)},
-			want:         themeRef + ":0.1.4",
+			want:         themeRef + ":0.1.5",
 			wantPolicy:   corev1.PullNever,
 		},
 	}

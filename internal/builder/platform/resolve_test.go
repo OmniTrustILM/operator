@@ -198,7 +198,7 @@ func TestResolveCoreEnvOverridesAppendedLast(t *testing.T) {
 func TestResolveCoreImageResolvedFromBOM(t *testing.T) {
 	// Shared registry/repository + bundle-provided core name/tag.
 	c := ResolveCore(basePlatform())
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/core:2.20.0", c.Image)
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/core:2.21.0", c.Image)
 	assert.Equal(t, "IfNotPresent", string(c.PullPolicy), "default pull policy when unset")
 }
 
@@ -1832,7 +1832,7 @@ func TestResolveSchedulerBasics(t *testing.T) {
 
 func TestResolveSchedulerImage(t *testing.T) {
 	c := ResolveScheduler(basePlatform())
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/scheduler:1.2.0", c.Image)
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/scheduler:1.3.0", c.Image)
 	assert.Equal(t, "IfNotPresent", string(c.PullPolicy))
 }
 
@@ -2026,7 +2026,7 @@ func TestResolveAuthOpaPoliciesImage(t *testing.T) {
 	c := ResolveAuthOpaPolicies(basePlatform())
 	// auth-opa-policies uses the configured policies-server image (auth-opa-policies),
 	// distinct from the bare OPA-engine sidecar (opa) that runs alongside Core.
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/auth-opa-policies:1.4.1", c.Image)
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/auth-opa-policies:1.4.2", c.Image)
 }
 
 func TestResolveAuthOpaPoliciesNoEnv(t *testing.T) {
@@ -2315,7 +2315,7 @@ func TestResolveFeAdministratorBasics(t *testing.T) {
 
 func TestResolveFeAdministratorImage(t *testing.T) {
 	c := ResolveFeAdministrator(basePlatform())
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/frontend-administrator:2.20.0", c.Image)
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/frontend-administrator:2.21.0", c.Image)
 }
 
 func TestResolveFeAdministratorNoEnv(t *testing.T) {

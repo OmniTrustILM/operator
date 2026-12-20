@@ -17,7 +17,8 @@ This operator build ships the following tested bundles. Each bundle pins, for on
 
 | Platform version | PostgreSQL | RabbitMQ | Keycloak |
 | ---------------- | ---------- | -------- | -------- |
-| **2.20.0** (default) | 18 | 4.3.1 | 26.6.3 |
+| **2.21.0** (default) | 18 | 4.3.1 | 26.8.1 |
+| 2.20.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.19.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.18.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.17.0 | 16 | 4.2.0 | 26.4.0 |
@@ -26,7 +27,7 @@ This operator build ships the following tested bundles. Each bundle pins, for on
 They record the PostgreSQL, RabbitMQ, and Keycloak versions each platform release was tested end to end against, and they are the reference the [major-version guard](#managed-infrastructure-major-version-upgrades) reasons over. They are **not** injected when you omit a managed block's `version` — in that case the operator sends no image at all and the upstream operator applies its own default, which is not necessarily the version in this table. Pin `database.managed.version` and `messaging.managed.version` deliberately, as described in [The Platform CR](./custom-resources/platform.md).
 :::
 
-`2.20.0` is the operator's **default** — the bundle selected when `spec.version` is empty at creation. It is not necessarily the newest bundle a build carries: the default moves only through a separate, deliberate change, once a release is fully supported.
+`2.21.0` is the operator's **default** — the bundle selected when `spec.version` is empty at creation. It is not necessarily the newest bundle a build carries: the default moves only through a separate, deliberate change, once a release is fully supported.
 
 You select a bundle with `spec.version`:
 
@@ -35,7 +36,7 @@ apiVersion: otilm.com/v1alpha1
 kind: Platform
 metadata: { name: ilm, namespace: ilm }
 spec:
-  version: "2.20.0"     # a tested bundle; omitting it pins the operator's default at creation
+  version: "2.21.0"     # a tested bundle; omitting it pins the operator's default at creation
   database:  { mode: managed }
   messaging: { mode: managed }
 ```
@@ -60,7 +61,7 @@ The version the operator actually reconciled against is reported on **`status.ob
 ```bash
 kubectl get platform -n ilm
 # NAME   PHASE     VERSION   READY   AGE
-# ilm    Running   2.20.0    True    3m
+# ilm    Running   2.21.0    True    3m
 ```
 
 `status.observedVersion` always reflects the *resolved* version — the concrete version string even when `spec.version` is empty. While a [messaging migration](#worked-example-2180-to-2190-the-messaging-migration) holds a platform back, it reports the version the platform is still **running**, not the one it is moving to.
@@ -83,7 +84,8 @@ kubectl describe platform ilm -n ilm
 # Conditions:
 #   Type      Status  Reason              Message
 #   Degraded  True    UnsupportedVersion  platform version "9.9.9" is not supported by this
-#                                         operator; supported versions: 2.17.0, 2.18.0, 2.19.0, 2.20.0
+#                                         operator; supported versions: 2.17.0, 2.18.0, 2.19.0, 2.20.0,
+#                                         2.21.0
 ```
 
 A `Warning` event with reason `UnsupportedVersion` is recorded alongside the condition.
@@ -344,7 +346,7 @@ spec:
   version: "2.21.0"     # was "2.20.0"
 ```
 
-2.21.0 is a preview bundle until ILM 2.21.0 is released. A development platform on `spec.version: develop` that already reports 2.21.0 converts the same way when it meets an operator build carrying quorum queues: its version does not change, but its live queues are classic.
+A development platform on `spec.version: develop` whose live queues are still classic converts the same way when it meets an operator build carrying quorum queues, whether or not its version changes.
 
 :::warning[Plan a maintenance window]
 As in the [2.18.0 to 2.19.0 migration](#worked-example-2180-to-2190-the-messaging-migration), the API gateway, the scheduler and the bundled provisioning service are fenced, and external traffic is down until the cutover reopens the gateway. After the drain the conversion also stops **Core**, then brings it back at the cutover's Core stage. The broker restarts once when its configuration gains the membership settings.
@@ -377,7 +379,9 @@ The cutover then continues as usual: the scheduler and provisioning come back, C
 - **A conversion step that cannot complete yet waits; it does not degrade.** Examples are a broker that does not answer or a queue still being emptied. The step is retried and its cause appears in the `MessagingMigration` condition message (`converting the queues in place; waiting: …`).
 - **Check the result** with `rabbitmqctl list_queues name type members` on a broker pod. Every ILM queue reports `quorum`, with one member per broker node up to three.
 - **An external broker is not converted.** 2.21.0 runs on classic queues too, so the move is neither refused nor needs an acknowledgement. Converting them is optional and matters only on a clustered broker: see [External RabbitMQ: convert to quorum queues](#external-rabbitmq-convert-to-quorum-queues).
+- **A `Proxy` follows the operator, not `spec.version`.** Its image comes from the operator's default bundle, so the operator build whose default is 2.21.0 rolls every `Proxy` from proxy 1.0.1 to 1.0.2, whatever version its platform runs. To hold one back, pin `spec.image.tag` on that `Proxy` before you upgrade the operator.
 - **A larger database may need a larger startup budget.** If the index builds can outlast about 30 minutes on your data, set `spec.core.probes.startup` explicitly; the CR's probe wins over the bundle's budget.
+- **A version-less `Platform` lands on 2.21.0 when it is created again.** The pin lives in `status`, so a `Platform` without `spec.version` that is deleted and re-applied, or restored without its status, starts on the new default and migrates a retained database to 2.21.0. Set `spec.version` before you upgrade the operator.
 - **Back up PostgreSQL first.** The Core schema migration is one-way. Verify a restorable backup before applying.
 
 ## External RabbitMQ: convert to quorum queues
