@@ -90,6 +90,8 @@ const (
 	platformVersion220 = "2.20.0"
 	// platformVersion221 is the 2.21.0 preview bundle, the first that carries the MCP server.
 	platformVersion221 = "2.21.0"
+	// platformVersion222 is the 2.22.0 preview bundle, whose topology is 2.21.0's.
+	platformVersion222 = "2.22.0"
 
 	// MCP fixtures: the client secret the fake registrars hand back, a delegation group, and the
 	// two Keycloak features MCP switches on besides cimd.

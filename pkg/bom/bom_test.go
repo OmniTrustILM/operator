@@ -28,6 +28,7 @@ const (
 	testVersion2190 = "2.19.0"
 	testVersion2200 = "2.20.0"
 	testVersion2210 = "2.21.0"
+	testVersion2220 = "2.22.0"
 	testVersion2100 = "2.10.0"
 	testVersion290  = "2.9.0"
 )
@@ -277,12 +278,12 @@ func addSyntheticPreviewBundle(t *testing.T) string {
 // TestNewestVersionIsThePreview pins the shipped data to the release-process rule that main always
 // carries a preview one version ahead of the last release
 // (docs/release-process.md, The platform-release trigger): the newest bundle, which a development
-// platform follows, is the 2.21.0 preview, and it is never advertised.
+// platform follows, is the 2.22.0 preview, and it is never advertised.
 // TestNewestVersionIncludesPreviewBundle proves the mechanism with a synthetic bundle; this proves
 // the data keeps the rule.
 func TestNewestVersionIsThePreview(t *testing.T) {
-	assert.Equal(t, testVersion2210, NewestVersion())
-	assert.NotContains(t, SupportedVersions(), testVersion2210, "a preview is never advertised")
+	assert.Equal(t, testVersion2220, NewestVersion())
+	assert.NotContains(t, SupportedVersions(), testVersion2220, "a preview is never advertised")
 }
 
 // TestDefaultVersionIsReleased is the ONE invariant DefaultVersion must satisfy: it must name
@@ -340,10 +341,10 @@ func TestVersionListsShareTheSemverSort(t *testing.T) {
 	for _, v := range SupportedVersions() {
 		assert.Contains(t, AllVersions(), v, "AllVersions must include every released version")
 	}
-	assert.Equal(t, testVersion2210, AllVersions()[len(AllVersions())-1],
+	assert.Equal(t, testVersion2220, AllVersions()[len(AllVersions())-1],
 		"the newest bundle is last in the full key set")
 	assert.Equal(t, testVersion2200, SupportedVersions()[len(SupportedVersions())-1],
-		"the newest RELEASED bundle is last in the advertised set; the 2.21.0 preview is not advertised")
+		"the newest RELEASED bundle is last in the advertised set; the 2.21.0 and 2.22.0 previews are not advertised")
 }
 
 // TestPackageWrappersResolveDefaultBundle proves the version-agnostic package wrappers
@@ -440,7 +441,7 @@ func TestQueueArgumentsNotShared(t *testing.T) {
 func TestQueueTypeNotShared(t *testing.T) {
 	for _, v := range AllVersions() {
 		b, _ := BundleFor(v)
-		if v == testVersion2210 {
+		if !semverLess(v, testVersion2210) {
 			continue
 		}
 		assert.Empty(t, b.Messaging.QueueType, v)
@@ -741,6 +742,28 @@ func TestMCPServerOnlyFrom2210(t *testing.T) {
 		_, found := b.Lookup(testComponentMCPServer)
 		assert.Equal(t, !semverLess(v, testVersion2210), found, "mcp-server presence in bundle %s", v)
 	}
+}
+
+// TestBundle2220 pins the 2.22.0 preview: unreleased, and otherwise a copy of the 2.21.0 bundle, so
+// it is compared against that bundle, which TestBundle2210 pins, instead of being restated. Its
+// maps and slices are its own, so a later 2.22.0 change cannot reach 2.21.0.
+func TestBundle2220(t *testing.T) {
+	b, ok := BundleFor(testVersion2220)
+	require.True(t, ok, "2.22.0 must resolve via explicit spec.version")
+	b210, ok := BundleFor(testVersion2210)
+	require.True(t, ok)
+
+	assert.False(t, b.Released, "2.22.0 stays a preview until its platform images are published")
+	assert.NotContains(t, SupportedVersions(), testVersion2220, "a preview is never advertised")
+	assert.NotEqual(t, testVersion2220, DefaultVersion, "a preview is never the fresh-install default")
+
+	want := b210
+	want.Released = false
+	assert.Equal(t, want, b, "2.22.0 starts as a copy of 2.21.0")
+
+	assert.NotEqual(t, reflect.ValueOf(b210.Components).Pointer(), reflect.ValueOf(b.Components).Pointer(),
+		"2.22.0 must not share 2.21.0's image map")
+	assert.NotSame(t, &b210.Messaging.Queues[0], &b.Messaging.Queues[0], "2.22.0 must not share 2.21.0's queues")
 }
 
 func TestWiringProfileRendersSocketTimeoutAndMigrationQuery(t *testing.T) {

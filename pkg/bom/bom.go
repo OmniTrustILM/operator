@@ -74,6 +74,7 @@ const (
 	version2190 = "2.19.0"
 	version2200 = "2.20.0"
 	version2210 = "2.21.0"
+	version2220 = "2.22.0"
 )
 
 // componentAuthOPAPolicies is the operator's component identity for the
@@ -316,6 +317,22 @@ var bundles = map[string]Bundle{
 		// writes on certificate and other large tables.
 		CoreStartupFailureThreshold: 180,
 	},
+	// 2.22.0 — a PREVIEW until the platform images are published; the release-day PR sets
+	// Released (docs/release-process.md). It starts as a copy of the 2.21.0 bundle, so it still
+	// runs the 2.21.0 images; contract changes for 2.22.0 land here before, or together with,
+	// the component change that needs them.
+	version2220: {
+		Components:      images2220,
+		Wiring:          wiring2200,
+		Messaging:       messagingTopology2220,
+		HasProvisioning: true,
+		Released:        false,
+		RabbitMQVersion: "4.3.1",
+		CNPGVersion:     "18",
+		KeycloakVersion: keycloakVersion2681,
+		// The 2.21.0 Core's migration budget, which this bundle still runs.
+		CoreStartupFailureThreshold: 180,
+	},
 	version2170: {
 		// 2.17.0 is the pre-rebrand CZERTAINLY release. Its images are republished under the
 		// SAME registry/repository as 2.18.0 (hub.omnitrustregistry.com/ilm) — only the tags
@@ -406,6 +423,10 @@ var images2210 = func() map[string]Image {
 	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.3", Repository: "ilm-private"}
 	return m
 }()
+
+// images2220 is the 2.21.0 image set until the 2.22.0 component releases are pinned. A clone, so
+// the two bundles never share a map.
+var images2220 = maps.Clone(images2210)
 
 // BundleFor returns the bundle for a platform version. An empty version selects the
 // DefaultVersion bundle (the operator's fresh-install default — not necessarily the newest
@@ -1246,7 +1267,12 @@ func newMessagingTopology2200() MessagingTopology {
 // a live broker from 2.20.0 converts its queues in place rather than migrating a virtual host.
 var messagingTopology2210 = newMessagingTopology2210()
 
-// newMessagingTopology2210 returns a fresh 2.21.0 topology on every call.
+// messagingTopology2220 is the 2.22.0 topology, 2.21.0's until 2.22.0 changes it. Moving a live
+// broker from 2.21.0 applies nothing new.
+var messagingTopology2220 = newMessagingTopology2210()
+
+// newMessagingTopology2210 returns a fresh 2.21.0 topology on every call, so the 2.22.0 topology,
+// which is the same data, never shares its slices or queue Arguments maps with it.
 func newMessagingTopology2210() MessagingTopology {
 	t := newMessagingTopology2200()
 	t.QueueType = QueueTypeQuorum

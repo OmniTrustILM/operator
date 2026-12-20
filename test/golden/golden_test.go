@@ -77,6 +77,8 @@ const (
 	version2200 = "2.20.0"
 	// version2210 pins a variant to the 2.21.0 preview bundle.
 	version2210 = "2.21.0"
+	// version2220 pins a variant to the 2.22.0 preview bundle.
+	version2220 = "2.22.0"
 	// hostName is the public host name of the variants that need one.
 	hostName = "ilm.example.com"
 )
@@ -183,6 +185,7 @@ func variants() []variant {
 		version2190Variant(),
 		version2200Variant(),
 		version2210Variant(),
+		version2220Variant(),
 		timeQualityVariant(),
 		coreInstanceIDVariant(),
 		coreStatefulSetVariant(),
@@ -448,6 +451,14 @@ func version2210Variant() variant {
 	p := version2200Variant().platform
 	p.Spec.Version = version2210
 	return variant{name: "version-2210", platform: p}
+}
+
+// version2220Variant: version2210Variant's CR pinned to the 2.22.0 preview bundle instead. Its diff
+// against version-2210's golden is the whole rendered delta of the 2.22.0 bundle for that CR.
+func version2220Variant() variant {
+	p := version2210Variant().platform
+	p.Spec.Version = version2220
+	return variant{name: "version-2220", platform: p}
 }
 
 // timeQualityVariant: the 2.19.0 platform with BOTH time-quality controls on — Core's
