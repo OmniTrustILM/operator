@@ -103,16 +103,16 @@ The configurable path: pick your own namespace, replica count, image, ServiceMon
 
 ```bash
 helm install ilm-operator oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator \
-  --version 1.0.0 \
+  --version 1.2.0 \
   --namespace ilm-system --create-namespace
 ```
 
 To review or change the defaults first:
 
 ```bash
-helm show values oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator --version 1.0.0 > values.yaml
+helm show values oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator --version 1.2.0 > values.yaml
 helm install ilm-operator oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator \
-  --version 1.0.0 -f values.yaml \
+  --version 1.2.0 -f values.yaml \
   --namespace ilm-system --create-namespace
 ```
 
@@ -124,7 +124,7 @@ The simplest path — one self-contained manifest carrying the `ilm-operator-sys
 
 ```bash
 kubectl apply --server-side -f \
-  https://github.com/OmniTrustILM/operator/releases/download/v1.0.0/ilm-operator.yaml
+  https://github.com/OmniTrustILM/operator/releases/download/v1.2.0/ilm-operator.yaml
 ```
 
 Use `--server-side`: the `Platform` CRD is large, and a client-side apply hits the last-applied-annotation size limit. For CRD-first or GitOps installs, apply `ilm-operator.crds.yaml` (the three CRDs only) from the same release first. Other versions are listed on the [releases page](https://github.com/OmniTrustILM/operator/releases), and each release also publishes `checksums.txt` and cosign signatures so you can verify what you downloaded.

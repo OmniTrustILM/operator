@@ -108,7 +108,7 @@ commit on `main`: the pinned tag keeps serving the broken page. The only remedy 
 a **patch tag** (step 10). So prove the set builds while a tag can still be moved — that is, while
 it does not exist yet.
 
-Two checks, in order. First the link rule: within the synced set only relative links that stay
+Three checks, in order. First the link rule: within the synced set only relative links that stay
 inside `docs/site/` — one level deep — are legal (`./upgrading.md` or
 `./custom-resources/platform.md` from a top-level page, `../installation.md` or `./platform.md`
 from a CR guide, `#anchor`), because a relative link that leaves the set resolves on GitHub and
@@ -171,6 +171,14 @@ overwrites it.
 One warning is expected and harmless — *"Cannot infer the update date for some files, as they are
 not tracked by git"* — because the pre-flight copies are untracked in the site checkout.
 
+Last, the absolute links to the site itself. The two checks above skip them, so a page that moved
+on the site goes unnoticed. List them and confirm that each page and anchor exists on the
+documentation branch this release publishes with:
+
+```bash
+grep -rhoE 'https://docs\.otilm\.com/docs/[^) "]+' docs/site | sort -u
+```
+
 Restore the site checkout **byte-identical** when you are done — the pre-flight must leave no
 trace:
 
@@ -211,7 +219,16 @@ The flip itself is an ordinary PR to `main`, not part of the release branch:
    bundle while it was a preview. `docs/site/` is the canonical source for every end-user fact;
    `docs/versions.md` and `docs/upgrades.md` are stubs that redirect there, so do not add or
    correct facts in them.
-5. `make test` — the BOM tests, the samples specs and the golden renders all move with this.
+5. Set the operator release you are about to tag in the install commands of
+   [docs/site/installation.md](site/installation.md): `--version X.Y.Z` in the Helm commands and
+   `vX.Y.Z` in the release-manifest URL. The documentation site publishes this page from the tag,
+   so a version left behind here stays on the site until the next release. List every place with:
+
+   ```bash
+   grep -nE -- '--version [0-9]|operator/releases/download/v[0-9]' docs/site/installation.md
+   ```
+
+6. `make test` — the BOM tests, the samples specs and the golden renders all move with this.
 
 Merge that PR to `main` and let CI go green before cutting the release branch.
 
@@ -477,7 +494,7 @@ kind delete cluster --name ilm-release-check
 The user guide under `docs/site/` is synced into https://docs.otilm.com by
 `docusaurus-plugin-remote-content` at an immutable ref. Move it to this release:
 
-1. In `OmniTrustILM/documentation`, open `docusaurus.config.js` and set
+1. In `OmniTrustILM/documentation`, open `src/data/versions.mjs` and set
    `operatorDocsRef` to the tag you just pushed (`vX.Y.Z`) and `operatorVersion` to
    `X.Y.Z`.
 2. Run `yarn docusaurus download-remote-operator-docs` and

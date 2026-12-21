@@ -416,7 +416,7 @@ var images2210 = func() map[string]Image {
 	m[componentKeycloakTheme] = Image{Name: componentKeycloakTheme, Tag: "0.1.5"}
 	m[ComponentProxy] = Image{Name: "proxy", Tag: "1.0.2"}
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}
-	// The sidecar's Entra ID settings need 1.0.3, the first release that reads
+	// Workload and managed identity for the sidecar need 1.0.3, the first release that reads
 	// BROKER_AZURE_CREDENTIAL_TYPE.
 	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.3", Repository: "ilm-private"}
 	return m
