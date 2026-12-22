@@ -16,8 +16,8 @@
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
 #   - The upstream operators: CloudNativePG, RabbitMQ Cluster + Messaging Topology, and the
-#     Keycloak Operator. The Keycloak Operator 26.8.1 supplies the 26.8.1 server image MCP
-#     needs. Install commands: docs/site/installation.md, "Upstream operator prerequisites".
+#     Keycloak Operator. The Keycloak Operator 26.8.4 supplies the 26.8.4 server image; MCP
+#     needs 26.8.1 or later. Install commands: docs/site/installation.md, "Upstream operator prerequisites".
 #   - A route from MCP clients to https://<hostName>/mcp, with a certificate they trust: an edge
 #     (platform_edge_*.yaml, platform_gatewayapi.yaml) or your own ingress to the api-gateway
 #     Service.
@@ -68,7 +68,7 @@ spec:
     mode: managed                   # MCP's Keycloak objects are provisioned through the admin API
     realm: ilm
     managed:
-      instances: 1                  # version omitted: the Keycloak Operator's default image is the 26.8.1 MCP needs
+      instances: 1                  # version omitted: the Keycloak Operator's default image is 26.8.4, new enough for MCP
   mcp:
     enabled: true
     # access: read-only             # read-only (default) | read-write | full — the tools MCP offers

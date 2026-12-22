@@ -17,7 +17,7 @@ This operator build ships the following tested bundles. Each bundle pins, for on
 
 | Platform version | PostgreSQL | RabbitMQ | Keycloak |
 | ---------------- | ---------- | -------- | -------- |
-| **2.21.0** (default) | 18 | 4.3.1 | 26.8.1 |
+| **2.21.0** (default) | 18 | 4.3.1 | 26.8.4 |
 | 2.20.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.19.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.18.0 | 18 | 4.3.1 | 26.6.3 |
@@ -130,9 +130,11 @@ An operator update leaves a RabbitMQ platform unchanged. For a platform with `me
 
 ## Upgrading managed Keycloak
 
-The prerequisite installer deploys Keycloak Operator **26.8.1**. When `keycloak.managed.version` is omitted, the upstream operator selects its matching **26.8.1** server image. Upgrading that prerequisite therefore also upgrades Keycloak instances that use its default image. An explicit `keycloak.managed.version` remains unchanged; the historical engine versions in the bundle table above are unchanged too.
+The prerequisite installer deploys Keycloak Operator **26.8.4**. When `keycloak.managed.version` is omitted, the upstream operator selects its matching **26.8.4** server image. Upgrading that prerequisite therefore also upgrades Keycloak instances that use its default image. An explicit `keycloak.managed.version` remains unchanged; the historical engine versions in the bundle table above are unchanged too.
 
 Back up the Keycloak database and review the [Keycloak upgrade guide](https://www.keycloak.org/docs/latest/upgrading/index.html) before upgrading a running installation. Keep the Keycloak server and upstream operator versions aligned, following the [upstream operator upgrade procedure](https://www.keycloak.org/operator/installation#_upgrading_an_operator).
+
+From Keycloak 26.8.2, the Admin REST API accepts only access tokens with the `kc-admin-api` client scope. The upgrade adds the scope to every realm and assigns it to Keycloak's own admin clients, which the ILM operator uses. If you call the Admin REST API with a client or service account of your own, assign `kc-admin-api` to that client after the upgrade; otherwise its calls answer 401.
 
 Apply the updated [upstream operator prerequisites](./installation.md#upstream-operator-prerequisites). The installer keeps the operator in `keycloak`, installs all four upstream CRDs and replaces its older custom cluster-wide grants with upstream RBAC. Do not delete the Keycloak CRDs during an upgrade: deleting them also deletes the existing Keycloak custom resources.
 

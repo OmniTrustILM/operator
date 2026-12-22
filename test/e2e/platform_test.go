@@ -1247,7 +1247,7 @@ func platformManagedKeycloakSpecs() {
 				Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 			}
 			Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-				"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+				"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 			By("ensuring the Keycloak Operator namespace exists (the Platform runs here)")
 			// InstallKeycloakOperator creates it, but when the operator was pre-installed (skip
@@ -2059,7 +2059,7 @@ func platformManagedMCPSpecs() {
 				Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 			}
 			Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-				"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+				"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 			By("ensuring the Keycloak Operator namespace exists and holds no leftover Platform")
 			Expect(utils.CreateNamespaceIdempotent(ns)).To(Succeed(), "Failed to ensure Keycloak Operator namespace")
@@ -2126,7 +2126,7 @@ func platformManagedMCPSpecs() {
 			// realm, whose ilm client carries the Username and Groups mappers MCP's ilm-mcp-upstream
 			// scope copies. The edge is omitted, as the probes reach Kong in-cluster, and
 			// common.hostName is the public host MCP needs. Leaving keycloak.managed.version unset keeps
-			// the Keycloak Operator's default image, the 26.8.1 that MCP needs. MCP starts off, with the
+			// the Keycloak Operator's default image, 26.8.4, which MCP supports. MCP starts off, with the
 			// development image tag already set, so that turning it on changes spec.mcp.enabled alone.
 			platformYAML := fmt.Sprintf(`
 apiVersion: otilm.com/v1alpha1
@@ -3108,7 +3108,7 @@ func platformFullManagedSpecs() {
 				Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 			}
 			Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-				"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+				"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 			By("ensuring the Keycloak Operator namespace exists (the Platform runs here)")
 			Expect(utils.CreateNamespaceIdempotent(ns)).
@@ -3872,7 +3872,7 @@ func setupMatrixBlock(ns string) matrixUpstreamOperators {
 		Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 	}
 	Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-		"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+		"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 	By("ensuring the Keycloak Operator namespace + draining any leftover Platform/workloads")
 	Expect(utils.CreateNamespaceIdempotent(ns)).To(Succeed(), "Failed to ensure Keycloak Operator namespace")

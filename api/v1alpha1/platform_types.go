@@ -1538,15 +1538,15 @@ const (
 // sibling sub-trees the MCPSpec rule cannot see.
 // +kubebuilder:validation:XValidation:rule="!has(self.mcp) || !has(self.mcp.enabled) || !self.mcp.enabled || (has(self.edge) && has(self.edge.enabled) && self.edge.enabled && has(self.edge.host) && self.edge.host.size() > 0) || (has(self.common) && has(self.common.hostName) && self.common.hostName.size() > 0)",message="mcp.enabled needs a public host: set common.hostName, or edge.host on an enabled edge"
 //
-// Another cross-field rule keeps a PINNED managed Keycloak at 26.8.1 or later, the release both
-// install paths run. An unpinned version is not checked: the Keycloak Operator prerequisite
-// supplies its own matching 26.8.1 server image. External identity is not checked either, because
+// Another cross-field rule keeps a PINNED managed Keycloak at 26.8.1 or later, the oldest release
+// MCP was tested on. An unpinned version is not checked: the Keycloak Operator prerequisite
+// supplies its own matching server image. External identity is not checked either, because
 // it puts nothing in that Keycloak. The rule lives here because keycloak.managed.version is in a
 // sibling sub-tree the MCPSpec rule cannot see. The version is a Keycloak image tag, so the
 // pattern accepts 26.8.1 to 26.8.99, 26.9 and later 26.x, and 27 to 99, each optionally followed
 // by a tag suffix such as the -0 of 26.8.1-0. A tag that cannot be shown to be 26.8.1 or later is
 // rejected: one that names no patch of 26.8, or that is not a version at all, such as latest.
-// +kubebuilder:validation:XValidation:rule="!has(self.mcp) || !has(self.mcp.enabled) || !self.mcp.enabled || (has(self.mcp.identity) && self.mcp.identity.mode == 'external') || !has(self.keycloak) || !has(self.keycloak.managed) || !has(self.keycloak.managed.version) || self.keycloak.managed.version.size() == 0 || self.keycloak.managed.version.matches('^(26[.]8[.][1-9][0-9]?|26[.](9|[1-9][0-9]+)|(2[7-9]|[3-9][0-9]))([.-].*)?$')",message="mcp.enabled requires keycloak.managed.version 26.8.1 or later (the release both install paths run)"
+// +kubebuilder:validation:XValidation:rule="!has(self.mcp) || !has(self.mcp.enabled) || !self.mcp.enabled || (has(self.mcp.identity) && self.mcp.identity.mode == 'external') || !has(self.keycloak) || !has(self.keycloak.managed) || !has(self.keycloak.managed.version) || self.keycloak.managed.version.size() == 0 || self.keycloak.managed.version.matches('^(26[.]8[.][1-9][0-9]?|26[.](9|[1-9][0-9]+)|(2[7-9]|[3-9][0-9]))([.-].*)?$')",message="mcp.enabled requires keycloak.managed.version 26.8.1 or later"
 //
 // A further cross-field rule keeps external identity off the platform's own Keycloak. With a MANAGED
 // Keycloak, that Keycloak is served under https://<host>/kc/ on the platform's public host, the host

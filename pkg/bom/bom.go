@@ -135,9 +135,9 @@ const (
 // dedup of today's data, not a promise of cross-version alignment.
 const keycloakVersion2663 = "26.6.3"
 
-// keycloakVersion2681 is the Keycloak server version that Keycloak Operator 26.8.1, the version the
+// keycloakVersion2684 is the Keycloak server version that Keycloak Operator 26.8.4, the version the
 // prerequisite installer deploys, selects when a managed Keycloak pins none.
-const keycloakVersion2681 = "26.8.1"
+const keycloakVersion2684 = "26.8.4"
 
 // Image is the per-component image coordinates from a bundle. Repository is set only
 // for components published outside the default repository (e.g. ilm-private) — empty
@@ -300,7 +300,7 @@ var bundles = map[string]Bundle{
 		CoreStartupFailureThreshold: 180,
 	},
 	// 2.21.0 — the operator's DEFAULT and newest RELEASED bundle. It is the 2.20.0 bundle with the
-	// images2210 image set, the Keycloak 26.8.1 pin and quorum queues (messagingTopology2210). The
+	// images2210 image set, the Keycloak 26.8.4 pin and quorum queues (messagingTopology2210). The
 	// wiring is 2.20.0's: every variable Core 2.21.0 adds has an in-image default.
 	version2210: {
 		Components:      images2210,
@@ -310,7 +310,7 @@ var bundles = map[string]Bundle{
 		Released:        true,
 		RabbitMQVersion: "4.3.1",
 		CNPGVersion:     "18",
-		KeycloakVersion: keycloakVersion2681,
+		KeycloakVersion: keycloakVersion2684,
 		// 2.20.0's budget of about 30 minutes: Core 2.21.0's migrations build indexes that block
 		// writes on certificate and other large tables.
 		CoreStartupFailureThreshold: 180,
@@ -327,7 +327,7 @@ var bundles = map[string]Bundle{
 		Released:        false,
 		RabbitMQVersion: "4.3.1",
 		CNPGVersion:     "18",
-		KeycloakVersion: keycloakVersion2681,
+		KeycloakVersion: keycloakVersion2684,
 		// The 2.21.0 Core's migration budget, which this bundle still runs.
 		CoreStartupFailureThreshold: 180,
 	},
