@@ -69,7 +69,7 @@ kubectl apply -f \
 kubectl apply -f \
   https://github.com/rabbitmq/messaging-topology-operator/releases/download/v1.19.2/messaging-topology-operator-with-certmanager.yaml
 
-# Keycloak Operator 26.8.1 — watch all namespaces from the existing 'keycloak' namespace.
+# Keycloak Operator 26.8.4 — watch all namespaces from the existing 'keycloak' namespace.
 kubectl create namespace keycloak --dry-run=client -o yaml | kubectl apply -f -
 mkdir -p keycloak-operator
 cat >keycloak-operator/kustomization.yaml <<'EOF'
@@ -77,7 +77,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: keycloak
 resources:
-  - https://github.com/keycloak/keycloak-k8s-resources/kubernetes/cluster-wide?ref=26.8.1
+  - https://github.com/keycloak/keycloak-k8s-resources/kubernetes/cluster-wide?ref=26.8.4
 EOF
 kubectl apply --server-side -k keycloak-operator
 kubectl rollout status deployment/keycloak-operator -n keycloak --timeout=5m
@@ -86,7 +86,7 @@ kubectl rollout status deployment/keycloak-operator -n keycloak --timeout=5m
 </details>
 
 :::warning[Managed Keycloak needs a watching Keycloak Operator]
-The installer uses Keycloak Operator **26.8.1** and its upstream cluster-wide manifests, keeping the operator in the `keycloak` namespace so it can serve a platform in any namespace. All four upstream CRDs are installed: `Keycloak`, `KeycloakRealmImport`, `KeycloakOIDCClient`, and `KeycloakSAMLClient`. ILM uses the first two; the client CRDs are required by the upstream operator's additional controllers. Keycloak describes cluster-wide operation as preview and supports a matching Keycloak server version per operator. See the [Keycloak Operator installation guide](https://www.keycloak.org/operator/installation).
+The installer uses Keycloak Operator **26.8.4** and its upstream cluster-wide manifests, keeping the operator in the `keycloak` namespace so it can serve a platform in any namespace. All four upstream CRDs are installed: `Keycloak`, `KeycloakRealmImport`, `KeycloakOIDCClient`, and `KeycloakSAMLClient`. ILM uses the first two; the client CRDs are required by the upstream operator's additional controllers. Keycloak describes cluster-wide operation as preview and supports a matching Keycloak server version per operator. See the [Keycloak Operator installation guide](https://www.keycloak.org/operator/installation).
 :::
 
 :::tip[A first run without cert-manager]
@@ -103,16 +103,16 @@ The configurable path: pick your own namespace, replica count, image, ServiceMon
 
 ```bash
 helm install ilm-operator oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator \
-  --version 1.0.0 \
+  --version 1.2.0 \
   --namespace ilm-system --create-namespace
 ```
 
 To review or change the defaults first:
 
 ```bash
-helm show values oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator --version 1.0.0 > values.yaml
+helm show values oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator --version 1.2.0 > values.yaml
 helm install ilm-operator oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator \
-  --version 1.0.0 -f values.yaml \
+  --version 1.2.0 -f values.yaml \
   --namespace ilm-system --create-namespace
 ```
 
@@ -124,7 +124,7 @@ The simplest path — one self-contained manifest carrying the `ilm-operator-sys
 
 ```bash
 kubectl apply --server-side -f \
-  https://github.com/OmniTrustILM/operator/releases/download/v1.0.0/ilm-operator.yaml
+  https://github.com/OmniTrustILM/operator/releases/download/v1.2.0/ilm-operator.yaml
 ```
 
 Use `--server-side`: the `Platform` CRD is large, and a client-side apply hits the last-applied-annotation size limit. For CRD-first or GitOps installs, apply `ilm-operator.crds.yaml` (the three CRDs only) from the same release first. Other versions are listed on the [releases page](https://github.com/OmniTrustILM/operator/releases), and each release also publishes `checksums.txt` and cosign signatures so you can verify what you downloaded.

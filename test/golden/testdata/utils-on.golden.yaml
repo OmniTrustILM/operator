@@ -20,7 +20,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: api-gateway
         app.kubernetes.io/instance: ilm
@@ -52,7 +52,7 @@ spec:
           value: request-transformer,cors,file-log,response-transformer,post-function
         - name: KONG_LOG_LEVEL
           value: info
-        image: hub.omnitrustregistry.com/ilm/kong:3.9.1
+        image: hub.omnitrustregistry.com/ilm/kong:3.9.5
         imagePullPolicy: IfNotPresent
         name: api-gateway
         ports:
@@ -134,7 +134,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: auth
         app.kubernetes.io/instance: ilm
@@ -235,7 +235,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: auth-opa-policies
         app.kubernetes.io/instance: ilm
@@ -244,7 +244,7 @@ spec:
         app.kubernetes.io/part-of: ilm
     spec:
       containers:
-      - image: hub.omnitrustregistry.com/ilm/auth-opa-policies:1.4.1
+      - image: hub.omnitrustregistry.com/ilm/auth-opa-policies:1.4.2
         imagePullPolicy: IfNotPresent
         name: auth-opa-policies
         ports:
@@ -316,7 +316,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: core
         app.kubernetes.io/instance: ilm
@@ -332,7 +332,7 @@ spec:
         - --set=services.nginx.url=http://auth-opa-policies:8080
         - --set=bundles.nginx.service=nginx
         - --set=bundles.nginx.resource=bundles/bundle.tar.gz
-        image: hub.omnitrustregistry.com/ilm/opa:1.10.0-static
+        image: hub.omnitrustregistry.com/ilm/opa:1.23.3-static
         imagePullPolicy: IfNotPresent
         name: auth-opa
         ports:
@@ -438,7 +438,7 @@ spec:
             configMapKeyRef:
               key: messaging.amqp.port
               name: messaging-configmap
-        image: hub.omnitrustregistry.com/ilm/core:2.20.0
+        image: hub.omnitrustregistry.com/ilm/core:2.21.0
         imagePullPolicy: IfNotPresent
         lifecycle:
           postStart:
@@ -495,7 +495,7 @@ spec:
           value: messaging-service
         - name: MQ_WAIT_PORT
           value: "5672"
-        image: hub.omnitrustregistry.com/ilm/curl:8.16.0
+        image: hub.omnitrustregistry.com/ilm/curl:8.24.0
         imagePullPolicy: IfNotPresent
         name: wait-for-auth
         resources: {}
@@ -548,7 +548,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: fe-administrator
         app.kubernetes.io/instance: ilm
@@ -557,7 +557,7 @@ spec:
         app.kubernetes.io/part-of: ilm
     spec:
       containers:
-      - image: hub.omnitrustregistry.com/ilm/frontend-administrator:2.20.0
+      - image: hub.omnitrustregistry.com/ilm/frontend-administrator:2.21.0
         imagePullPolicy: IfNotPresent
         name: fe-administrator
         ports:
@@ -637,7 +637,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: scheduler
         app.kubernetes.io/instance: ilm
@@ -685,7 +685,7 @@ spec:
             configMapKeyRef:
               key: messaging.amqp.port
               name: messaging-configmap
-        image: hub.omnitrustregistry.com/ilm/scheduler:1.2.0
+        image: hub.omnitrustregistry.com/ilm/scheduler:1.3.0
         imagePullPolicy: IfNotPresent
         name: scheduler
         ports:
@@ -734,7 +734,7 @@ spec:
           value: messaging-service
         - name: MQ_WAIT_PORT
           value: "5672"
-        image: hub.omnitrustregistry.com/ilm/curl:8.16.0
+        image: hub.omnitrustregistry.com/ilm/curl:8.24.0
         imagePullPolicy: IfNotPresent
         name: wait-for-messaging-service
         resources: {}
@@ -780,7 +780,7 @@ spec:
   template:
     metadata:
       annotations:
-        otilm.com/platform-version: 2.20.0
+        otilm.com/platform-version: 2.21.0
       labels:
         app.kubernetes.io/component: utils
         app.kubernetes.io/instance: ilm

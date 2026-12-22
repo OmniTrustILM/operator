@@ -9,13 +9,8 @@
 # not matter, so this sample has no keycloak block, and it uses an external database and broker,
 # as platform_minimal_external.yaml does.
 #
-# PLATFORM VERSION. MCP ships in the 2.21.0 bundle, a PREVIEW bundle: its platform artifacts are
-# not published yet, so it resolves only because spec.version names it. A version whose bundle
-# carries no MCP server renders nothing for it and reports MCPConfigured=False/UnsupportedVersion.
-# The 2.21.0 bundle names the mcp-server 1.0.0 image, which is not published yet; the commented
-# image override under spec.mcp selects the development build. The bundle still runs Core 2.20.0,
-# which ignores a provider's allowedDelegates, so exchangeMode delegation needs Core 2.21.0 or
-# later; this sample uses standard.
+# PLATFORM VERSION. MCP needs platform 2.21.0 or later. Earlier versions run nothing for it and
+# report MCPConfigured=False/UnsupportedVersion.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
@@ -58,7 +53,7 @@ metadata:
   name: ilm
   namespace: ilm
 spec:
-  version: "2.21.0"                 # a preview bundle that carries the MCP server
+  version: "2.21.0"                 # a bundle that carries the MCP server
   common:
     hostName: ilm.example.com       # the public host: MCP's resource URL, https://<hostName>/mcp, is built from it
     # MCP gets Core's trusted CA bundle and outbound proxy from here. Use them for a provider behind a
@@ -105,7 +100,7 @@ spec:
       # authorizationScopes: []          # scopes besides requiredScope that MCP advertises to its clients
       # apiAudience: ilm                 # the audience of the exchanged token (default ilm)
     # access: read-only             # read-only (default) | read-write | full — the tools MCP offers
-    # image: { tag: develop-latest }  # the development build, until the bundle's mcp-server:1.0.0 image is published
+    # image: { tag: develop-latest }  # the development build instead of the bundle's mcp-server:1.0.0
     # env:                          # the browser origins and the signature algorithms have no field: set them here
     #   - { name: ILM_MCP_SECURITY_ALLOWED_ORIGINS, value: "https://app.example.com" }   # default: none
     #   - { name: ILM_MCP_SECURITY_JWS_ALGORITHMS, value: "RS256,ES256" }                # default: RS256

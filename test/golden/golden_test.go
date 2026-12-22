@@ -72,11 +72,12 @@ const (
 	docSeparator = "---\n"
 	// version2190 pins a variant to the 2.19.0 bundle.
 	version2190 = "2.19.0"
-	// version2200 pins a variant to the 2.20.0 bundle — the default bundle, pinned here
-	// explicitly so the variant is stable across future default moves.
+	// version2200 pins a variant to the 2.20.0 bundle.
 	version2200 = "2.20.0"
-	// version2210 pins a variant to the 2.21.0 preview bundle.
+	// version2210 pins a variant to the 2.21.0 bundle.
 	version2210 = "2.21.0"
+	// version2220 pins a variant to the 2.22.0 preview bundle.
+	version2220 = "2.22.0"
 	// hostName is the public host name of the variants that need one.
 	hostName = "ilm.example.com"
 )
@@ -183,6 +184,7 @@ func variants() []variant {
 		version2190Variant(),
 		version2200Variant(),
 		version2210Variant(),
+		version2220Variant(),
 		timeQualityVariant(),
 		coreInstanceIDVariant(),
 		coreStatefulSetVariant(),
@@ -262,9 +264,7 @@ func utilsOnVariant() variant {
 
 // mcpOnVariant: the MCP server enabled on a managed Keycloak behind a public host — the setup the
 // CRD's validation requires — so its Deployment/Service/ServiceAccount must be PRESENT, carrying
-// the delegation-mode environment. It pins the 2.21.0 preview bundle, which spec.version "develop"
-// resolves to on a development build: the controller resolves that alias before rendering, so the
-// builders only ever see the concrete version.
+// the delegation-mode environment. It pins the 2.21.0 bundle, the first that carries the MCP server.
 func mcpOnVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Version = version2210
@@ -442,12 +442,20 @@ func version2200Variant() variant {
 	return variant{name: "version-2200", platform: platformFor(spec)}
 }
 
-// version2210Variant: version2200Variant's CR pinned to the 2.21.0 preview bundle instead. Its diff
+// version2210Variant: version2200Variant's CR pinned to the 2.21.0 bundle instead. Its diff
 // against version-2200's golden is the whole rendered delta of the 2.21.0 bundle for that CR.
 func version2210Variant() variant {
 	p := version2200Variant().platform
 	p.Spec.Version = version2210
 	return variant{name: "version-2210", platform: p}
+}
+
+// version2220Variant: version2210Variant's CR pinned to the 2.22.0 preview bundle instead. Its diff
+// against version-2210's golden is the whole rendered delta of the 2.22.0 bundle for that CR.
+func version2220Variant() variant {
+	p := version2210Variant().platform
+	p.Spec.Version = version2220
+	return variant{name: "version-2220", platform: p}
 }
 
 // timeQualityVariant: the 2.19.0 platform with BOTH time-quality controls on — Core's
@@ -532,7 +540,7 @@ func managedMessagingVariant() variant {
 	return variant{name: "managed-messaging", platform: platformFor(managedMessagingSpec())}
 }
 
-// managedMessaging2210Variant: managedMessagingVariant's CR on the 2.21.0 preview bundle. Its diff
+// managedMessaging2210Variant: managedMessagingVariant's CR on the 2.21.0 bundle. Its diff
 // against managed-messaging's golden is the 2.21.0 bundle's managed-broker delta.
 func managedMessaging2210Variant() variant {
 	spec := managedMessagingSpec()

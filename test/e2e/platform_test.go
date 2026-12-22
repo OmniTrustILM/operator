@@ -945,7 +945,7 @@ spec:
 			By("listing every topology CR the operator should have rendered")
 			// metadata.name of each rendered topology CR (see managed_messaging.go's naming).
 			// This Platform pins NO spec.version and NO virtualHost, so it runs the operator's
-			// DEFAULT bundle — 2.20.0, whose "/" virtual host scopes every VHOST-BOUND CR name
+			// DEFAULT bundle, whose "/" virtual host scopes every VHOST-BOUND CR name
 			// with "-default" (verified: topologyScope("/") == "-default"; only the legacy
 			// "czertainly" vhost and a user-pinned one render unscoped). Users are deliberately
 			// NOT vhost-scoped (broker users are cluster-global); Permissions ARE.
@@ -1247,7 +1247,7 @@ func platformManagedKeycloakSpecs() {
 				Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 			}
 			Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-				"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+				"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 			By("ensuring the Keycloak Operator namespace exists (the Platform runs here)")
 			// InstallKeycloakOperator creates it, but when the operator was pre-installed (skip
@@ -1788,15 +1788,14 @@ func getPlatformPhaseInNS(ns, name string) string {
 //
 // VERSION. spec.version is "develop". The operator image this suite builds is a development build (the
 // Dockerfile's default VERSION=dev), so develop resolves to the newest bundle the build carries: the
-// 2.21.0 preview, the first one with the MCP server. That bundle names the mcp-server:1.0.0 image,
-// which is not published yet, so the Platform overrides the MCP image tag with develop-latest. The
-// block asserts the resolution itself, so a build that does not resolve develop fails there and not as
+// next release's preview. The Platform overrides the MCP image tag with develop-latest, the development
+// build. The block asserts the resolution itself, so a build that does not resolve develop fails there and not as
 // a timeout further on.
 //
 // SCOPE. The block shows that what MCP needs from Keycloak and Kong is in place and works: the
 // features run, the realm objects exist, ilm-mcp authenticates with the relayed secret, and Kong
 // routes the discovery path and challenges an anonymous request. It does not sign a user in,
-// exchange a token or call Core. Core runs the bundle's 2.20.0 image and, as in the managed-Keycloak
+// exchange a token or call Core. Core runs the bundle's image and, as in the managed-Keycloak
 // block, messaging points at a dummy external broker, so Core is not expected to become Ready here.
 // The delegated calls from MCP to Core are therefore out of scope. The external identity phase goes no
 // further: its provider does not exist, so it shows what the operator renders, prunes and reports, and
@@ -2059,7 +2058,7 @@ func platformManagedMCPSpecs() {
 				Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 			}
 			Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-				"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+				"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 			By("ensuring the Keycloak Operator namespace exists and holds no leftover Platform")
 			Expect(utils.CreateNamespaceIdempotent(ns)).To(Succeed(), "Failed to ensure Keycloak Operator namespace")
@@ -2126,7 +2125,7 @@ func platformManagedMCPSpecs() {
 			// realm, whose ilm client carries the Username and Groups mappers MCP's ilm-mcp-upstream
 			// scope copies. The edge is omitted, as the probes reach Kong in-cluster, and
 			// common.hostName is the public host MCP needs. Leaving keycloak.managed.version unset keeps
-			// the Keycloak Operator's default image, the 26.8.1 that MCP needs. MCP starts off, with the
+			// the Keycloak Operator's default image. MCP starts off, with the
 			// development image tag already set, so that turning it on changes spec.mcp.enabled alone.
 			platformYAML := fmt.Sprintf(`
 apiVersion: otilm.com/v1alpha1
@@ -3108,7 +3107,7 @@ func platformFullManagedSpecs() {
 				Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 			}
 			Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-				"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+				"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 			By("ensuring the Keycloak Operator namespace exists (the Platform runs here)")
 			Expect(utils.CreateNamespaceIdempotent(ns)).
@@ -3622,7 +3621,7 @@ done
 			// bundled provisioning-rabbitmq Deployment, wired to the managed RabbitMQ provisioner/proxy
 			// users (defaulted from the Topology Secrets) + its bootstrap Secret, with Core's
 			// PROVISIONING_API_URL pointing at its in-cluster Service. This block pins no
-			// spec.version, so it runs the operator's default bundle (2.20.0), which pins the
+			// spec.version, so it runs the operator's default bundle, which pins the
 			// provisioning image to the released 1.0.0 tag, so the pod actually PULLS and RUNS: we therefore assert the workload reaches Available, not merely that it
 			// schedules. We also keep the operator-side contract checks: the Deployment is rendered
 			// and the bootstrap Secret is consumed by reference (never inlined).
@@ -3872,7 +3871,7 @@ func setupMatrixBlock(ns string) matrixUpstreamOperators {
 		Expect(utils.InstallKeycloakOperator()).To(Succeed(), "Failed to install Keycloak Operator")
 	}
 	Expect(utils.IsKeycloakOperatorCRDsInstalled()).To(BeTrue(),
-		"Keycloak Operator requires all four 26.8.1 CRDs; update pre-existing installations before running this suite")
+		"Keycloak Operator requires all four 26.8.4 CRDs; update pre-existing installations before running this suite")
 
 	By("ensuring the Keycloak Operator namespace + draining any leftover Platform/workloads")
 	Expect(utils.CreateNamespaceIdempotent(ns)).To(Succeed(), "Failed to ensure Keycloak Operator namespace")
@@ -4249,14 +4248,13 @@ spec:
 }
 
 // platformVersionMatrixPreviewSpecs registers the FRESH-INSTALL half of the version-matrix e2e:
-// a brand-new managed Platform pinned to 2.20.0 comes up on the 2.20.0 contract — core:2.20.0
+// a brand-new managed Platform pinned to 2.21.0 comes up on the 2.21.0 contract — core:2.21.0
 // (plus the auth/scheduler images of that bundle, each actually rolled out), the
 // LOGGING_LEVEL_COM_OTILM env, and, read back THROUGH the Messaging Topology Operator, the
 // default "/" vhost, the ilm / ilm-proxy exchanges and the provider.status-poll and
-// provider.discovery-work queues. It is the EXPLICITLY PINNED fresh install: 2.20.0 is the
-// operator's default, so this block proves that naming the version outright (the GitOps form) resolves and reports the
-// same contract a version-less install lands on — a distinct path from the default install the
-// managed blocks cover, and from an upgrade of a live platform
+// provider.discovery-work queues, declared quorum. It proves that an explicitly pinned version
+// resolves and reports the same contract a version-less install lands on — a distinct path from the
+// default install the managed blocks cover, and from an upgrade of a live platform
 // (platformVersionMatrixUpgradeSpecs and platformVersionMatrixMigrationSpecs cover that half).
 //
 // Labelled "matrix-preview" so CI runs it in its OWN job on its OWN fresh cluster, in parallel
@@ -4266,7 +4264,7 @@ spec:
 // FULL block it runs in the Keycloak Operator's namespace (managed Keycloak is namespace-scoped)
 // and installs its own upstream operators in BeforeAll.
 func platformVersionMatrixPreviewSpecs() {
-	Context("Platform VERSION MATRIX — fresh managed 2.20.0 install, EXPLICITLY PINNED (core:2.20.0, vhost /, ilm exchanges, provider.discovery-work)",
+	Context("Platform VERSION MATRIX — fresh managed 2.21.0 install, EXPLICITLY PINNED (core:2.21.0, vhost /, ilm exchanges, quorum queues)",
 		Ordered, Label("managed", "matrix", "matrix-preview"), func() {
 			ns := utils.KeycloakOperatorNamespace
 			var ops matrixUpstreamOperators
@@ -4277,11 +4275,11 @@ func platformVersionMatrixPreviewSpecs() {
 
 			AfterEach(func() { dumpMatrixDiagnosticsOnFailure(ns, previewPlatformName) })
 
-			It("deploys a FRESH managed 2.20.0 Platform that reaches Available (core:2.20.0, vhost /, ilm exchanges, provider.discovery-work)", func() {
-				By("creating a FRESH managed Platform with spec.version pinned explicitly to 2.20.0")
+			It("deploys a FRESH managed 2.21.0 Platform that reaches Available (core:2.21.0, vhost /, ilm exchanges, quorum queues)", func() {
+				By("creating a FRESH managed Platform with spec.version pinned explicitly to 2.21.0")
 				// The same shape as the upgrade block's CR — managed database + messaging + Keycloak,
 				// edge enabled with an internal (cert-manager) issuer, small footprint — with its own
-				// names and NO spec.messaging.virtualHost, so the vhost comes from the 2.20.0 bundle
+				// names and NO spec.messaging.virtualHost, so the vhost comes from the 2.21.0 bundle
 				// ("/") rather than the 2.18.0 "czertainly" the upgrade block's CR pins. It keeps the
 				// CRD-default Retain policy, so its managed CRs are swept by the block teardown.
 				platformYAML := fmt.Sprintf(`
@@ -4291,7 +4289,7 @@ metadata:
   name: %s
   namespace: %s
 spec:
-  version: "2.20.0"
+  version: "2.21.0"
   database:
     mode: managed
     managed:
@@ -4322,19 +4320,19 @@ spec:
 				tmpFile := writeTempYAML(platformYAML)
 				defer func() { _ = os.Remove(tmpFile) }()
 				_, err := utils.Run(exec.Command("kubectl", "apply", "-f", tmpFile))
-				Expect(err).NotTo(HaveOccurred(), "Failed to apply the 2.20.0 managed Platform")
+				Expect(err).NotTo(HaveOccurred(), "Failed to apply the 2.21.0 managed Platform")
 
-				By("waiting for Available=True with observedVersion 2.20.0 (the full 2.20.0 stack converges)")
+				By("waiting for Available=True with observedVersion 2.21.0 (the full 2.21.0 stack converges)")
 				Eventually(func(g Gomega) {
 					ver, _ := utils.Run(exec.Command("kubectl", "get", "platform", previewPlatformName, "-n", ns,
 						"-o", "jsonpath={.status.observedVersion}"))
-					g.Expect(strings.TrimSpace(ver)).To(Equal("2.20.0"), "observedVersion pins the explicitly requested version")
+					g.Expect(strings.TrimSpace(ver)).To(Equal("2.21.0"), "observedVersion pins the explicitly requested version")
 					avail, _ := utils.Run(exec.Command("kubectl", "get", "platform", previewPlatformName, "-n", ns,
 						"-o", `jsonpath={.status.conditions[?(@.type=="Available")].status}`))
-					g.Expect(strings.TrimSpace(avail)).To(Equal(conditionStatusTrue), "the 2.20.0 platform must reach Available")
+					g.Expect(strings.TrimSpace(avail)).To(Equal(conditionStatusTrue), "the 2.21.0 platform must reach Available")
 				}, 20*time.Minute, 15*time.Second).Should(Succeed())
 
-				By("verifying the 2.20.0 image set RUNS (core:2.20.0, auth:1.8.0, scheduler:1.2.0 all Available)")
+				By("verifying the 2.21.0 image set RUNS (core:2.21.0, auth:1.8.0, scheduler:1.3.0 all Available)")
 				// Each component's Deployment and its main container share the component name (see the
 				// FULL block's read-only-root checks), so one jsonpath shape reads every image back. The
 				// rendered image alone would be satisfied by a Deployment whose pods never start — the
@@ -4342,16 +4340,16 @@ spec:
 				// would slip through — hence each component must ALSO report Available. The image is
 				// matched as an exact tag SUFFIX so no coincidental substring can satisfy it.
 				for _, c := range []struct{ dep, image string }{
-					{"core", "/core:2.20.0"},
+					{"core", "/core:2.21.0"},
 					{"auth", "/auth:1.8.0"},
-					{"scheduler", "/scheduler:1.2.0"},
+					{"scheduler", "/scheduler:1.3.0"},
 				} {
 					Eventually(func(g Gomega) {
 						img, imgErr := utils.Run(exec.Command("kubectl", "get", "deployment", c.dep, "-n", ns,
 							"-o", fmt.Sprintf(`jsonpath={.spec.template.spec.containers[?(@.name==%q)].image}`, c.dep)))
 						g.Expect(imgErr).NotTo(HaveOccurred())
 						g.Expect(strings.TrimSpace(img)).To(HaveSuffix(c.image),
-							"%s must run the 2.20.0 bundle's image", c.dep)
+							"%s must run the 2.21.0 bundle's image", c.dep)
 						g.Expect(deploymentAvailable(g, ns, c.dep)).To(BeTrue(),
 							"%s must actually roll out on that image, not merely be rendered with it", c.dep)
 					}, 10*time.Minute, 15*time.Second).Should(Succeed())
@@ -4361,14 +4359,14 @@ spec:
 				env, err := utils.Run(exec.Command("kubectl", "get", "deployment", "core", "-n", ns,
 					"-o", `jsonpath={.spec.template.spec.containers[?(@.name=="core")].env[*].name}`))
 				Expect(err).NotTo(HaveOccurred())
-				Expect(env).To(ContainSubstring("LOGGING_LEVEL_COM_OTILM"), "2.20.0 Core uses the OTILM logging env")
-				Expect(env).NotTo(ContainSubstring("LOGGING_LEVEL_COM_CZERTAINLY"), "2.20.0 Core must NOT use the pre-rebrand logging env")
+				Expect(env).To(ContainSubstring("LOGGING_LEVEL_COM_OTILM"), "2.21.0 Core uses the OTILM logging env")
+				Expect(env).NotTo(ContainSubstring("LOGGING_LEVEL_COM_CZERTAINLY"), "2.21.0 Core must NOT use the pre-rebrand logging env")
 
-				By("verifying the managed topology is the 2.20.0 one at the BROKER level (vhost /, ilm + ilm-proxy exchanges, provider.status-poll, provider.discovery-work)")
+				By("verifying the managed topology is the 2.21.0 one at the BROKER level (vhost /, ilm + ilm-proxy exchanges, provider.status-poll, provider.discovery-work, quorum)")
 				// Read the topology back THROUGH the Messaging Topology Operator: each renamed/new CR
-				// must exist AND reach Ready, i.e. the operator really applied the 2.20.0 topology to
+				// must exist AND reach Ready, i.e. the operator really applied the 2.21.0 topology to
 				// the live broker (a rejected or unappliable CR never gets there). Readiness is asserted
-				// on the CR, but the 2.20.0 CONTRACT is the broker-facing spec.name — the Kubernetes
+				// on the CR, but the 2.21.0 CONTRACT is the broker-facing spec.name — the Kubernetes
 				// metadata.name is sanitized ([a-z0-9-] only), so "provider.status-poll" and
 				// "provider_status_poll" would share the object name "...-queue-provider-status-poll"
 				// and only spec.name distinguishes them. Assert both.
@@ -4384,7 +4382,7 @@ spec:
 					g.Expect(topologyObjectReadyInNS(g, ns, "vhost", previewVhostCR)).To(BeTrue(),
 						"the Vhost CR should be accepted and reach Ready")
 					g.Expect(topologyObjectSpecName(g, ns, "vhost", previewVhostCR)).To(Equal("/"),
-						"2.20.0 provisions the default \"/\" vhost")
+						"2.21.0 provisions the default \"/\" vhost")
 					for _, ex := range []struct{ cr, brokerName string }{
 						{previewMQClusterName + "-default-exchange-ilm", "ilm"},
 						{previewMQClusterName + "-default-exchange-ilm-proxy", "ilm-proxy"},
@@ -4402,6 +4400,13 @@ spec:
 						"the 2.20.0-new provider.discovery-work Queue CR should be accepted and reach Ready")
 					g.Expect(topologyObjectSpecName(g, ns, "queue", previewDiscoveryWorkQueueCR)).To(Equal("provider.discovery-work"),
 						"the Queue CR must declare the broker-facing name \"provider.discovery-work\" verbatim (dot, not dash)")
+					for _, cr := range []string{previewStatusPollQueueCR, previewDiscoveryWorkQueueCR} {
+						queueType, typeErr := utils.Run(exec.Command("kubectl", "get", "queue.rabbitmq.com", cr,
+							"-n", ns, "-o", "jsonpath={.spec.type}"))
+						g.Expect(typeErr).NotTo(HaveOccurred())
+						g.Expect(strings.TrimSpace(queueType)).To(Equal("quorum"),
+							"Queue CR %q must be declared quorum, as every 2.21.0 queue is", cr)
+					}
 				}, 5*time.Minute, 10*time.Second).Should(Succeed())
 			})
 		})

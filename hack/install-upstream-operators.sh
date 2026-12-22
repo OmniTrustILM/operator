@@ -18,7 +18,7 @@ CERT_MANAGER_VERSION="v1.20.2"
 CNPG_VERSION="1.29.1"
 RABBITMQ_CLUSTER_VERSION="v2.21.0"
 RABBITMQ_TOPOLOGY_VERSION="v1.19.2"
-KEYCLOAK_VERSION="26.8.1"
+KEYCLOAK_VERSION="26.8.4"
 
 CERT_MANAGER_URL="https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER_VERSION}/cert-manager.yaml"
 CNPG_URL="https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml"

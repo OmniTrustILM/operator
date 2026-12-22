@@ -1,0 +1,46 @@
+# platform_2210.yaml — ILM 2.21.0 with an external database and message broker.
+#
+# 2.21.0 is the operator's default version. Pin it anyway: a later operator may move the
+# default, and the pin keeps this manifest on the version you reviewed.
+#
+# UPGRADING FROM 2.20.0
+#   - Back up PostgreSQL first. Core migrates the database, and that cannot be undone.
+#   - With a managed broker, plan a maintenance window: the operator converts its queues to
+#     quorum queues. An external broker, like the one below, is not converted.
+#   - The optional MCP server (spec.mcp) becomes available. It is off by default.
+#   See docs/site/upgrading.md, "Worked example: 2.20.0 to 2.21.0".
+#
+# PREREQUISITES
+#   - The ILM operator running in the cluster (make deploy / helm install).
+#   - An external PostgreSQL reachable at database.host:port with database.name.
+#   - An external AMQP broker reachable at messaging.host:port (+ virtualHost).
+#
+# SECRETS YOU MUST CREATE FIRST (same namespace as the Platform):
+#   # DB credentials — operator reads keys "username" and "password":
+#   kubectl create secret generic ilm-db -n ilm \
+#     --from-literal=username=ilm --from-literal=password=<db-password>
+#   # Messaging credentials — operator reads keys "username" and "password":
+#   kubectl create secret generic ilm-messaging -n ilm \
+#     --from-literal=username=ilm --from-literal=password=<broker-password>
+apiVersion: otilm.com/v1alpha1
+kind: Platform
+metadata:
+  name: ilm
+  namespace: ilm
+spec:
+  version: "2.21.0"                   # pin the bundle explicitly (recommended for GitOps)
+  database:
+    mode: external
+    host: postgres.example.com
+    port: 5432
+    name: ilmdb
+    credentials:
+      secretRef: ilm-db
+  messaging:
+    mode: external
+    brokerType: rabbitmq
+    host: rabbitmq.example.com
+    port: 5672
+    virtualHost: ilm
+    credentials:
+      secretRef: ilm-messaging

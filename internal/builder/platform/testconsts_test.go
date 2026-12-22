@@ -120,7 +120,7 @@ const (
 	// testMQWaitLoop is the broker-reachability poll the wait loops must render: the
 	// coordinates come from QUOTED env expansions, never from interpolated script text.
 	testMQWaitLoop        = `while ! nc -z "$MQ_WAIT_HOST" "$MQ_WAIT_PORT"; do sleep 1; done`
-	testCurlImage         = "hub.omnitrustregistry.com/ilm/curl:8.16.0"
+	testCurlImage         = "hub.omnitrustregistry.com/ilm/curl:8.24.0"
 	testProvInstanceQueue = "provision-instance-queue"
 	// testProvInstanceQueueMsg is the assertion message every proxy+provisioning render case
 	// shares.
@@ -152,7 +152,7 @@ const (
 	testVersion218 = "2.18.0"
 	testVersion219 = "2.19.0"
 	testVersion220 = "2.20.0"
-	// testVersion221 is the preview bundle that carries the MCP server image.
+	// testVersion221 is the first bundle that carries the MCP server image.
 	testVersion221 = "2.21.0"
 
 	// mcp_test.go.

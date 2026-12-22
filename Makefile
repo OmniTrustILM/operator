@@ -236,7 +236,7 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the FAST e2e tier (PR
 # its OWN fresh Kind cluster — no shared-cluster install/uninstall collisions. 'managed-mcp' is the
 # optional MCP server on a managed Keycloak, checked against a live Keycloak and Kong. The version
 # matrix is FOUR blocks: 'matrix-upgrade' (2.17.0 deploy -> 2.18.0 upgrade -> downgrade refused ->
-# 2.19.0 on a pinned vhost -> 2.20.0 -> Delete reclaim), 'matrix-preview' (the fresh managed 2.20.0
+# 2.19.0 on a pinned vhost -> 2.20.0 -> Delete reclaim), 'matrix-preview' (the fresh managed 2.21.0
 # install), 'matrix-migration' (the 2.18.0 -> 2.19.0 messaging migration end to end) and
 # 'matrix-quorum' (the 2.20.0 -> 2.21.0 in-place quorum conversion). All four also carry the
 # umbrella label 'matrix'.
@@ -269,7 +269,7 @@ test-e2e-matrix: setup-test-e2e manifests generate fmt vet ## Run ALL version-ma
 	#                       (that CR pins its vhost, so no migration triggers), then 2.20.0 the
 	#                       same way, and finally prove deletionPolicy=Delete reclaims every
 	#                       managed CR (freeing this node);
-	#   'matrix-preview':   bring up a FRESH 2.20.0 platform and assert the 2.20.0 contract;
+	#   'matrix-preview':   bring up a FRESH 2.21.0 platform and assert the 2.21.0 contract;
 	#   'matrix-migration': bring up an UNPINNED managed 2.18.0 platform and drive the real
 	#                       2.18.0 -> 2.19.0 messaging migration (fence, drain, deadline exit,
 	#                       staged cutover, source reclaim) end to end.

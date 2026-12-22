@@ -1,11 +1,8 @@
 # platform_2200.yaml — a Platform with spec.version pinned explicitly to ILM 2.20.0.
 #
-# 2.20.0 is a RELEASED bundle and the operator's DEFAULT: a version-less CR lands on it at
-# creation. This sample pins it anyway, which is the GitOps-recommended form — the manifest
-# states the platform version it was reviewed against, so a later operator build that moves the
-# default cannot change what this CR installs. Two ways to land on 2.20.0:
-#   - FRESH INSTALL. Pin spec.version to "2.20.0" at creation, like this sample (or omit it and
-#     take the operator's default, which pins the same version on create).
+# 2.20.0 is a RELEASED bundle but not the operator's default, so a version-less CR does not
+# land on it; pinning spec.version is how you install 2.20.0. Two ways to land on 2.20.0:
+#   - FRESH INSTALL. Pin spec.version to "2.20.0" at creation, like this sample.
 #   - UPGRADE. Setting spec.version: "2.20.0" on a 2.19.0 platform is an ordinary additive
 #     apply: the virtual host and the exchanges do not change. An external broker needs a
 #     provider.discovery-work queue, fed from the ilm exchange and readable by Core, BEFORE the
@@ -37,7 +34,7 @@ metadata:
   name: ilm
   namespace: ilm
 spec:
-  version: "2.20.0"                   # pin the bundle explicitly (recommended for GitOps)
+  version: "2.20.0"                   # pin the bundle explicitly
   database:
     mode: external
     host: postgres.example.com

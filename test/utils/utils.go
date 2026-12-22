@@ -78,7 +78,7 @@ const (
 	// The operand image (quay.io/keycloak/keycloak:<version>) the operator's builder composes
 	// is PUBLIC, but Keycloak needs a working DATABASE to reach Ready — the managed-Keycloak
 	// spec provides one via CloudNativePG.
-	keycloakOperatorVersion  = "26.8.1"
+	keycloakOperatorVersion  = "26.8.4"
 	keycloakResourcesRawTmpl = "https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/" +
 		"%[1]s/kubernetes/%[2]s"
 	// keycloakOperatorNamespace is the namespace the Keycloak Operator MUST be installed into:

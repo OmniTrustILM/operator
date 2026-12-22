@@ -9,11 +9,11 @@
 #   image for that engine:
 #       database.managed.version   → the CloudNativePG PostgreSQL major (e.g. "18")
 #       messaging.managed.version  → the RabbitMQ server version (e.g. "4.3.1")
-#       keycloak.managed.version   → the Keycloak server version (e.g. "26.8.1")
+#       keycloak.managed.version   → the Keycloak server version (e.g. "26.8.4")
 #   The operator sends an image ONLY when `version` is set. OMIT it and the choice passes to
 #   the upstream operator's OWN default — for PostgreSQL and RabbitMQ that default is older
 #   than this platform release validated, so PIN a `version`, as this sample does, to get the
-#   exact BOM-validated engine. Keycloak Operator 26.8.1 supplies its matching 26.8.1
+#   exact BOM-validated engine. Keycloak Operator 26.8.4 supplies its matching 26.8.4
 #   image by default and starts faster. An explicit Keycloak version selects the stock
 #   community image, which builds at boot; omit that pin to keep optimized startup.
 #   This sample pins every engine for reproducibility. See docs/site/upgrading.md for
@@ -72,5 +72,5 @@ spec:
     realm: ilm
     managed:
       instances: 1
-      version: "26.8.1"              # pin the Keycloak server version (omit → operator's own 26.8.1 default, with faster startup)
+      version: "26.8.4"              # pin the Keycloak server version (omit → operator's own 26.8.4 default, with faster startup)
       # upgradeAcknowledged: true    # set ONLY for a MAJOR (25→26) upgrade of a running instance

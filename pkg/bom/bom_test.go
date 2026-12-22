@@ -28,6 +28,7 @@ const (
 	testVersion2190 = "2.19.0"
 	testVersion2200 = "2.20.0"
 	testVersion2210 = "2.21.0"
+	testVersion2220 = "2.22.0"
 	testVersion2100 = "2.10.0"
 	testVersion290  = "2.9.0"
 )
@@ -226,7 +227,7 @@ func TestSupportedVersionsIncludesDefault(t *testing.T) {
 // bundle changes this list only once its own release-day flip PR marks it Released and
 // updates this expectation.
 func TestSupportedVersionsExplicit(t *testing.T) {
-	assert.Equal(t, []string{testVersion2170, testVersion2180, testVersion2190, testVersion2200}, SupportedVersions())
+	assert.Equal(t, []string{testVersion2170, testVersion2180, testVersion2190, testVersion2200, testVersion2210}, SupportedVersions())
 }
 
 // TestSupportedVersionsExcludesPreviewBundle pins the Released filter with a SYNTHETIC preview
@@ -277,12 +278,12 @@ func addSyntheticPreviewBundle(t *testing.T) string {
 // TestNewestVersionIsThePreview pins the shipped data to the release-process rule that main always
 // carries a preview one version ahead of the last release
 // (docs/release-process.md, The platform-release trigger): the newest bundle, which a development
-// platform follows, is the 2.21.0 preview, and it is never advertised.
+// platform follows, is the 2.22.0 preview, and it is never advertised.
 // TestNewestVersionIncludesPreviewBundle proves the mechanism with a synthetic bundle; this proves
 // the data keeps the rule.
 func TestNewestVersionIsThePreview(t *testing.T) {
-	assert.Equal(t, testVersion2210, NewestVersion())
-	assert.NotContains(t, SupportedVersions(), testVersion2210, "a preview is never advertised")
+	assert.Equal(t, testVersion2220, NewestVersion())
+	assert.NotContains(t, SupportedVersions(), testVersion2220, "a preview is never advertised")
 }
 
 // TestDefaultVersionIsReleased is the ONE invariant DefaultVersion must satisfy: it must name
@@ -340,10 +341,10 @@ func TestVersionListsShareTheSemverSort(t *testing.T) {
 	for _, v := range SupportedVersions() {
 		assert.Contains(t, AllVersions(), v, "AllVersions must include every released version")
 	}
-	assert.Equal(t, testVersion2210, AllVersions()[len(AllVersions())-1],
+	assert.Equal(t, testVersion2220, AllVersions()[len(AllVersions())-1],
 		"the newest bundle is last in the full key set")
-	assert.Equal(t, testVersion2200, SupportedVersions()[len(SupportedVersions())-1],
-		"the newest RELEASED bundle is last in the advertised set; the 2.21.0 preview is not advertised")
+	assert.Equal(t, testVersion2210, SupportedVersions()[len(SupportedVersions())-1],
+		"the newest RELEASED bundle is last in the advertised set; the 2.22.0 preview is not advertised")
 }
 
 // TestPackageWrappersResolveDefaultBundle proves the version-agnostic package wrappers
@@ -440,7 +441,7 @@ func TestQueueArgumentsNotShared(t *testing.T) {
 func TestQueueTypeNotShared(t *testing.T) {
 	for _, v := range AllVersions() {
 		b, _ := BundleFor(v)
-		if v == testVersion2210 {
+		if !semverLess(v, testVersion2210) {
 			continue
 		}
 		assert.Empty(t, b.Messaging.QueueType, v)
@@ -582,7 +583,6 @@ func TestBundle2200(t *testing.T) {
 	assert.True(t, b.HasProvisioning)
 
 	assert.Contains(t, SupportedVersions(), testVersion2200)
-	assert.Equal(t, testVersion2200, DefaultVersion, "2.20.0 is the fresh-install default")
 
 	assert.Equal(t, map[string]Image{
 		"core":                 {Name: "core", Tag: testVersion2200},
@@ -681,28 +681,35 @@ func TestCoreReadGrantCoversItsQueues(t *testing.T) {
 	}
 }
 
-// TestBundle2210 pins the 2.21.0 preview: the 2.20.0 bundle plus newer opa, curl and kong images,
-// the MCP server image and the Keycloak 26.8.1 pin, and unreleased. Everything else is 2.20.0's, so it is compared against the
-// 2.20.0 bundle, which TestBundle2200 pins in full, instead of being restated.
+// TestBundle2210 pins the 2.21.0 bundle by its differences from 2.20.0, which TestBundle2200 pins in
+// full.
 func TestBundle2210(t *testing.T) {
 	b, ok := BundleFor(testVersion2210)
 	require.True(t, ok, "2.21.0 must resolve via explicit spec.version")
 	b200, ok := BundleFor(testVersion2200)
 	require.True(t, ok)
 
-	assert.False(t, b.Released, "2.21.0 stays a preview until its platform images are published")
-	assert.NotEqual(t, testVersion2210, DefaultVersion, "a preview is never the fresh-install default")
+	assert.True(t, b.Released, "2.21.0 is released: its platform images are published")
+	assert.Contains(t, SupportedVersions(), testVersion2210)
+	assert.Equal(t, testVersion2210, DefaultVersion, "2.21.0 is the fresh-install default")
 
 	want := b200
-	want.Released = false
-	want.KeycloakVersion = "26.8.1"
+	want.KeycloakVersion = "26.8.4"
 	want.Components = maps.Clone(b200.Components)
+	want.Components["core"] = Image{Name: "core", Tag: testVersion2210}
+	want.Components["fe-administrator"] = Image{Name: "frontend-administrator", Tag: testVersion2210}
+	want.Components["scheduler"] = Image{Name: "scheduler", Tag: "1.3.0"}
+	want.Components["auth-opa-policies"] = Image{Name: "auth-opa-policies", Tag: "1.4.2"}
+	want.Components["keycloak-theme"] = Image{Name: "keycloak-theme", Tag: "0.1.5"}
+	want.Components["proxy"] = Image{Name: "proxy", Tag: "1.0.2"}
 	want.Components[testComponentMCPServer] = Image{Name: testComponentMCPServer, Tag: "1.0.0"}
 	want.Components["opa"] = Image{Name: "opa", Tag: "1.23.3-static"}
 	want.Components["curl"] = Image{Name: "curl", Tag: "8.24.0"}
 	want.Components["api-gateway"] = Image{Name: "kong", Tag: "3.9.5"}
+	want.Components["time-quality-monitor"] = Image{Name: "time-quality-monitor", Tag: "1.0.3", Repository: "ilm-private"}
 	want.Messaging = newMessagingTopology2210()
-	assert.Equal(t, want, b, "2.21.0 is 2.20.0 plus newer opa, curl and kong images, the MCP server image, the Keycloak 26.8.1 pin and quorum queues")
+	assert.Equal(t, want, b,
+		"2.21.0 is 2.20.0 plus the MCP server image, the 2.21.0 image moves, the Keycloak 26.8.4 pin and quorum queues")
 
 	// The quorum topology is 2.20.0's apart from the queue type and the delivery limit.
 	quorum := b.Messaging
@@ -721,6 +728,8 @@ func TestBundle2210(t *testing.T) {
 	assert.Equal(t, b200.Messaging, quorum)
 
 	assert.Equal(t, "26.6.3", b200.KeycloakVersion, "the released 2.20.0 keeps its Keycloak pin")
+	assert.Equal(t, "1.0.1", b200.Components["time-quality-monitor"].Tag, "the released 2.20.0 keeps its monitor pin")
+	assert.Equal(t, testVersion2200, b200.Components["core"].Tag, "the released 2.20.0 keeps its Core pin")
 }
 
 // TestMCPServerOnlyFrom2210 pins which bundles carry the MCP server image: it is a 2.21.0
@@ -733,6 +742,27 @@ func TestMCPServerOnlyFrom2210(t *testing.T) {
 		_, found := b.Lookup(testComponentMCPServer)
 		assert.Equal(t, !semverLess(v, testVersion2210), found, "mcp-server presence in bundle %s", v)
 	}
+}
+
+// TestBundle2220 pins the 2.22.0 preview as a copy of 2.21.0 that shares none of its maps or slices, so
+// a later 2.22.0 change cannot reach 2.21.0.
+func TestBundle2220(t *testing.T) {
+	b, ok := BundleFor(testVersion2220)
+	require.True(t, ok, "2.22.0 must resolve via explicit spec.version")
+	b210, ok := BundleFor(testVersion2210)
+	require.True(t, ok)
+
+	assert.False(t, b.Released, "2.22.0 stays a preview until its platform images are published")
+	assert.NotContains(t, SupportedVersions(), testVersion2220, "a preview is never advertised")
+	assert.NotEqual(t, testVersion2220, DefaultVersion, "a preview is never the fresh-install default")
+
+	want := b210
+	want.Released = false
+	assert.Equal(t, want, b, "2.22.0 starts as a copy of 2.21.0")
+
+	assert.NotEqual(t, reflect.ValueOf(b210.Components).Pointer(), reflect.ValueOf(b.Components).Pointer(),
+		"2.22.0 must not share 2.21.0's image map")
+	assert.NotSame(t, &b210.Messaging.Queues[0], &b.Messaging.Queues[0], "2.22.0 must not share 2.21.0's queues")
 }
 
 func TestWiringProfileRendersSocketTimeoutAndMigrationQuery(t *testing.T) {

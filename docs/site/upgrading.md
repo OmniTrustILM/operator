@@ -17,7 +17,8 @@ This operator build ships the following tested bundles. Each bundle pins, for on
 
 | Platform version | PostgreSQL | RabbitMQ | Keycloak |
 | ---------------- | ---------- | -------- | -------- |
-| **2.20.0** (default) | 18 | 4.3.1 | 26.6.3 |
+| **2.21.0** (default) | 18 | 4.3.1 | 26.8.4 |
+| 2.20.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.19.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.18.0 | 18 | 4.3.1 | 26.6.3 |
 | 2.17.0 | 16 | 4.2.0 | 26.4.0 |
@@ -26,7 +27,7 @@ This operator build ships the following tested bundles. Each bundle pins, for on
 They record the PostgreSQL, RabbitMQ, and Keycloak versions each platform release was tested end to end against, and they are the reference the [major-version guard](#managed-infrastructure-major-version-upgrades) reasons over. They are **not** injected when you omit a managed block's `version` — in that case the operator sends no image at all and the upstream operator applies its own default, which is not necessarily the version in this table. Pin `database.managed.version` and `messaging.managed.version` deliberately, as described in [The Platform CR](./custom-resources/platform.md).
 :::
 
-`2.20.0` is the operator's **default** — the bundle selected when `spec.version` is empty at creation. It is not necessarily the newest bundle a build carries: the default moves only through a separate, deliberate change, once a release is fully supported.
+`2.21.0` is the operator's **default** — the bundle selected when `spec.version` is empty at creation. It is not necessarily the newest bundle a build carries: the default moves only through a separate, deliberate change, once a release is fully supported.
 
 You select a bundle with `spec.version`:
 
@@ -35,7 +36,7 @@ apiVersion: otilm.com/v1alpha1
 kind: Platform
 metadata: { name: ilm, namespace: ilm }
 spec:
-  version: "2.20.0"     # a tested bundle; omitting it pins the operator's default at creation
+  version: "2.21.0"     # a tested bundle; omitting it pins the operator's default at creation
   database:  { mode: managed }
   messaging: { mode: managed }
 ```
@@ -60,7 +61,7 @@ The version the operator actually reconciled against is reported on **`status.ob
 ```bash
 kubectl get platform -n ilm
 # NAME   PHASE     VERSION   READY   AGE
-# ilm    Running   2.20.0    True    3m
+# ilm    Running   2.21.0    True    3m
 ```
 
 `status.observedVersion` always reflects the *resolved* version — the concrete version string even when `spec.version` is empty. While a [messaging migration](#worked-example-2180-to-2190-the-messaging-migration) holds a platform back, it reports the version the platform is still **running**, not the one it is moving to.
@@ -83,7 +84,8 @@ kubectl describe platform ilm -n ilm
 # Conditions:
 #   Type      Status  Reason              Message
 #   Degraded  True    UnsupportedVersion  platform version "9.9.9" is not supported by this
-#                                         operator; supported versions: 2.17.0, 2.18.0, 2.19.0, 2.20.0
+#                                         operator; supported versions: 2.17.0, 2.18.0, 2.19.0, 2.20.0,
+#                                         2.21.0
 ```
 
 A `Warning` event with reason `UnsupportedVersion` is recorded alongside the condition.
@@ -128,9 +130,11 @@ An operator update leaves a RabbitMQ platform unchanged. For a platform with `me
 
 ## Upgrading managed Keycloak
 
-The prerequisite installer deploys Keycloak Operator **26.8.1**. When `keycloak.managed.version` is omitted, the upstream operator selects its matching **26.8.1** server image. Upgrading that prerequisite therefore also upgrades Keycloak instances that use its default image. An explicit `keycloak.managed.version` remains unchanged; the historical engine versions in the bundle table above are unchanged too.
+The prerequisite installer deploys Keycloak Operator **26.8.4**. When `keycloak.managed.version` is omitted, the upstream operator selects its matching **26.8.4** server image. Upgrading that prerequisite therefore also upgrades Keycloak instances that use its default image. An explicit `keycloak.managed.version` remains unchanged; the historical engine versions in the bundle table above are unchanged too.
 
 Back up the Keycloak database and review the [Keycloak upgrade guide](https://www.keycloak.org/docs/latest/upgrading/index.html) before upgrading a running installation. Keep the Keycloak server and upstream operator versions aligned, following the [upstream operator upgrade procedure](https://www.keycloak.org/operator/installation#_upgrading_an_operator).
+
+From Keycloak 26.8.2, the Admin REST API accepts only access tokens with the `kc-admin-api` client scope. The upgrade adds the scope to every realm and assigns it to Keycloak's own admin clients, which the ILM operator uses. If you call the Admin REST API with a client or service account of your own, assign `kc-admin-api` to that client after the upgrade; otherwise its calls answer 401.
 
 Apply the updated [upstream operator prerequisites](./installation.md#upstream-operator-prerequisites). The installer keeps the operator in `keycloak`, installs all four upstream CRDs and replaces its older custom cluster-wide grants with upstream RBAC. Do not delete the Keycloak CRDs during an upgrade: deleting them also deletes the existing Keycloak custom resources.
 
@@ -344,9 +348,7 @@ spec:
   version: "2.21.0"     # was "2.20.0"
 ```
 
-The bundle also moves `kong` 3.9.1 to 3.9.5, `opa` 1.10.0 to 1.23.3 and `curl` 8.16.0 to 8.24.0. These images roll out with the Deployment update.
-
-2.21.0 is a preview bundle until ILM 2.21.0 is released. A development platform on `spec.version: develop` that already reports 2.21.0 converts the same way when it meets an operator build carrying quorum queues: its version does not change, but its live queues are classic.
+A development platform on `spec.version: develop` whose live queues are still classic converts the same way when it meets an operator build carrying quorum queues, whether or not its version changes.
 
 :::warning[Plan a maintenance window]
 As in the [2.18.0 to 2.19.0 migration](#worked-example-2180-to-2190-the-messaging-migration), the API gateway, the scheduler and the bundled provisioning service are fenced, and external traffic is down until the cutover reopens the gateway. After the drain the conversion also stops **Core**, then brings it back at the cutover's Core stage. The broker restarts once when its configuration gains the membership settings.
@@ -364,6 +366,14 @@ Fencing and Draining run as for any migration. CuttingOver then converts before 
 
 The cutover then continues as usual: the scheduler and provisioning come back, Core rolls, and the gateway reopens last. Moving a message through the hold is at least once: an operator restart in the middle can deliver one message twice. Remote proxies stay enrolled, but each proxy's consumer is cancelled once when its queue is re-declared, and the proxy reconnects to the new queue. A proxy that never settles a delivery keeps its queue, and the conversion, waiting; the wait shows in the condition message.
 
+### What else changes
+
+| Change | How it is handled |
+|---|---|
+| **Application images** — `core` and `frontend-administrator` 2.20.0 to 2.21.0, `scheduler` 1.2.0 to 1.3.0, `auth-opa-policies` 1.4.1 to 1.4.2, `time-quality-monitor` 1.0.1 to 1.0.3, `kong` 3.9.1 to 3.9.5, `opa` 1.10.0 to 1.23.3, `curl` 8.16.0 to 8.24.0, and the managed Keycloak's `keycloak-theme` 0.1.4 to 0.1.5 | Rolled out by the workload updates; on a managed broker, at the cutover. Every other component tag is identical between the two releases. The bundle adds `mcp-server` 1.0.0, which runs only when `mcp.enabled` turns the [MCP server](./custom-resources/platform.md#mcp-server) on. |
+| **Database schema** | Core 2.21.0 self-migrates on boot. Several migrations build indexes that block writes while they run, on `certificate` and other large tables. Core's startup budget stays at about 30 minutes (`failureThreshold` 180), as in 2.20.0. |
+| **Core's configuration** | Every variable Core 2.21.0 adds has a default, so the operator renders the same variables as for 2.20.0. |
+
 ### What you must decide
 
 - **Disable `spec.core.timeQualityMonitor`** for the move, as for any messaging migration. You can enable it again afterwards.
@@ -371,6 +381,10 @@ The cutover then continues as usual: the scheduler and provisioning come back, C
 - **A conversion step that cannot complete yet waits; it does not degrade.** Examples are a broker that does not answer or a queue still being emptied. The step is retried and its cause appears in the `MessagingMigration` condition message (`converting the queues in place; waiting: …`).
 - **Check the result** with `rabbitmqctl list_queues name type members` on a broker pod. Every ILM queue reports `quorum`, with one member per broker node up to three.
 - **An external broker is not converted.** 2.21.0 runs on classic queues too, so the move is neither refused nor needs an acknowledgement. Converting them is optional and matters only on a clustered broker: see [External RabbitMQ: convert to quorum queues](#external-rabbitmq-convert-to-quorum-queues).
+- **A `Proxy` follows the operator, not `spec.version`.** Its image comes from the operator's default bundle, so the operator build whose default is 2.21.0 rolls every `Proxy` from proxy 1.0.1 to 1.0.2, whatever version its platform runs. To hold one back, pin `spec.image.tag` on that `Proxy` before you upgrade the operator.
+- **A larger database may need a larger startup budget.** If the index builds can outlast about 30 minutes on your data, set `spec.core.probes.startup` explicitly; the CR's probe wins over the bundle's budget.
+- **A version-less `Platform` lands on 2.21.0 when it is created again.** The pin lives in `status`, so a `Platform` without `spec.version` that is deleted and re-applied, or restored without its status, starts on the new default and migrates a retained database to 2.21.0. Set `spec.version` before you upgrade the operator.
+- **Back up PostgreSQL first.** The Core schema migration is one-way. Verify a restorable backup before applying.
 
 ## External RabbitMQ: convert to quorum queues
 

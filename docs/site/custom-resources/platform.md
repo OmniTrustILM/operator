@@ -119,7 +119,7 @@ kubectl apply -f platform.yaml
 
 That is the whole deployment — no Secrets, no connection strings, no chart values. The same everything-managed shape ships as a ready-to-edit, annotated sample, [`platform_quickstart.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_quickstart.yaml), alongside [variants](https://github.com/OmniTrustILM/operator/tree/main/config/samples) for external infrastructure, the other edge and TLS modes, high availability, and production sizing.
 
-The managed `version` values are deliberate. Leaving one out does **not** select a matched image — it hands the choice to the upstream operator's own default, which for the broker is older than the version this platform release is validated against, so `database` and `messaging` pin PostgreSQL 18 and RabbitMQ 4.3.1 (the RabbitMQ Cluster Operator would otherwise ship 4.2.6). Keycloak is the exception, and its omission is equally deliberate: Keycloak Operator 26.8.1 supplies its matching 26.8.1 server image by default, and letting it choose keeps its optimized startup — pinning a version composes the stock community image instead, which has to build at boot. Pin `keycloak.managed.version` only to diverge from the operator's default.
+The managed `version` values are deliberate. Leaving one out does **not** select a matched image — it hands the choice to the upstream operator's own default, which for the broker is older than the version this platform release is validated against, so `database` and `messaging` pin PostgreSQL 18 and RabbitMQ 4.3.1 (the RabbitMQ Cluster Operator would otherwise ship 4.2.6). Keycloak is the exception, and its omission is equally deliberate: Keycloak Operator 26.8.4 supplies its matching 26.8.4 server image by default, and letting it choose keeps its optimized startup — pinning a version composes the stock community image instead, which has to build at boot. Pin `keycloak.managed.version` only to diverge from the operator's default.
 
 Omitting `spec.version` — the platform version, distinct from those engine versions — pins the platform to the operator's default at creation, and it stays there until you change it; a newer operator never silently upgrades a running platform. Selecting a platform version explicitly is covered in [Upgrading](../upgrading.md).
 
@@ -128,8 +128,8 @@ Omitting `spec.version` — the platform version, distinct from those engine ver
 ```bash
 kubectl get platform -n ilm -w
 # NAME   PHASE         VERSION   READY   AGE
-# ilm    Progressing   2.20.0    False   …
-# ilm    Running       2.20.0    True    …
+# ilm    Progressing   2.21.0    False   …
+# ilm    Running       2.21.0    True    …
 ```
 
 `READY` is the `Available` condition — `Core` and `auth` both ready — and `Running` means that readiness was measured, not assumed. Reaching it takes a few minutes on a first install, because the managed database, broker, and Keycloak are provisioned and become ready in turn.
@@ -408,7 +408,7 @@ A complete, validated example is [`platform_managed_rabbitmq.yaml`](https://gith
 
 **Prerequisite.** The operator detects the `rabbitmq.com` CRDs; it does not install them. Until the Cluster Operator is present the platform reports `MessagingReady=False` with reason `RabbitMQNotInstalled`; until the Messaging Topology Operator is present, reason `TopologyOperatorNotInstalled`. Neither is a hard failure.
 
-**What the operator creates.** A `RabbitmqCluster` named `<platform>-messaging` plus the full messaging topology the platform requires. The topology is **version-bundled**: for the default 2.20.0 bundle it is 1 vhost (`/`), 5 users (`administrator`, `provisioner`, `proxy`, `core`, `monitor`), their 5 permission sets, 2 exchanges (`ilm` direct and `ilm-proxy` topic), 12 queues (the 7 `core`/`core.*` queues, `provider.status-poll`, `provider.discovery-work`, and the 3 `time-quality.*` queues), and 11 bindings. Every vhost-bound object name is scoped by the vhost — `<cluster>-default-…` for `/` — while users are broker-global and unscoped, so their generated Secret names stay stable. The 2.19.0 bundle has no `provider.discovery-work` queue, so 11 queues and 10 bindings. The 2.18.0 bundle ships the `czertainly` vhost with unscoped names, 2 `czertainly*` exchanges, 10 queues, and 9 bindings; the legacy 2.17.0 bundle ships a single user.
+**What the operator creates.** A `RabbitmqCluster` named `<platform>-messaging` plus the full messaging topology the platform requires. The topology is **version-bundled**: for the default 2.21.0 bundle it is 1 vhost (`/`), 5 users (`administrator`, `provisioner`, `proxy`, `core`, `monitor`), their 5 permission sets, 2 exchanges (`ilm` direct and `ilm-proxy` topic), 12 quorum queues (the 7 `core`/`core.*` queues, `provider.status-poll`, `provider.discovery-work`, and the 3 `time-quality.*` queues), and 11 bindings. Every vhost-bound object name is scoped by the vhost — `<cluster>-default-…` for `/` — while users are broker-global and unscoped, so their generated Secret names stay stable. The 2.20.0 bundle declares the same objects with classic queues. The 2.19.0 bundle has no `provider.discovery-work` queue, so 11 queues and 10 bindings. The 2.18.0 bundle ships the `czertainly` vhost with unscoped names, 2 `czertainly*` exchanges, 10 queues, and 9 bindings; the legacy 2.17.0 bundle ships a single user.
 
 The Messaging Topology Operator generates one `<user>-user-credentials` Secret per user; the operator wires Core and scheduler to the `<platform>-messaging` Service and the **core-user** Secret through `secretKeyRef`, exactly as it wires an external broker. You create **no** broker Secret in managed mode.
 
@@ -439,7 +439,7 @@ spec:
     realm: ilm                  # the platform realm name (default "ilm")
     managed:
       instances: 1              # more than 1 gives a clustered, HA deployment
-      # version: "26.8.1"       # see the note in "Managed engine versions" before pinning
+      # version: "26.8.4"       # see the note in "Managed engine versions" before pinning
       # realmImport:            # optional, create-only import from a ConfigMap you provide
       #   configMapRef: ilm-realm
       #   key: ilm_realm.json
@@ -471,7 +471,7 @@ kubectl exec -n <ns> <platform>-keycloak-0 -c keycloak -- sh -c \
 ```
 :::
 
-**Prerequisite.** The operator detects the `k8s.keycloak.org` CRDs; it does not install them. Until the Keycloak Operator is present the platform reports `KeycloakReady=False` with reason `KeycloakOperatorNotInstalled`. The installer deploys Keycloak Operator 26.8.1 with its upstream cluster-wide manifests to watch all namespaces — see [Upstream operator prerequisites](../installation.md#upstream-operator-prerequisites).
+**Prerequisite.** The operator detects the `k8s.keycloak.org` CRDs; it does not install them. Until the Keycloak Operator is present the platform reports `KeycloakReady=False` with reason `KeycloakOperatorNotInstalled`. The installer deploys Keycloak Operator 26.8.4 with its upstream cluster-wide manifests to watch all namespaces — see [Upstream operator prerequisites](../installation.md#upstream-operator-prerequisites).
 
 **`KeycloakReady` condition.** Adjunct. `False/KeycloakOperatorNotInstalled` when the CRD is absent, `False/WaitingForKeycloak` while the custom resource is provisioning, `False/RealmImportConfigMapMissing` when the import ConfigMap is not yet present, `True` once Keycloak reports Ready.
 
@@ -496,7 +496,7 @@ An external broker with `messaging.brokerType: servicebus` is an Azure Service B
 - `credentials`, the default when it is unset: with a shared access policy, whose name and key are the `username` and `password` in `credentials.secretRef`.
 - `entraId`: with Microsoft Entra ID. `credentials` is then optional and ignored, and the operator passes no broker username or password. Give Core and the scheduler the Entra ID identity through the `BROKER_AZURE_*` variables in each one's `env`, and a client secret through `secretRefs`. From platform 2.21.0, whose Core and scheduler read `BROKER_AZURE_CREDENTIAL_TYPE`, workload or managed identity can replace the client secret; workload identity also takes the pod label and service account annotation Azure asks for, through each component's `podLabels` and `serviceAccount.annotations`. Core and the scheduler use Entra ID whenever their `BROKER_AZURE_*` settings are complete, so when you switch back to `credentials`, remove those settings from both, and from the time-quality monitor sidecar's own env.
 
-Service Bus closes a connection when the Entra ID token it was opened with expires: about every hour with a client secret or workload identity, about every 24 hours with a managed identity. Core and the scheduler recover, but before platform 2.21.0 the sends and receives on the closed connection fail first. A `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in both components' `env`, as the sample linked below has, avoids those failures. From 2.21.0 Core and the scheduler wrap the plain URL in failover themselves; the 2.21.0 preview bundle still runs Core 2.20.0 and scheduler 1.2.0, so that needs the released 2.21.0. Token expiry, reconnects and the connection options are described in [Azure Service Bus messaging](https://docs.otilm.com/docs/certificate-key/installation-guide/deployment/azure-service-bus#connection-and-token-expiry).
+Service Bus closes a connection when the Entra ID token it was opened with expires: about every hour with a client secret or workload identity, about every 24 hours with a managed identity. Core and the scheduler recover, but before platform 2.21.0 the sends and receives on the closed connection fail first. A `BROKER_URL` in `failover:(amqps://<host>:5671)?…` form in both components' `env`, as the sample linked below has, avoids those failures. From 2.21.0 Core and the scheduler wrap the plain URL in failover themselves. Token expiry, reconnects and the connection options are described in [Azure Service Bus messaging](https://docs.otilm.com/docs/certificate-key/installation-guide/deployment/messaging/azure-service-bus#connection-and-token-expiry).
 
 ```yaml
 spec:
@@ -517,7 +517,7 @@ With `credentials`, the sidecar connects with its own `core.timeQualityMonitor.c
 - **Workload identity:** `BROKER_AZURE_CREDENTIAL_TYPE: workload-identity` in `env`. With Core's pod labeled and its service account annotated for workload identity, the sidecar authenticates as Core's identity. Set this type even where Core uses `managed-identity`: the monitor's managed identity credential does not use the federated token that workload identity provides.
 - **Managed identity:** `BROKER_AZURE_CREDENTIAL_TYPE: managed-identity`, with `BROKER_AZURE_CLIENT_ID` for a user-assigned identity, on a pod without workload identity.
 
-Entra ID for the sidecar, with any of the three credential types, needs a time-quality monitor that reads `BROKER_AZURE_CREDENTIAL_TYPE`, from platform 2.21.0; the 2.21.0 preview bundle still runs monitor 1.0.1, so it needs the released 2.21.0. A variable in the sidecar's `env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence over one the operator renders; a whole-Secret or whole-ConfigMap source does not. Leave `LISTEN_PORT` unset: the probes call the monitor on port 8082. The operator does not watch these Secrets, so restart Core's pods after rotating the client secret.
+Workload and managed identity need a time-quality monitor that reads `BROKER_AZURE_CREDENTIAL_TYPE`: monitor 1.0.3, from platform 2.21.0. A client secret also works with earlier 1.0.x monitors. A variable in the sidecar's `env`, or from a keyed `secretRefs` or `configMapRefs` entry, takes precedence over one the operator renders; a whole-Secret or whole-ConfigMap source does not. Leave `LISTEN_PORT` unset: the probes call the monitor on port 8082. The operator does not watch these Secrets, so restart Core's pods after rotating the client secret.
 
 Core sends the monitor its configuration only with `messaging.timeQuality.enabled`, so the example sets both:
 
@@ -637,7 +637,7 @@ Each managed dependency has its own `version`, selecting the **upstream operator
 |---|---|---|---|
 | `database.managed.version` | the PostgreSQL major | `ghcr.io/cloudnative-pg/postgresql:<major>` | `"18"` |
 | `messaging.managed.version` | the RabbitMQ server version | `rabbitmq:<version>-management` | `"4.3.1"` |
-| `keycloak.managed.version` | the Keycloak server version | `quay.io/keycloak/keycloak:<version>` | `"26.8.1"` |
+| `keycloak.managed.version` | the Keycloak server version | `quay.io/keycloak/keycloak:<version>` | `"26.8.4"` |
 
 **Omitting a `version` does not select a matched image.** The operator sends no image at all, and the upstream operator applies **its own default** — which is not necessarily the version this platform release was validated against. The RabbitMQ Cluster Operator, for example, ships an older server than the validated 4.3.1. Pin `database.managed.version` and `messaging.managed.version` deliberately: [`platform_quickstart.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_quickstart.yaml) and [`platform_managed_pinned_versions.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_managed_pinned_versions.yaml) both do. The engine versions each platform version was validated against are listed in [Upgrading](../upgrading.md).
 
@@ -948,7 +948,7 @@ The optional MCP server lets an MCP client — Claude Code, the hosted Claude ap
 
 MCP needs three things:
 
-- **A managed Keycloak, 26.8.1 or later, or an external identity provider.** By default MCP signs in through the platform's own Keycloak, which must be managed (`keycloak.mode: managed`), because the operator provisions MCP's Keycloak objects through the Keycloak admin API. The Keycloak Operator 26.8.1 that [the installer](../installation.md#upstream-operator-prerequisites) deploys supplies the 26.8.1 server image by default, so leave `keycloak.managed.version` unset; the Helm chart runs the same release in `keycloak-optimized:26.8.1-0`. A version you do pin must be 26.8.1 or later. With `mcp.identity.mode: external` MCP signs in through [a provider you run](#external-identity-provider) and the operator provisions nothing there, so `keycloak.mode` can be anything, the `keycloak` block can be absent, and no Keycloak version is checked.
+- **A managed Keycloak, 26.8.1 or later, or an external identity provider.** By default MCP signs in through the platform's own Keycloak, which must be managed (`keycloak.mode: managed`), because the operator provisions MCP's Keycloak objects through the Keycloak admin API. The Keycloak Operator 26.8.4 that [the installer](../installation.md#upstream-operator-prerequisites) deploys supplies the 26.8.4 server image by default, so leave `keycloak.managed.version` unset; the Helm chart runs the same release in `keycloak-optimized:26.8.4-0`. A version you do pin must be 26.8.1 or later. With `mcp.identity.mode: external` MCP signs in through [a provider you run](#external-identity-provider) and the operator provisions nothing there, so `keycloak.mode` can be anything, the `keycloak` block can be absent, and no Keycloak version is checked.
 - **A public host:** `common.hostName`, or `edge.host` on an enabled edge ([the public hostname and its precedence](#the-public-hostname-and-its-precedence)). MCP builds its resource URL, `https://<host>/mcp`, from it and, with the managed identity, its issuer URL, `https://<host>/kc/realms/<realm>`, so clients must reach that host over HTTPS.
 - **A platform version whose bundle carries the MCP server:** 2.21.0 or later, or `develop` ([Supported versions](../upgrading.md#supported-versions) explains how each resolves). On an older version the custom resource is accepted, but nothing is rendered for MCP and `MCPConfigured` reports `False` with reason `UnsupportedVersion`.
 
@@ -958,7 +958,7 @@ Admission rejects `mcp.enabled: true` with one of these messages when a requirem
 |---|---|
 | Managed Keycloak, or an external identity | `mcp.enabled requires keycloak.mode=managed (the operator provisions MCP's Keycloak objects through the admin API), or mcp.identity.mode external for an identity provider the platform does not manage` |
 | A public host | `mcp.enabled needs a public host: set common.hostName, or edge.host on an enabled edge` |
-| A pinned Keycloak version, with the managed identity | `mcp.enabled requires keycloak.managed.version 26.8.1 or later (the release both install paths run)` |
+| A pinned Keycloak version, with the managed identity | `mcp.enabled requires keycloak.managed.version 26.8.1 or later` |
 
 :::warning[Admission cannot check an unpinned Keycloak]
 With the managed identity and `keycloak.managed.version` unset, the managed Keycloak runs the server image of the installed Keycloak Operator, whose release admission cannot see. It must be 26.8.1 or later. Check the running server:
@@ -967,7 +967,7 @@ With the managed identity and `keycloak.managed.version` unset, the managed Keyc
 kubectl get statefulset ilm-keycloak -n ilm -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
-The tag of the image is the server release. A server that predates MCP's features does not know them, so Keycloak does not start once MCP is on. If that server lacks `cimd` as well and CIMD is on, which is the default, turning MCP off does not bring it back: the operator keeps `cimd` on the `Keycloak` resource until it has removed `mcp-cimd` through the admin API, and that needs a running Keycloak. The recovery is to upgrade the Keycloak Operator to 26.8.1, as [the installer](../installation.md#upstream-operator-prerequisites) does. Keycloak then starts on the 26.8.1 server.
+The tag of the image is the server release. A server that predates MCP's features does not know them, so Keycloak does not start once MCP is on. If that server lacks `cimd` as well and CIMD is on, which is the default, turning MCP off does not bring it back: the operator keeps `cimd` on the `Keycloak` resource until it has removed `mcp-cimd` through the admin API, and that needs a running Keycloak. The recovery is to upgrade the Keycloak Operator to 26.8.4, as [the installer](../installation.md#upstream-operator-prerequisites) does. Keycloak then starts on the 26.8.4 server.
 :::
 
 ### Turn it on
@@ -981,12 +981,12 @@ spec:
     hostName: ilm.example.com   # the public host; MCP is served at https://<host>/mcp
   keycloak:
     mode: managed
-    managed: { instances: 1 }   # version omitted: the Keycloak Operator's default is 26.8.1
+    managed: { instances: 1 }   # version omitted: the Keycloak Operator's default is 26.8.4
   mcp:
     enabled: true
 ```
 
-Until MCP 1.0.0 is published, set `mcp.image.tag: develop-latest`. To sign users in through your own identity provider instead, see [External identity provider](#external-identity-provider).
+To sign users in through your own identity provider instead, see [External identity provider](#external-identity-provider).
 
 Once the edge routes the host to the gateway, clients reach MCP at these URLs:
 
@@ -1055,7 +1055,7 @@ With either:
 
 Messages name the failing step and at most an HTTP status code, the reason a Secret write failed, or, with an external identity, the name and key of its Secret, never a credential.
 
-**The provider's allowed delegate.** ILM accepts a delegated token only from a delegate its OAuth2 provider lists. The check needs Core 2.21.0 or later; the 2.21.0 preview bundle still runs Core 2.20.0. While MCP is on with the managed identity, each Core start registers the internal provider with `allowedDelegates` set to `["ilm-mcp"]` and `delegateClaim` set to `client_id`, the field of the token's outermost `act` claim that names the delegate. The registration replaces the whole provider, so a delegate you add by hand does not survive, and turning MCP off, or switching it to an external identity, clears the list. With an external identity the operator registers no delegate: you configure ILM, as [External identity provider](#external-identity-provider) describes.
+**The provider's allowed delegate.** ILM accepts a delegated token only from a delegate its OAuth2 provider lists. The check needs Core 2.21.0 or later, which the 2.21.0 bundle runs. While MCP is on with the managed identity, each Core start registers the internal provider with `allowedDelegates` set to `["ilm-mcp"]` and `delegateClaim` set to `client_id`, the field of the token's outermost `act` claim that names the delegate. The registration replaces the whole provider, so a delegate you add by hand does not survive, and turning MCP off, or switching it to an external identity, clears the list. With an external identity the operator registers no delegate: you configure ILM, as [External identity provider](#external-identity-provider) describes.
 
 ### Who MCP may act for
 
@@ -1101,7 +1101,7 @@ With `standard`, neither the user's token nor the exchanged one may carry `act` 
 
 The Keycloak objects in [What the operator adds](#what-the-operator-adds) are the worked example: `mcp:access` puts MCP's resource in the user's token, `ilm-mcp-upstream` gives the exchanged token ILM's audience, and `token-exchange-delegation` with the `delegation:client` scope lets the exchange name MCP as the actor.
 
-**What to configure in ILM.** ILM needs an OAuth2 provider for the issuer, which is up to you. With `exchangeMode: delegation`, that provider must also list MCP's `clientId` in `allowedDelegates` and set `delegateClaim` to `client_id`, the field of the token's outermost `act` claim that names the delegate. ILM checks delegates from Core 2.21.0 on, and the 2.21.0 preview bundle still runs Core 2.20.0. The operator sets both only for the managed identity.
+**What to configure in ILM.** ILM needs an OAuth2 provider for the issuer, which is up to you. With `exchangeMode: delegation`, that provider must also list MCP's `clientId` in `allowedDelegates` and set `delegateClaim` to `client_id`, the field of the token's outermost `act` claim that names the delegate. ILM checks delegates from Core 2.21.0 on. The operator sets both only for the managed identity.
 
 **The settings.** `identity` takes these fields with `mode: external`, and an empty string counts as unset:
 
@@ -1173,7 +1173,7 @@ Core gets that `noProxy`. MCP gets it followed by its own hosts: `auth,scheduler
 A client is given the MCP URL, `https://<host>/mcp`, and finds the rest through the protected-resource metadata at the discovery path. The two clients below sign in through the managed identity's Keycloak. With an external identity, how a client signs in is up to the provider, and `mcp.cimd.enabled` has no effect.
 
 - **Claude Code and the hosted Claude apps** sign in through their client ID metadata documents, so no client is registered in Keycloak beforehand. That is what `mcp.cimd.enabled`, on by default, provides: Keycloak's `cimd` feature and the `mcp-cimd` client policy.
-- **Codex** cannot use its metadata document yet: Keycloak 26.8.1 rejects it ([keycloak#51236](https://github.com/keycloak/keycloak/issues/51236)), and a fix is expected in an upcoming Keycloak version. Until then, register a public client with PKCE S256, consent required, and the loopback redirect. Then set Codex's `oauth.client_id` to that client, and `scopes = ["openid", "mcp:access", "delegation:client:ilm-mcp"]`. Run `codex mcp logout` after changing `scopes`.
+- **Codex** needs Keycloak 26.8.4 or later to use its metadata document; earlier versions reject it ([keycloak#51236](https://github.com/keycloak/keycloak/issues/51236)). With an earlier version, register a public client with PKCE S256, consent required, and the loopback redirect. Then set Codex's `oauth.client_id` to that client, and `scopes = ["openid", "mcp:access", "delegation:client:ilm-mcp"]`. Run `codex mcp logout` after changing `scopes`.
 
 ### Changing the Keycloak setup
 

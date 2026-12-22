@@ -416,6 +416,17 @@ func TestQueueConversionNotNeededWhenLiveMatches(t *testing.T) {
 	}
 }
 
+// TestQuorumToQuorumMoveNeedsNoMigration: 2.21.0 -> 2.22.0 keeps the vhost, every queue name and
+// the quorum type, so a managed broker neither migrates nor converts.
+func TestQuorumToQuorumMoveNeedsNoMigration(t *testing.T) {
+	p := migrationPlatform(modeManaged, platformVersion221, platformVersion222)
+	from, to := bundleFor(t, platformVersion221), bundleFor(t, platformVersion222)
+
+	assert.Equal(t, migrationActionNone, decideMigration(p, from, to, quorumLiveQueues(t)).Action)
+	assert.Equal(t, migrationActionNone, decideMigration(p, from, to, nil).Action)
+	assert.Empty(t, queuesToConvert(p, from, to, quorumLiveQueues(t)))
+}
+
 // TestVhostRenameTakesMigrationPath: a move that also renames the vhost is the ordinary migration;
 // its target topology is created with the target type, so nothing converts in place.
 func TestVhostRenameTakesMigrationPath(t *testing.T) {
