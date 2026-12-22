@@ -121,8 +121,8 @@ const componentTimeQualityMonitor = "time-quality-monitor"
 // both the bundle map key and the published image name. It exists only in 2.21.0+ bundles.
 const componentMCPServer = "mcp-server"
 
-// Tags shared by every CURRENT bundle: opa and curl are third-party/base images
-// pinned identically across all supported platform versions today. This is a dedup of
+// Tags shared by the bundles up to 2.20.0: opa and curl are third-party/base images
+// pinned identically across those platform versions. This is a dedup of
 // today's data, not a promise of cross-version alignment — a bundle that needs a
 // different pin simply stops using the const and sets its own literal.
 const (
@@ -385,8 +385,8 @@ var images2200 = func() map[string]Image {
 	return m
 }()
 
-// images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries. A clone,
-// so the two bundles never share a map.
+// images2210 is the 2.20.0 image set with opa at 1.23.3, curl at 8.24.0 and kong at 3.9.5, plus the
+// MCP server, which no earlier bundle carries. A clone, so the two bundles never share a map.
 //
 // Core, fe-administrator and the scheduler stay on their 2.20.0 images until 2.21.0 is published,
 // so a platform on this bundle ignores the OAuth2 provider's allowedDelegates and delegateClaim,
@@ -395,6 +395,9 @@ var images2200 = func() map[string]Image {
 // 2.21.0 release must move all three images, and the monitor to a release that reads it.
 var images2210 = func() map[string]Image {
 	m := maps.Clone(images2200)
+	m["opa"] = Image{Name: "opa", Tag: "1.23.3-static"}
+	m["curl"] = Image{Name: "curl", Tag: "8.24.0"}
+	m[componentAPIGateway] = Image{Name: "kong", Tag: "3.9.5"}
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}
 	return m
 }()

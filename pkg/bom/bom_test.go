@@ -681,8 +681,8 @@ func TestCoreReadGrantCoversItsQueues(t *testing.T) {
 	}
 }
 
-// TestBundle2210 pins the 2.21.0 preview: the 2.20.0 bundle plus the MCP server image and the
-// Keycloak 26.8.1 pin, and unreleased. Everything else is 2.20.0's, so it is compared against the
+// TestBundle2210 pins the 2.21.0 preview: the 2.20.0 bundle plus newer opa, curl and kong images,
+// the MCP server image and the Keycloak 26.8.1 pin, and unreleased. Everything else is 2.20.0's, so it is compared against the
 // 2.20.0 bundle, which TestBundle2200 pins in full, instead of being restated.
 func TestBundle2210(t *testing.T) {
 	b, ok := BundleFor(testVersion2210)
@@ -698,8 +698,11 @@ func TestBundle2210(t *testing.T) {
 	want.KeycloakVersion = "26.8.1"
 	want.Components = maps.Clone(b200.Components)
 	want.Components[testComponentMCPServer] = Image{Name: testComponentMCPServer, Tag: "1.0.0"}
+	want.Components["opa"] = Image{Name: "opa", Tag: "1.23.3-static"}
+	want.Components["curl"] = Image{Name: "curl", Tag: "8.24.0"}
+	want.Components["api-gateway"] = Image{Name: "kong", Tag: "3.9.5"}
 	want.Messaging = newMessagingTopology2210()
-	assert.Equal(t, want, b, "2.21.0 is 2.20.0 plus the MCP server image, the Keycloak 26.8.1 pin and quorum queues")
+	assert.Equal(t, want, b, "2.21.0 is 2.20.0 plus newer opa, curl and kong images, the MCP server image, the Keycloak 26.8.1 pin and quorum queues")
 
 	// The quorum topology is 2.20.0's apart from the queue type and the delivery limit.
 	quorum := b.Messaging
