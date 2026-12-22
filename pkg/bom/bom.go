@@ -118,6 +118,9 @@ const componentKeycloakTheme = "keycloak-theme"
 // image name.
 const componentTimeQualityMonitor = "time-quality-monitor"
 
+// imageRepositoryPrivate is the repository of the component images that are not public.
+const imageRepositoryPrivate = "ilm-private"
+
 // componentMCPServer is the operator's component identity for the ILM MCP server image, reused as
 // both the bundle map key and the published image name. It exists only in 2.21.0+ bundles.
 const componentMCPServer = "mcp-server"
@@ -135,8 +138,8 @@ const (
 // dedup of today's data, not a promise of cross-version alignment.
 const keycloakVersion2663 = "26.6.3"
 
-// keycloakVersion2684 is the Keycloak server version that Keycloak Operator 26.8.4, the version the
-// prerequisite installer deploys, selects when a managed Keycloak pins none.
+// keycloakVersion2684 is the server version of the Keycloak Operator that the prerequisite installer
+// deploys.
 const keycloakVersion2684 = "26.8.4"
 
 // Image is the per-component image coordinates from a bundle. Repository is set only
@@ -299,9 +302,8 @@ var bundles = map[string]Bundle{
 		// lock and indexes it, which can outlast the default on a large installation.
 		CoreStartupFailureThreshold: 180,
 	},
-	// 2.21.0 — the operator's DEFAULT and newest RELEASED bundle. It is the 2.20.0 bundle with the
-	// images2210 image set, the Keycloak 26.8.4 pin and quorum queues (messagingTopology2210). The
-	// wiring is 2.20.0's: every variable Core 2.21.0 adds has an in-image default.
+	// 2.21.0 — the operator's DEFAULT and newest RELEASED bundle. It keeps the 2.20.0 wiring: every
+	// variable Core 2.21.0 adds has an in-image default.
 	version2210: {
 		Components:      images2210,
 		Wiring:          wiring2200,
@@ -315,10 +317,8 @@ var bundles = map[string]Bundle{
 		// writes on certificate and other large tables.
 		CoreStartupFailureThreshold: 180,
 	},
-	// 2.22.0 — a PREVIEW until the platform images are published; the release-day PR sets
-	// Released (docs/release-process.md). It starts as a copy of the 2.21.0 bundle, so it still
-	// runs the 2.21.0 images; contract changes for 2.22.0 land here before, or together with,
-	// the component change that needs them.
+	// 2.22.0 — a PREVIEW until the platform images are published; the release-day PR sets Released
+	// (docs/release-process.md). Until then it runs the 2.21.0 images.
 	version2220: {
 		Components:      images2220,
 		Wiring:          wiring2200,
@@ -328,7 +328,7 @@ var bundles = map[string]Bundle{
 		RabbitMQVersion: "4.3.1",
 		CNPGVersion:     "18",
 		KeycloakVersion: keycloakVersion2684,
-		// The 2.21.0 Core's migration budget, which this bundle still runs.
+		// It still runs Core 2.21.0, so it keeps that bundle's migration budget.
 		CoreStartupFailureThreshold: 180,
 	},
 	version2170: {
@@ -382,7 +382,7 @@ var images2190 = map[string]Image{
 	componentAPIGateway:         {Name: "kong", Tag: "3.9.1"},
 	"provisioning":              {Name: "provisioning-rabbitmq", Tag: "1.0.0"},
 	componentKeycloakTheme:      {Name: componentKeycloakTheme, Tag: "0.1.4"},
-	componentTimeQualityMonitor: {Name: componentTimeQualityMonitor, Tag: "1.0.0", Repository: "ilm-private"},
+	componentTimeQualityMonitor: {Name: componentTimeQualityMonitor, Tag: "1.0.0", Repository: imageRepositoryPrivate},
 }
 
 // images2200 is the 2.19.0 image set with core and frontend-administrator at 2.20.0,
@@ -398,15 +398,12 @@ var images2200 = func() map[string]Image {
 	// Core 2.20.0 relies on proxy 1.0.1 forwarding connector error answers and query strings.
 	m[ComponentProxy] = Image{Name: "proxy", Tag: "1.0.1"}
 	// 1.0.0 runs as a named user, which runAsNonRoot without a runAsUser cannot verify.
-	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.1", Repository: "ilm-private"}
+	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.1", Repository: imageRepositoryPrivate}
 	return m
 }()
 
-// images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries, with
-// core and frontend-administrator at 2.21.0, scheduler at 1.3.0, auth-opa-policies at 1.4.2,
-// keycloak-theme at 0.1.5, proxy at 1.0.2, time-quality-monitor at 1.0.3, opa at 1.23.3, curl at
-// 8.24.0 and kong at 3.9.5; auth, provisioning-rabbitmq and utils-service keep their 2.20.0
-// releases. A clone, so the two bundles never share a map.
+// images2210 is the 2.20.0 image set with the 2.21.0 releases, plus the MCP server, which no earlier
+// bundle carries. A clone, so the two bundles never share a map.
 var images2210 = func() map[string]Image {
 	m := maps.Clone(images2200)
 	m["core"] = Image{Name: "core", Tag: version2210}
@@ -421,7 +418,7 @@ var images2210 = func() map[string]Image {
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}
 	// Workload and managed identity for the sidecar need 1.0.3, the first release that reads
 	// BROKER_AZURE_CREDENTIAL_TYPE.
-	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.3", Repository: "ilm-private"}
+	m[componentTimeQualityMonitor] = Image{Name: componentTimeQualityMonitor, Tag: "1.0.3", Repository: imageRepositoryPrivate}
 	return m
 }()
 
@@ -1268,12 +1265,11 @@ func newMessagingTopology2200() MessagingTopology {
 // a live broker from 2.20.0 converts its queues in place rather than migrating a virtual host.
 var messagingTopology2210 = newMessagingTopology2210()
 
-// messagingTopology2220 is the 2.22.0 topology, 2.21.0's until 2.22.0 changes it. Moving a live
-// broker from 2.21.0 applies nothing new.
+// messagingTopology2220 is 2.21.0's topology until 2.22.0 changes it.
 var messagingTopology2220 = newMessagingTopology2210()
 
-// newMessagingTopology2210 returns a fresh 2.21.0 topology on every call, so the 2.22.0 topology,
-// which is the same data, never shares its slices or queue Arguments maps with it.
+// newMessagingTopology2210 returns a fresh 2.21.0 topology on every call, so no two bundles share its
+// slices or maps.
 func newMessagingTopology2210() MessagingTopology {
 	t := newMessagingTopology2200()
 	t.QueueType = QueueTypeQuorum
