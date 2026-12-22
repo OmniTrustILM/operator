@@ -12,7 +12,7 @@ installation and lifecycle management directly from the ILM platform UI.
 
 **Capability Level:** Level III (Full Lifecycle), with Level IV (Deep Insights) foundation in place.
 
-**Tooling:** Go 1.26, Operator SDK v1.42.3, Kubebuilder v4, controller-runtime.
+**Tooling:** Go 1.27, Operator SDK v1.42.3, Kubebuilder v4, controller-runtime.
 
 **Motivation:** managing connectors declaratively as Kubernetes resources gives the platform:
 - installation and reconfiguration of connectors from the platform UI;
