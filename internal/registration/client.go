@@ -71,7 +71,7 @@ func (c *Client) requestURL(path string) string {
 	if err != nil {
 		return c.baseURL + path
 	}
-	return u.JoinPath(path).String()
+	return u.JoinPath(path).String() //nolint:gosec // G125: path is a constant API path, not user input
 }
 
 // Post sends a JSON POST request to the given path. The body is JSON-encoded
