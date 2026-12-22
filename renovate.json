@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "packageRules": [
+    {
+      "description": "Update the Kubernetes modules together with controller-runtime. Each controller-runtime release supports one Kubernetes minor version, and the modules do not compile at mixed versions.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": [
+        "k8s.io/api",
+        "k8s.io/apiextensions-apiserver",
+        "k8s.io/apimachinery",
+        "k8s.io/client-go",
+        "sigs.k8s.io/controller-runtime"
+      ],
+      "groupName": "kubernetes modules"
+    }
+  ]
+}
