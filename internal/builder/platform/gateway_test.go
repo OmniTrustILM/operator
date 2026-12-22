@@ -34,8 +34,8 @@ func TestResolveGatewayWorkload(t *testing.T) {
 	assert.Equal(t, gatewayName, c.Name)
 	assert.Equal(t, "ilm", c.Instance)
 	assert.Equal(t, "ilm-system", c.Namespace)
-	// Image comes from the BOM (kong:3.9.1) joined with the shared registry/repository.
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/kong:3.9.1", c.Image)
+	// Image comes from the BOM (kong:3.9.5) joined with the shared registry/repository.
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/kong:3.9.5", c.Image)
 
 	// Primary container port is the consumer (proxy) port, named consumer-http; the
 	// admin port is an additional named port.

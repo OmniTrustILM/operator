@@ -705,6 +705,9 @@ func TestBundle2210(t *testing.T) {
 	want.Components["keycloak-theme"] = Image{Name: "keycloak-theme", Tag: "0.1.5"}
 	want.Components["proxy"] = Image{Name: "proxy", Tag: "1.0.2"}
 	want.Components[testComponentMCPServer] = Image{Name: testComponentMCPServer, Tag: "1.0.0"}
+	want.Components["opa"] = Image{Name: "opa", Tag: "1.23.3-static"}
+	want.Components["curl"] = Image{Name: "curl", Tag: "8.24.0"}
+	want.Components["api-gateway"] = Image{Name: "kong", Tag: "3.9.5"}
 	want.Components["time-quality-monitor"] = Image{Name: "time-quality-monitor", Tag: "1.0.3", Repository: "ilm-private"}
 	want.Messaging = newMessagingTopology2210()
 	assert.Equal(t, want, b,

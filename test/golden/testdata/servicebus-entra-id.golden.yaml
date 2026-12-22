@@ -52,7 +52,7 @@ spec:
           value: request-transformer,cors,file-log,response-transformer,post-function
         - name: KONG_LOG_LEVEL
           value: info
-        image: hub.omnitrustregistry.com/ilm/kong:3.9.1
+        image: hub.omnitrustregistry.com/ilm/kong:3.9.5
         imagePullPolicy: IfNotPresent
         name: api-gateway
         ports:
@@ -332,7 +332,7 @@ spec:
         - --set=services.nginx.url=http://auth-opa-policies:8080
         - --set=bundles.nginx.service=nginx
         - --set=bundles.nginx.resource=bundles/bundle.tar.gz
-        image: hub.omnitrustregistry.com/ilm/opa:1.10.0-static
+        image: hub.omnitrustregistry.com/ilm/opa:1.23.3-static
         imagePullPolicy: IfNotPresent
         name: auth-opa
         ports:
@@ -489,7 +489,7 @@ spec:
           value: ilm.servicebus.windows.net
         - name: MQ_WAIT_PORT
           value: "5671"
-        image: hub.omnitrustregistry.com/ilm/curl:8.16.0
+        image: hub.omnitrustregistry.com/ilm/curl:8.24.0
         imagePullPolicy: IfNotPresent
         name: wait-for-auth
         resources: {}
@@ -722,7 +722,7 @@ spec:
           value: ilm.servicebus.windows.net
         - name: MQ_WAIT_PORT
           value: "5671"
-        image: hub.omnitrustregistry.com/ilm/curl:8.16.0
+        image: hub.omnitrustregistry.com/ilm/curl:8.24.0
         imagePullPolicy: IfNotPresent
         name: wait-for-messaging-service
         resources: {}

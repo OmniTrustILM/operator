@@ -823,7 +823,7 @@ func TestResolveCoreOPASidecar(t *testing.T) {
 	assert.True(t, c.SidecarsFirst,
 		"OPA must render BEFORE core: core's OIDC postStart blocks on the OPA sidecar's :8181, and the "+
 			"kubelet starts containers in order with synchronous postStart, so OPA-after-core deadlocks")
-	assert.Equal(t, "hub.omnitrustregistry.com/ilm/opa:1.10.0-static", opa.Image)
+	assert.Equal(t, "hub.omnitrustregistry.com/ilm/opa:1.23.3-static", opa.Image)
 	require.Len(t, opa.Ports, 1)
 	assert.Equal(t, int32(8181), opa.Ports[0].ContainerPort)
 	require.NotNil(t, opa.ReadinessProbe)

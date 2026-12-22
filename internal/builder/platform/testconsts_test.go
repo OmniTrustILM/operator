@@ -120,7 +120,7 @@ const (
 	// testMQWaitLoop is the broker-reachability poll the wait loops must render: the
 	// coordinates come from QUOTED env expansions, never from interpolated script text.
 	testMQWaitLoop        = `while ! nc -z "$MQ_WAIT_HOST" "$MQ_WAIT_PORT"; do sleep 1; done`
-	testCurlImage         = "hub.omnitrustregistry.com/ilm/curl:8.16.0"
+	testCurlImage         = "hub.omnitrustregistry.com/ilm/curl:8.24.0"
 	testProvInstanceQueue = "provision-instance-queue"
 	// testProvInstanceQueueMsg is the assertion message every proxy+provisioning render case
 	// shares.

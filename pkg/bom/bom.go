@@ -122,8 +122,8 @@ const componentTimeQualityMonitor = "time-quality-monitor"
 // both the bundle map key and the published image name. It exists only in 2.21.0+ bundles.
 const componentMCPServer = "mcp-server"
 
-// Tags shared by every CURRENT bundle: opa and curl are third-party/base images
-// pinned identically across all supported platform versions today. This is a dedup of
+// Tags shared by the bundles up to 2.20.0: opa and curl are third-party/base images
+// pinned identically across those platform versions. This is a dedup of
 // today's data, not a promise of cross-version alignment — a bundle that needs a
 // different pin simply stops using the const and sets its own literal.
 const (
@@ -404,9 +404,9 @@ var images2200 = func() map[string]Image {
 
 // images2210 is the 2.20.0 image set plus the MCP server, which no earlier bundle carries, with
 // core and frontend-administrator at 2.21.0, scheduler at 1.3.0, auth-opa-policies at 1.4.2,
-// keycloak-theme at 0.1.5, proxy at 1.0.2 and time-quality-monitor at 1.0.3; auth, kong, opa,
-// curl, provisioning-rabbitmq and utils-service keep their 2.20.0 releases. A clone, so the two
-// bundles never share a map.
+// keycloak-theme at 0.1.5, proxy at 1.0.2, time-quality-monitor at 1.0.3, opa at 1.23.3, curl at
+// 8.24.0 and kong at 3.9.5; auth, provisioning-rabbitmq and utils-service keep their 2.20.0
+// releases. A clone, so the two bundles never share a map.
 var images2210 = func() map[string]Image {
 	m := maps.Clone(images2200)
 	m["core"] = Image{Name: "core", Tag: version2210}
@@ -415,6 +415,9 @@ var images2210 = func() map[string]Image {
 	m[componentAuthOPAPolicies] = Image{Name: componentAuthOPAPolicies, Tag: "1.4.2"}
 	m[componentKeycloakTheme] = Image{Name: componentKeycloakTheme, Tag: "0.1.5"}
 	m[ComponentProxy] = Image{Name: "proxy", Tag: "1.0.2"}
+	m["opa"] = Image{Name: "opa", Tag: "1.23.3-static"}
+	m["curl"] = Image{Name: "curl", Tag: "8.24.0"}
+	m[componentAPIGateway] = Image{Name: "kong", Tag: "3.9.5"}
 	m[componentMCPServer] = Image{Name: componentMCPServer, Tag: "1.0.0"}
 	// Workload and managed identity for the sidecar need 1.0.3, the first release that reads
 	// BROKER_AZURE_CREDENTIAL_TYPE.

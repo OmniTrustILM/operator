@@ -368,7 +368,7 @@ The cutover then continues as usual: the scheduler and provisioning come back, C
 
 | Change | How it is handled |
 |---|---|
-| **Application images** — `core` and `frontend-administrator` 2.20.0 to 2.21.0, `scheduler` 1.2.0 to 1.3.0, `auth-opa-policies` 1.4.1 to 1.4.2, `time-quality-monitor` 1.0.1 to 1.0.3, and the managed Keycloak's `keycloak-theme` 0.1.4 to 0.1.5 | Rolled out by the workload updates; on a managed broker, at the cutover. Every other component tag is identical between the two releases. The bundle adds `mcp-server` 1.0.0, which runs only when `mcp.enabled` turns the [MCP server](./custom-resources/platform.md#mcp-server) on. |
+| **Application images** — `core` and `frontend-administrator` 2.20.0 to 2.21.0, `scheduler` 1.2.0 to 1.3.0, `auth-opa-policies` 1.4.1 to 1.4.2, `time-quality-monitor` 1.0.1 to 1.0.3, `kong` 3.9.1 to 3.9.5, `opa` 1.10.0 to 1.23.3, `curl` 8.16.0 to 8.24.0, and the managed Keycloak's `keycloak-theme` 0.1.4 to 0.1.5 | Rolled out by the workload updates; on a managed broker, at the cutover. Every other component tag is identical between the two releases. The bundle adds `mcp-server` 1.0.0, which runs only when `mcp.enabled` turns the [MCP server](./custom-resources/platform.md#mcp-server) on. |
 | **Database schema** | Core 2.21.0 self-migrates on boot. Several migrations build indexes that block writes while they run, on `certificate` and other large tables. Core's startup budget stays at about 30 minutes (`failureThreshold` 180), as in 2.20.0. |
 | **Core's configuration** | Every variable Core 2.21.0 adds has a default, so the operator renders the same variables as for 2.20.0. |
 

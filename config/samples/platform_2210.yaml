@@ -14,7 +14,8 @@
 #
 # WHAT 2.21.0 CHANGES (the operator wires all of it — you configure no env-var names):
 #   - images: core and frontend-administrator 2.21.0, scheduler 1.3.0, auth-opa-policies 1.4.2,
-#     time-quality-monitor 1.0.3, and keycloak-theme 0.1.5 on a managed Keycloak,
+#     time-quality-monitor 1.0.3, kong 3.9.5, opa 1.23.3, curl 8.24.0, and keycloak-theme 0.1.5
+#     on a managed Keycloak,
 #   - the optional MCP server (spec.mcp, off by default) is available from this bundle,
 #   - the managed messaging topology declares every queue quorum, with no delivery limit,
 #   - Core's schema migrations build indexes that block writes on certificate and other large
