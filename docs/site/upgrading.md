@@ -344,6 +344,8 @@ spec:
   version: "2.21.0"     # was "2.20.0"
 ```
 
+The bundle also moves `kong` 3.9.1 to 3.9.5, `opa` 1.10.0 to 1.23.3 and `curl` 8.16.0 to 8.24.0. These images roll out with the Deployment update.
+
 2.21.0 is a preview bundle until ILM 2.21.0 is released. A development platform on `spec.version: develop` that already reports 2.21.0 converts the same way when it meets an operator build carrying quorum queues: its version does not change, but its live queues are classic.
 
 :::warning[Plan a maintenance window]
