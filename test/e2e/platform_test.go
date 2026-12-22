@@ -945,7 +945,7 @@ spec:
 			By("listing every topology CR the operator should have rendered")
 			// metadata.name of each rendered topology CR (see managed_messaging.go's naming).
 			// This Platform pins NO spec.version and NO virtualHost, so it runs the operator's
-			// DEFAULT bundle — 2.21.0, whose "/" virtual host scopes every VHOST-BOUND CR name
+			// DEFAULT bundle, whose "/" virtual host scopes every VHOST-BOUND CR name
 			// with "-default" (verified: topologyScope("/") == "-default"; only the legacy
 			// "czertainly" vhost and a user-pinned one render unscoped). Users are deliberately
 			// NOT vhost-scoped (broker users are cluster-global); Permissions ARE.
@@ -1788,9 +1788,8 @@ func getPlatformPhaseInNS(ns, name string) string {
 //
 // VERSION. spec.version is "develop". The operator image this suite builds is a development build (the
 // Dockerfile's default VERSION=dev), so develop resolves to the newest bundle the build carries: the
-// next release's preview, which carries the MCP server as every bundle from 2.21.0 does. The Platform
-// overrides the MCP image tag with develop-latest, the development build a develop platform runs. The
-// block asserts the resolution itself, so a build that does not resolve develop fails there and not as
+// next release's preview. The Platform overrides the MCP image tag with develop-latest, the development
+// build. The block asserts the resolution itself, so a build that does not resolve develop fails there and not as
 // a timeout further on.
 //
 // SCOPE. The block shows that what MCP needs from Keycloak and Kong is in place and works: the
@@ -2126,7 +2125,7 @@ func platformManagedMCPSpecs() {
 			// realm, whose ilm client carries the Username and Groups mappers MCP's ilm-mcp-upstream
 			// scope copies. The edge is omitted, as the probes reach Kong in-cluster, and
 			// common.hostName is the public host MCP needs. Leaving keycloak.managed.version unset keeps
-			// the Keycloak Operator's default image, 26.8.4, which MCP supports. MCP starts off, with the
+			// the Keycloak Operator's default image. MCP starts off, with the
 			// development image tag already set, so that turning it on changes spec.mcp.enabled alone.
 			platformYAML := fmt.Sprintf(`
 apiVersion: otilm.com/v1alpha1
@@ -3622,7 +3621,7 @@ done
 			// bundled provisioning-rabbitmq Deployment, wired to the managed RabbitMQ provisioner/proxy
 			// users (defaulted from the Topology Secrets) + its bootstrap Secret, with Core's
 			// PROVISIONING_API_URL pointing at its in-cluster Service. This block pins no
-			// spec.version, so it runs the operator's default bundle (2.21.0), which pins the
+			// spec.version, so it runs the operator's default bundle, which pins the
 			// provisioning image to the released 1.0.0 tag, so the pod actually PULLS and RUNS: we therefore assert the workload reaches Available, not merely that it
 			// schedules. We also keep the operator-side contract checks: the Deployment is rendered
 			// and the bootstrap Secret is consumed by reference (never inlined).
@@ -4253,10 +4252,9 @@ spec:
 // (plus the auth/scheduler images of that bundle, each actually rolled out), the
 // LOGGING_LEVEL_COM_OTILM env, and, read back THROUGH the Messaging Topology Operator, the
 // default "/" vhost, the ilm / ilm-proxy exchanges and the provider.status-poll and
-// provider.discovery-work queues, declared quorum. It is the EXPLICITLY PINNED fresh install: 2.21.0
-// is the operator's default, so this block proves that naming the version outright (the GitOps form) resolves and reports the
-// same contract a version-less install lands on — a distinct path from the default install the
-// managed blocks cover, and from an upgrade of a live platform
+// provider.discovery-work queues, declared quorum. It proves that an explicitly pinned version
+// resolves and reports the same contract a version-less install lands on — a distinct path from the
+// default install the managed blocks cover, and from an upgrade of a live platform
 // (platformVersionMatrixUpgradeSpecs and platformVersionMatrixMigrationSpecs cover that half).
 //
 // Labelled "matrix-preview" so CI runs it in its OWN job on its OWN fresh cluster, in parallel

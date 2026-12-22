@@ -13,8 +13,8 @@
 # authentication: entraId. It reads its own env and secretRefs, never Core's; here it reuses the
 # same application and client secret. Workload or managed identity instead needs the monitor of
 # platform 2.21.0 (1.0.3), which reads BROKER_AZURE_CREDENTIAL_TYPE. Its image comes from a
-# private repository, so its pull secret must be reachable before you enable it. Enable messaging.timeQuality with it: Core
-# sends the monitor its configuration only then.
+# private repository, so its pull secret must be reachable before you enable it. Enable
+# messaging.timeQuality with it: Core sends the monitor its configuration only then.
 #
 # Core and the scheduler recover when Service Bus closes a connection at the hourly Entra ID
 # token expiry, but before platform 2.21.0 the sends and receives on the closed connection fail

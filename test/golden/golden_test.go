@@ -74,8 +74,7 @@ const (
 	version2190 = "2.19.0"
 	// version2200 pins a variant to the 2.20.0 bundle.
 	version2200 = "2.20.0"
-	// version2210 pins a variant to the 2.21.0 bundle — the default bundle, pinned here
-	// explicitly so the variant is stable across future default moves.
+	// version2210 pins a variant to the 2.21.0 bundle.
 	version2210 = "2.21.0"
 	// version2220 pins a variant to the 2.22.0 preview bundle.
 	version2220 = "2.22.0"
@@ -266,8 +265,6 @@ func utilsOnVariant() variant {
 // mcpOnVariant: the MCP server enabled on a managed Keycloak behind a public host — the setup the
 // CRD's validation requires — so its Deployment/Service/ServiceAccount must be PRESENT, carrying
 // the delegation-mode environment. It pins the 2.21.0 bundle, the first that carries the MCP server.
-// spec.version "develop" never reaches the builders: the controller resolves that alias to a
-// concrete version before rendering.
 func mcpOnVariant() variant {
 	spec := fullFeatureSpec()
 	spec.Version = version2210

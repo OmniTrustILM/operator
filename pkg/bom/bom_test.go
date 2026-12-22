@@ -681,10 +681,8 @@ func TestCoreReadGrantCoversItsQueues(t *testing.T) {
 	}
 }
 
-// TestBundle2210 pins the 2.21.0 bundle: the 2.20.0 bundle plus the MCP server image, the 2.21.0
-// image moves, the Keycloak 26.8.4 pin and quorum queues, released and the fresh-install default.
-// Everything else is 2.20.0's, so it is compared against the 2.20.0 bundle, which TestBundle2200
-// pins in full, instead of being restated.
+// TestBundle2210 pins the 2.21.0 bundle by its differences from 2.20.0, which TestBundle2200 pins in
+// full.
 func TestBundle2210(t *testing.T) {
 	b, ok := BundleFor(testVersion2210)
 	require.True(t, ok, "2.21.0 must resolve via explicit spec.version")
@@ -746,9 +744,8 @@ func TestMCPServerOnlyFrom2210(t *testing.T) {
 	}
 }
 
-// TestBundle2220 pins the 2.22.0 preview: unreleased, and otherwise a copy of the 2.21.0 bundle, so
-// it is compared against that bundle, which TestBundle2210 pins, instead of being restated. Its
-// maps and slices are its own, so a later 2.22.0 change cannot reach 2.21.0.
+// TestBundle2220 pins the 2.22.0 preview as a copy of 2.21.0 that shares none of its maps or slices, so
+// a later 2.22.0 change cannot reach 2.21.0.
 func TestBundle2220(t *testing.T) {
 	b, ok := BundleFor(testVersion2220)
 	require.True(t, ok, "2.22.0 must resolve via explicit spec.version")

@@ -87,8 +87,7 @@ const (
 	// platformVersion220 is the 2.20.0 fixture version, whose topology only ADDS to 2.19.0's, used
 	// to prove that move applies additively.
 	platformVersion220 = "2.20.0"
-	// platformVersion221 is the 2.21.0 bundle: the operator's newest RELEASED bundle and its
-	// DefaultVersion, and the first that carries the MCP server.
+	// platformVersion221 is the 2.21.0 fixture version, the first bundle that carries the MCP server.
 	platformVersion221 = "2.21.0"
 	// platformVersion222 is the 2.22.0 preview bundle, whose topology is 2.21.0's.
 	platformVersion222 = "2.22.0"

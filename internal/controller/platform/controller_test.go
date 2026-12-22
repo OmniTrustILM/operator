@@ -1313,9 +1313,7 @@ var _ = Describe("Platform Controller", func() {
 		})
 
 		It("allows a fresh platform to pin the newest bundle explicitly", func() {
-			// A fresh install may always name a version explicitly. 2.21.0 is the DEFAULT, so this
-			// spec proves the explicit-pin path still resolves and reports the same version the
-			// version-less path lands on — the GitOps form, and the one status.observedVersion echoes.
+			// An explicit pin must report the same version as the version-less install.
 			const ns = "ilm-version-2210-fresh"
 			Expect(k8sClient.Create(ctx, newVersionedPlatform(ns, platformVersion221))).To(Succeed())
 			markRequiredDeploymentsReady(ns)

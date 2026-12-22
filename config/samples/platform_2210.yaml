@@ -1,26 +1,14 @@
-# platform_2210.yaml — a Platform with spec.version pinned explicitly to ILM 2.21.0.
+# platform_2210.yaml — ILM 2.21.0 with an external database and message broker.
 #
-# 2.21.0 is a RELEASED bundle and the operator's DEFAULT: a version-less CR lands on it at
-# creation. This sample pins it anyway, which is the GitOps-recommended form — the manifest
-# states the platform version it was reviewed against, so a later operator build that moves the
-# default cannot change what this CR installs. Two ways to land on 2.21.0:
-#   - FRESH INSTALL. Pin spec.version to "2.21.0" at creation, like this sample (or omit it and
-#     take the operator's default, which pins the same version on create).
-#   - UPGRADE. Setting spec.version: "2.21.0" on a 2.20.0 platform keeps the virtual host, the
-#     exchanges and every queue name. A managed broker's queues become quorum queues: the
-#     operator converts them in place inside its messaging migration, so plan a maintenance
-#     window. An external broker, like the one below, is not converted and keeps working on
-#     classic queues. See docs/site/upgrading.md (Worked example: 2.20.0 to 2.21.0).
+# 2.21.0 is the operator's default version. Pin it anyway: a later operator may move the
+# default, and the pin keeps this manifest on the version you reviewed.
 #
-# WHAT 2.21.0 CHANGES (the operator wires all of it — you configure no env-var names):
-#   - images: core and frontend-administrator 2.21.0, scheduler 1.3.0, auth-opa-policies 1.4.2,
-#     time-quality-monitor 1.0.3, kong 3.9.5, opa 1.23.3, curl 8.24.0, and keycloak-theme 0.1.5
-#     on a managed Keycloak,
-#   - the optional MCP server (spec.mcp, off by default) is available from this bundle,
-#   - the managed messaging topology declares every queue quorum, with no delivery limit,
-#   - Core's schema migrations build indexes that block writes on certificate and other large
-#     tables; Core's startup probe keeps 2.20.0's budget of about 30 minutes
-#     (failureThreshold 180).
+# UPGRADING FROM 2.20.0
+#   - Back up PostgreSQL first. Core migrates the database, and that cannot be undone.
+#   - With a managed broker, plan a maintenance window: the operator converts its queues to
+#     quorum queues. An external broker, like the one below, is not converted.
+#   - The optional MCP server (spec.mcp) becomes available. It is off by default.
+#   See docs/site/upgrading.md, "Worked example: 2.20.0 to 2.21.0".
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).

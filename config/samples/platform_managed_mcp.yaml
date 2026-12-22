@@ -8,16 +8,14 @@
 # users in through that Keycloak (the managed identity); platform_external_mcp.yaml signs them in
 # through an identity provider you run.
 #
-# PLATFORM VERSION. MCP ships from the 2.21.0 bundle on, with the mcp-server 1.0.0 image. A
-# version whose bundle carries no MCP server renders nothing for it and reports
-# MCPConfigured=False/UnsupportedVersion. Core 2.21.0, which the bundle runs, checks a delegated
-# token against the provider's allowed delegates.
+# PLATFORM VERSION. MCP needs platform 2.21.0 or later. Earlier versions run nothing for it and
+# report MCPConfigured=False/UnsupportedVersion.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
 #   - The upstream operators: CloudNativePG, RabbitMQ Cluster + Messaging Topology, and the
-#     Keycloak Operator. The Keycloak Operator 26.8.4 supplies the 26.8.4 server image; MCP
-#     needs 26.8.1 or later. Install commands: docs/site/installation.md, "Upstream operator prerequisites".
+#     Keycloak Operator 26.8.1 or later. Install commands: docs/site/installation.md, "Upstream
+#     operator prerequisites".
 #   - A route from MCP clients to https://<hostName>/mcp, with a certificate they trust: an edge
 #     (platform_edge_*.yaml, platform_gatewayapi.yaml) or your own ingress to the api-gateway
 #     Service.
@@ -68,7 +66,7 @@ spec:
     mode: managed                   # MCP's Keycloak objects are provisioned through the admin API
     realm: ilm
     managed:
-      instances: 1                  # version omitted: the Keycloak Operator's default image is 26.8.4, new enough for MCP
+      instances: 1                  # version omitted: the Keycloak Operator picks its own
   mcp:
     enabled: true
     # access: read-only             # read-only (default) | read-write | full — the tools MCP offers

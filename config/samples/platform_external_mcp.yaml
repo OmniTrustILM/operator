@@ -9,10 +9,8 @@
 # not matter, so this sample has no keycloak block, and it uses an external database and broker,
 # as platform_minimal_external.yaml does.
 #
-# PLATFORM VERSION. MCP ships from the 2.21.0 bundle on, with the mcp-server 1.0.0 image. A
-# version whose bundle carries no MCP server renders nothing for it and reports
-# MCPConfigured=False/UnsupportedVersion. exchangeMode delegation needs Core 2.21.0, which the
-# bundle runs, to check a provider's allowedDelegates; this sample uses standard.
+# PLATFORM VERSION. MCP needs platform 2.21.0 or later. Earlier versions run nothing for it and
+# report MCPConfigured=False/UnsupportedVersion.
 #
 # PREREQUISITES
 #   - The ILM operator running in the cluster (make deploy / helm install).
