@@ -284,6 +284,75 @@ metadata:
             "labels": {
               "app.kubernetes.io/part-of": "ilm-platform"
             },
+            "name": "network-discovery-provider",
+            "namespace": "ilm"
+          },
+          "spec": {
+            "env": [
+              {
+                "name": "PORT",
+                "value": "8080"
+              }
+            ],
+            "image": {
+              "pullPolicy": "IfNotPresent",
+              "repository": "hub.omnitrustregistry.com/ilm/ip-discovery-provider",
+              "tag": "1.8.0"
+            },
+            "lifecycle": {
+              "podDisruptionBudget": {
+                "enabled": true,
+                "maxUnavailable": 1
+              },
+              "terminationGracePeriodSeconds": 30
+            },
+            "replicas": 3,
+            "secretRefs": [
+              {
+                "keys": [
+                  {
+                    "envVar": "JDBC_URL",
+                    "secretKey": "url"
+                  },
+                  {
+                    "envVar": "JDBC_USERNAME",
+                    "secretKey": "username"
+                  },
+                  {
+                    "envVar": "JDBC_PASSWORD",
+                    "secretKey": "password"
+                  }
+                ],
+                "name": "network-discovery-provider-db",
+                "type": "env"
+              }
+            ],
+            "service": {
+              "port": 8080,
+              "type": "ClusterIP"
+            },
+            "strategy": {
+              "type": "Recreate"
+            },
+            "volumes": [
+              {
+                "emptyDir": {
+                  "medium": "Memory",
+                  "sizeLimit": "1Mi"
+                },
+                "mountPath": "/tmp",
+                "name": "tmp"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "otilm.com/v1alpha1",
+          "kind": "Connector",
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/part-of": "ilm-platform"
+            },
             "name": "otpki-connector",
             "namespace": "ilm"
           },
@@ -678,8 +747,8 @@ metadata:
         }
       ]
     capabilities: Basic Install
-    createdAt: "2026-10-08T15:41:41Z"
-    operators.operatorframework.io/builder: operator-sdk-v1.42.2
+    createdAt: "2026-12-22T12:14:28Z"
+    operators.operatorframework.io/builder: operator-sdk-v1.42.3
     operators.operatorframework.io/project_layout: go.kubebuilder.io/v4
   name: ilm-operator.v0.0.1
   namespace: placeholder

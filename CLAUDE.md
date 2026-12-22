@@ -6,7 +6,7 @@ The ILM Operator is a standalone Kubernetes operator that manages the ILM platfo
 
 - **API Group:** `otilm.com`
 - **Kinds:** `Connector`, `Platform`, and `Proxy` (all v1alpha1) — all implemented
-- **Tooling:** Operator SDK v1.42.2, Kubebuilder v4, controller-runtime
+- **Tooling:** Operator SDK v1.42.3, Kubebuilder v4, controller-runtime
 - **Language:** Go 1.26+
 
 ## Contributing & releases
