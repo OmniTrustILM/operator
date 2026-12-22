@@ -219,7 +219,7 @@ OpenShift `Route` edge type is not yet supported. See
 
 ## Development
 
-Requires Go 1.26+, Docker (or a compatible runtime), and Kind for local testing.
+Requires Go 1.27+, Docker (or a compatible runtime), and Kind for local testing.
 
 The inner development loop is `make test` (envtest + unit tests) and `make lint`. The Kind
 end-to-end suite is a pre-release / nightly **gate**, not the iteration loop.
