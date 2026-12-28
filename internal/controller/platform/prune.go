@@ -172,12 +172,15 @@ func unstructuredManagedGVKs() []schema.GroupVersionKind {
 //   - unstructured upstream-CRD kinds (cert-manager Issuer/Certificate, Gateway API
 //     Gateway/HTTPRoute): listed only when the CRD is served; a missing CRD is skipped
 //     (never an error) via the capability detector.
+//   - ServiceMonitors: listed without the label selector, because the user labels from
+//     metrics.serviceMonitor.labels may replace the labels it matches on. The owner-ref
+//     check alone decides which of them are this Platform's.
 //   - a prune Delete failure requeues (returned as an error) rather than crashing; an
 //     already-gone object (NotFound) is ignored.
 //
-// SECURITY: scoped strictly to the controlled kind list + owner-ref + label selector;
-// it never lists or deletes cluster-scoped or arbitrary kinds. Events carry only the
-// pruned object's kind/name (no secret material).
+// SECURITY: scoped strictly to the controlled kind list + owner-ref (+ label selector,
+// except for ServiceMonitors); it never lists or deletes cluster-scoped or arbitrary kinds.
+// Events carry only the pruned object's kind/name (no secret material).
 func (r *Reconciler) pruneOrphans(ctx context.Context, p *otilmv1alpha1.Platform, desired desiredSet) error {
 	selector := client.MatchingLabels{
 		common.ManagedByLabel: common.ManagedByValue,
@@ -191,7 +194,11 @@ func (r *Reconciler) pruneOrphans(ctx context.Context, p *otilmv1alpha1.Platform
 	}
 
 	for _, gvk := range unstructuredManagedGVKs() {
-		if err := r.pruneUnstructuredGVK(ctx, p, gvk, selector, desired); err != nil {
+		gvkSelector := selector
+		if gvk.Kind == pruneKindServiceMonitor {
+			gvkSelector = client.MatchingLabels{}
+		}
+		if err := r.pruneUnstructuredGVK(ctx, p, gvk, gvkSelector, desired); err != nil {
 			return err
 		}
 	}

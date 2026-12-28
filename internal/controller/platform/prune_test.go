@@ -26,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -259,6 +260,79 @@ func TestPruneDeletesOrphanedUnstructured(t *testing.T) {
 	assert.True(t, apierrors.IsNotFound(
 		c.Get(context.Background(), types.NamespacedName{Name: "admin-certificate", Namespace: ns}, got)),
 		"the de-rendered cert-manager Certificate must be pruned when its CRD is served")
+}
+
+// renderedServiceMonitor renders a component's ServiceMonitor with the given user labels, as the
+// unstructured object the prune lists, controller-owned by owner.
+func renderedServiceMonitor(t *testing.T, owner *otilmv1alpha1.Platform, name string, userLabels map[string]string) *unstructured.Unstructured {
+	t.Helper()
+	sm := common.BuildServiceMonitor(
+		common.Component{Name: name, Instance: owner.Name, Namespace: owner.Namespace, Port: 8080},
+		&otilmv1alpha1.MetricsSpec{
+			Enabled:        true,
+			ServiceMonitor: &otilmv1alpha1.ServiceMonitorSpec{Enabled: true, Labels: userLabels},
+		})
+	require.NotNil(t, sm)
+	content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(sm)
+	require.NoError(t, err)
+	u := &unstructured.Unstructured{Object: content}
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: pruneKindServiceMonitor})
+	u.SetOwnerReferences([]metav1.OwnerReference{ownerRefTo(owner)})
+	return u
+}
+
+// TestPruneDeletesOrphanedServiceMonitorWithUserLabels: spec.<component>.metrics.serviceMonitor.labels
+// may replace the operator's own labels, and a de-rendered ServiceMonitor is pruned all the same.
+func TestPruneDeletesOrphanedServiceMonitorWithUserLabels(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels map[string]string
+	}{
+		{"no user labels", nil},
+		{"additional label", map[string]string{"release": "prom"}},
+		{"replaced managed-by", map[string]string{common.ManagedByLabel: "Helm"}},
+		{"replaced instance", map[string]string{common.InstanceLabel: "kube-prometheus-stack"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := pruneScheme(t)
+			p := newPrunePlatform("ns")
+			orphan := renderedServiceMonitor(t, p, "utils", tt.labels)
+			keep := renderedServiceMonitor(t, p, "core", tt.labels)
+
+			c := fake.NewClientBuilder().WithScheme(s).WithObjects(p, orphan, keep).Build()
+			r := &Reconciler{Client: c, Scheme: s, Capabilities: allCapsDetector{}}
+			desired := newDesiredSet()
+			desired.add(r, keep)
+
+			require.NoError(t, r.pruneOrphans(context.Background(), p, desired))
+
+			assert.True(t, apierrors.IsNotFound(c.Get(context.Background(), client.ObjectKeyFromObject(orphan), orphan)),
+				"the de-rendered ServiceMonitor must be pruned")
+			assert.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(keep), keep),
+				"the still-desired ServiceMonitor must be kept")
+		})
+	}
+}
+
+func TestPruneSkipsServiceMonitorOfAnotherOwner(t *testing.T) {
+	s := pruneScheme(t)
+	p := newPrunePlatform("ns")
+	other := newPrunePlatform("ns")
+	other.UID = types.UID("a-different-uid")
+	foreign := renderedServiceMonitor(t, other, "foreign", nil)
+	unowned := renderedServiceMonitor(t, p, "unowned", nil)
+	unowned.SetOwnerReferences(nil)
+
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(p, foreign, unowned).Build()
+	r := &Reconciler{Client: c, Scheme: s, Capabilities: allCapsDetector{}}
+
+	require.NoError(t, r.pruneOrphans(context.Background(), p, newDesiredSet()))
+
+	assert.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(foreign), foreign),
+		"a ServiceMonitor owned by another Platform must be kept")
+	assert.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(unowned), unowned),
+		"a ServiceMonitor without an owner reference must be kept")
 }
 
 // TestPlatformsForSecret: (e) a referenced-Secret change enqueues exactly the Platforms
