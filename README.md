@@ -5,9 +5,9 @@ A Kubernetes operator that manages the **ILM (Identity Lifecycle Management) pla
 
 - **`Platform`** — deploys and wires the ILM platform itself: Core, auth,
   auth-opa-policies, scheduler, fe-administrator, the Kong API gateway, and the
-  optional utils. It connects them to your **database** and **message broker**
-  (either referenced as *external* infrastructure or *managed* for you via upstream
-  operators), with an optional **edge** (Ingress / Gateway API + cert-manager TLS), an
+  optional utils (platform versions up to 2.21.0). It connects them to your **database** and
+  **message broker** (either referenced as *external* infrastructure or *managed* for you
+  via upstream operators), with an optional **edge** (Ingress / Gateway API + cert-manager TLS), an
   optional **managed Keycloak** OIDC provider, and an optional first-admin bootstrap.
 - **`Connector`** — deploys an ILM connector: Deployment, Service, ServiceAccount,
   NetworkPolicy, health probes, config injection, metrics, an optional

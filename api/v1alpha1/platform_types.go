@@ -865,7 +865,8 @@ type AuthOpaPoliciesSpec struct {
 type UtilsSpec struct {
 	// ComponentSpec is the shared per-component override surface (inline).
 	ComponentSpec `json:",inline"`
-	// Enabled controls whether utils is deployed. Defaults to false.
+	// Enabled controls whether utils is deployed. Defaults to false. It has no effect from platform
+	// version 2.22.0, which does not include utils.
 	// +kubebuilder:default=false
 	Enabled bool `json:"enabled,omitempty"`
 }

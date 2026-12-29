@@ -154,6 +154,8 @@ const (
 	testVersion220 = "2.20.0"
 	// testVersion221 is the first bundle that carries the MCP server image.
 	testVersion221 = "2.21.0"
+	// testVersion222 is the first bundle without the utils image.
+	testVersion222 = "2.22.0"
 
 	// mcp_test.go.
 	testMCPName            = "mcp-server"

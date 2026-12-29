@@ -8,6 +8,7 @@ package platform
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // envValue returns the inline env value for name, and whether it was found.
@@ -2010,6 +2012,75 @@ func TestResolveUtilsEphemeralVolume(t *testing.T) {
 	}
 	assert.True(t, found, testEphemeralMsg)
 	assert.Empty(t, c.InitContainers, "utils has no init containers")
+}
+
+// TestUtilsEnabledNeedsTheBundleEntry proves utils renders only when the CR asks for it AND the
+// version's bundle carries its image.
+func TestUtilsEnabledNeedsTheBundleEntry(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		enabled bool
+		want    bool
+	}{
+		{"2.21.0 enabled", testVersion221, true, true},
+		{"2.21.0 disabled", testVersion221, false, false},
+		{"2.22.0 enabled has no utils image", testVersion222, true, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := basePlatform()
+			p.Spec.Version = tc.version
+			p.Spec.Utils.Enabled = tc.enabled
+			assert.Equal(t, tc.want, UtilsEnabled(p))
+		})
+	}
+}
+
+// TestRenderPlatformUtilsFollowsTheBundle proves every utils object and the gateway's /utils route
+// render on a version that carries the utils image, and none of them on one that does not.
+func TestRenderPlatformUtilsFollowsTheBundle(t *testing.T) {
+	platform := func(version string) *otilmv1alpha1.Platform {
+		p := basePlatform()
+		p.Spec.Version = version
+		p.Spec.HighAvailability = &otilmv1alpha1.HighAvailabilitySpec{Enabled: true}
+		p.Spec.Utils.Enabled = true
+		p.Spec.Utils.Autoscaling = &otilmv1alpha1.AutoscalingSpec{MaxReplicas: 3}
+		p.Spec.Utils.Metrics = &otilmv1alpha1.MetricsSpec{
+			Enabled:        true,
+			ServiceMonitor: &otilmv1alpha1.ServiceMonitorSpec{Enabled: true},
+		}
+		return p
+	}
+	utilsKinds := func(objs []client.Object) []string {
+		var kinds []string
+		for _, o := range objs {
+			if o.GetName() == "utils" {
+				kinds = append(kinds, fmt.Sprintf("%T", o))
+			}
+		}
+		return kinds
+	}
+	utilsRoute := func(p *otilmv1alpha1.Platform) bool {
+		_, ok := serviceByName(parseKong(t, BuildGlobalConfigMap(p)), "utils")
+		return ok
+	}
+
+	with := platform(testVersion221)
+	assert.ElementsMatch(t, []string{
+		"*v1.Deployment", "*v1.Service", "*v1.ServiceAccount", "*v1.PodDisruptionBudget", "*v1.ServiceMonitor",
+		"*v2.HorizontalPodAutoscaler",
+	}, utilsKinds(RenderPlatform(with, testOperatorNamespace)))
+	assert.True(t, utilsRoute(with), "2.21.0 routes /utils")
+
+	without := platform(testVersion222)
+	absent := without.DeepCopy()
+	absent.Spec.Utils = otilmv1alpha1.UtilsSpec{}
+	got := RenderPlatform(without, testOperatorNamespace)
+	assert.Empty(t, utilsKinds(got))
+	assert.False(t, utilsRoute(without), "2.22.0 has no /utils route")
+	assert.Equal(t, RenderPlatform(absent, testOperatorNamespace), got,
+		"the render must equal the one with spec.utils absent")
 }
 
 // ---- auth-opa-policies ----

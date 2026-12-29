@@ -399,8 +399,8 @@ func renderKongYAML(p *otilmv1alpha1.Platform) string {
 		})
 	}
 
-	// /utils — utility services, gated by utils.enabled (same gate as the workload).
-	if p.Spec.Utils.Enabled {
+	// /utils — utility services, gated by UtilsEnabled: the same gate as the workload.
+	if UtilsEnabled(p) {
 		cfg.Services = append(cfg.Services, kongService{
 			Name: "utils", Host: gatewayUtilsHost, Port: gatewayUpstreamPort,
 			Routes: []kongRoute{{

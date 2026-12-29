@@ -318,7 +318,7 @@ var bundles = map[string]Bundle{
 		CoreStartupFailureThreshold: 180,
 	},
 	// 2.22.0 — a PREVIEW until the platform images are published; the release-day PR sets Released
-	// (docs/release-process.md). Until then it runs the 2.21.0 images.
+	// (docs/release-process.md). Until then it runs the 2.21.0 images, without utils.
 	version2220: {
 		Components:      images2220,
 		Wiring:          wiring2200,
@@ -422,9 +422,13 @@ var images2210 = func() map[string]Image {
 	return m
 }()
 
-// images2220 is the 2.21.0 image set until the 2.22.0 component releases are pinned. A clone, so
-// the two bundles never share a map.
-var images2220 = maps.Clone(images2210)
+// images2220 is the 2.21.0 image set without utils, which 2.22.0 does not use; the other images stay
+// until the 2.22.0 component releases are pinned. A clone, so the two bundles never share a map.
+var images2220 = func() map[string]Image {
+	m := maps.Clone(images2210)
+	delete(m, componentUtils)
+	return m
+}()
 
 // BundleFor returns the bundle for a platform version. An empty version selects the
 // DefaultVersion bundle (the operator's fresh-install default — not necessarily the newest

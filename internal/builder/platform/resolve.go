@@ -749,9 +749,19 @@ func waitForMessagingInitContainer(p *otilmv1alpha1.Platform) corev1.Container {
 	}
 }
 
+// UtilsEnabled reports whether the platform renders utils: the CR asks for it AND the version's
+// bundle carries its image.
+func UtilsEnabled(p *otilmv1alpha1.Platform) bool {
+	if !p.Spec.Utils.Enabled {
+		return false
+	}
+	_, ok := resolveBundle(p).Lookup("utils")
+	return ok
+}
+
 // ResolveUtils resolves the utils component's render model.
 // It is a minimal Java service with no database or messaging dependencies.
-// It is only included when spec.utils.enabled is true.
+// It is only included when UtilsEnabled.
 func ResolveUtils(p *otilmv1alpha1.Platform) common.Component {
 	image, policy := common.ResolveImage(resolveBundle(p).Lookup, "utils", p.Spec.Common.Image, p.Spec.Utils.Image)
 
