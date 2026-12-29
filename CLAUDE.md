@@ -77,9 +77,9 @@ make sonar
 ```
 
 In CI (GitHub Actions), the following checks run automatically:
-- `golangci-lint` with checkstyle report uploaded for SonarCloud
+- `golangci-lint` with checkstyle report handed over to SonarCloud
 - Unit + integration tests with coverage threshold verification
-- SonarCloud analysis (on push to main, or via dispatch pattern for PRs)
+- SonarCloud analysis (`sonar.yaml`, after `Test` succeeds on a PR or on main; it calls the shared workflow in `OmniTrustILM/.github`)
 - E2E tests on Kind cluster (after lint + test pass)
 - Docker image build + Trivy vulnerability scan
 - Helm chart lint + install test

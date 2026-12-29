@@ -446,8 +446,7 @@ operator/
 ├── .github/
 │   └── workflows/
 │       ├── test.yaml                   # Lint, test, build, E2E on PR/push
-│       ├── dispatch-sonar.yaml         # Dispatches SonarCloud for PRs
-│       ├── sonar.yaml                  # SonarCloud analysis with PR decoration
+│       ├── sonar.yaml                  # SonarCloud analysis after test.yaml (shared workflow)
 │       ├── publish_docker.yaml         # Build + push multi-arch Docker image
 │       ├── test_docker_image.yaml      # Docker build + Trivy scan on PR
 │       ├── publish_chart.yaml          # Helm chart publish to OCI registry
