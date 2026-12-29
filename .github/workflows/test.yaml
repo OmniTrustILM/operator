@@ -2,9 +2,8 @@ name: Test
 
 on:
   push:
+    # No path filter: Sonar analyses only the newest commit of main, so each push needs a run.
     branches: [ main ]
-    paths-ignore:
-      - 'deploy/charts/**'
   pull_request:
     paths-ignore:
       - 'deploy/charts/**'
