@@ -8922,8 +8922,9 @@ spec:
                     type: array
                   enabled:
                     default: false
-                    description: Enabled controls whether utils is deployed. Defaults
-                      to false.
+                    description: |-
+                      Enabled controls whether utils is deployed. Defaults to false. It has no effect from platform
+                      version 2.22.0, which does not include utils.
                     type: boolean
                   env:
                     description: |-

@@ -744,8 +744,8 @@ func TestMCPServerOnlyFrom2210(t *testing.T) {
 	}
 }
 
-// TestBundle2220 pins the 2.22.0 preview as a copy of 2.21.0 that shares none of its maps or slices, so
-// a later 2.22.0 change cannot reach 2.21.0.
+// TestBundle2220 pins the 2.22.0 preview as 2.21.0 without utils that shares none of its maps or slices,
+// so a later 2.22.0 change cannot reach 2.21.0.
 func TestBundle2220(t *testing.T) {
 	b, ok := BundleFor(testVersion2220)
 	require.True(t, ok, "2.22.0 must resolve via explicit spec.version")
@@ -758,7 +758,10 @@ func TestBundle2220(t *testing.T) {
 
 	want := b210
 	want.Released = false
-	assert.Equal(t, want, b, "2.22.0 starts as a copy of 2.21.0")
+	want.Components = maps.Clone(b210.Components)
+	delete(want.Components, "utils")
+	assert.Equal(t, want, b, "2.22.0 differs from 2.21.0 only by utils")
+	assert.Equal(t, Image{Name: "utils-service", Tag: "1.0.2"}, b210.Components["utils"], "2.21.0 keeps utils")
 
 	assert.NotEqual(t, reflect.ValueOf(b210.Components).Pointer(), reflect.ValueOf(b.Components).Pointer(),
 		"2.22.0 must not share 2.21.0's image map")

@@ -15,8 +15,10 @@ import (
 	. "github.com/onsi/gomega"    //nolint:revive // dot import is standard Gomega pattern
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1079,6 +1081,62 @@ var _ = Describe("Platform Controller", func() {
 			Consistently(func(g Gomega) {
 				var dep appsv1.Deployment
 				g.Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "core", Namespace: ns}, &dep)).To(Succeed())
+			}, 2*time.Second, 250*time.Millisecond).Should(Succeed())
+		})
+
+		It("prunes the utils children and route when the version moves to one without utils", func() {
+			const ns = "ilm-prune-utils-version"
+			p := newPlatformWith(ns, func(p *otilmv1alpha1.Platform) {
+				p.Spec.Version = platformVersion221
+				p.Spec.Utils = otilmv1alpha1.UtilsSpec{
+					ComponentSpec: otilmv1alpha1.ComponentSpec{
+						PodDisruptionBudget: &otilmv1alpha1.PDBSpec{Enabled: true},
+						Autoscaling:         &otilmv1alpha1.AutoscalingSpec{MaxReplicas: 3},
+					},
+					Enabled: true,
+				}
+			})
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+
+			utilsKey := types.NamespacedName{Name: "utils", Namespace: ns}
+			gatewayConfig := func(g Gomega) string {
+				var cm corev1.ConfigMap
+				g.Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "global-configmap", Namespace: ns}, &cm)).To(Succeed())
+				return cm.Data["kong.yml"]
+			}
+			By("verifying the utils children and route exist on 2.21.0")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, utilsKey, &appsv1.Deployment{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, utilsKey, &corev1.Service{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, utilsKey, &corev1.ServiceAccount{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, utilsKey, &policyv1.PodDisruptionBudget{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, utilsKey, &autoscalingv2.HorizontalPodAutoscaler{})).To(Succeed())
+				g.Expect(gatewayConfig(g)).To(ContainSubstring("/utils"))
+			}, platformTimeout, platformInterval).Should(Succeed())
+
+			By("moving the platform to 2.22.0")
+			updatePlatform(ns, func(p *otilmv1alpha1.Platform) { p.Spec.Version = platformVersion222 })
+
+			// The Deployment stays in foreground deletion: see the utils-disabled spec above.
+			Eventually(func(g Gomega) {
+				var dep appsv1.Deployment
+				g.Expect(k8sClient.Get(ctx, utilsKey, &dep)).To(Succeed())
+				g.Expect(dep.DeletionTimestamp).NotTo(BeNil(), "Deployment pruned (terminating)")
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, utilsKey, &corev1.Service{}))).To(BeTrue(), "Service pruned")
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, utilsKey, &corev1.ServiceAccount{}))).To(BeTrue(),
+					"ServiceAccount pruned")
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, utilsKey, &policyv1.PodDisruptionBudget{}))).To(BeTrue(),
+					"PodDisruptionBudget pruned")
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, utilsKey, &autoscalingv2.HorizontalPodAutoscaler{}))).To(BeTrue(),
+					"HorizontalPodAutoscaler pruned")
+				g.Expect(gatewayConfig(g)).NotTo(ContainSubstring("/utils"))
+			}, platformTimeout, platformInterval).Should(Succeed())
+
+			By("verifying Core is NOT pruned")
+			Consistently(func(g Gomega) {
+				var dep appsv1.Deployment
+				g.Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "core", Namespace: ns}, &dep)).To(Succeed())
+				g.Expect(dep.DeletionTimestamp).To(BeNil())
 			}, 2*time.Second, 250*time.Millisecond).Should(Succeed())
 		})
 

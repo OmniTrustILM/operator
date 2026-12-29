@@ -450,11 +450,12 @@ func version2210Variant() variant {
 	return variant{name: "version-2210", platform: p}
 }
 
-// version2220Variant: version2210Variant's CR pinned to the 2.22.0 preview bundle instead. Its diff
-// against version-2210's golden is the whole rendered delta of the 2.22.0 bundle for that CR.
+// version2220Variant: version2210Variant's CR pinned to the 2.22.0 preview bundle instead, with utils
+// turned on. 2.22.0 has no utils, so its golden holds no utils object.
 func version2220Variant() variant {
 	p := version2210Variant().platform
 	p.Spec.Version = version2220
+	p.Spec.Utils.Enabled = true
 	return variant{name: "version-2220", platform: p}
 }
 

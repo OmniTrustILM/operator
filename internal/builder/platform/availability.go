@@ -139,7 +139,7 @@ func platformAvailabilityObjects(p *otilmv1alpha1.Platform) []client.Object {
 		{ResolveFeAdministrator(p), p.Spec.FeAdministrator.ComponentSpec},
 		{ResolveGateway(p), p.Spec.Gateway.ComponentSpec},
 	}
-	if p.Spec.Utils.Enabled {
+	if UtilsEnabled(p) {
 		candidates = append(candidates, componentAvailability{ResolveUtils(p), p.Spec.Utils.ComponentSpec})
 	}
 	if MCPEnabled(p) {

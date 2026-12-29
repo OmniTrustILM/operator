@@ -17,8 +17,8 @@ no coupling between them.
 
 A `Platform` is a single namespaced custom resource that describes a whole ILM deployment:
 the stateless application tier (Core, auth, auth-opa-policies, scheduler,
-fe-administrator, the optional utils, the Kong API gateway, and the optional
-provisioning service), its database and message broker (either referenced as **external**
+fe-administrator, the optional utils (platform versions up to 2.21.0), the Kong API gateway,
+and the optional provisioning service), its database and message broker (either referenced as **external**
 infrastructure or **managed** for you via upstream operators), an optional **edge** (Ingress
 or Gateway API with cert-manager TLS), an optional **managed Keycloak** OIDC provider, and an
 optional first-admin bootstrap. The operator renders and continuously reconciles every owned

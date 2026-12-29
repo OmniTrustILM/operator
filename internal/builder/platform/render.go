@@ -121,7 +121,7 @@ func ResolvePlatformServiceMonitors(p *otilmv1alpha1.Platform) []client.Object {
 		{ResolveFeAdministrator(p), p.Spec.FeAdministrator.Metrics},
 		{ResolveGateway(p), p.Spec.Gateway.Metrics},
 	}
-	if p.Spec.Utils.Enabled {
+	if UtilsEnabled(p) {
 		candidates = append(candidates, componentMetrics{ResolveUtils(p), p.Spec.Utils.Metrics})
 	}
 	if MCPEnabled(p) {
@@ -230,8 +230,9 @@ func RenderPlatformBase(p *otilmv1alpha1.Platform, operatorNamespace string) []c
 		common.BuildService(fe),
 	)
 
-	// utils: ServiceAccount + Deployment + Service — only when enabled.
-	if p.Spec.Utils.Enabled {
+	// utils: ServiceAccount + Deployment + Service — only when enabled and the version's bundle
+	// carries its image.
+	if UtilsEnabled(p) {
 		utils := withPlatformGlobals(p, ResolveUtils(p))
 		objs = append(objs,
 			common.BuildServiceAccount(utils),

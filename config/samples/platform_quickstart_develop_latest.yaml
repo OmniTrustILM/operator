@@ -48,9 +48,6 @@ spec:
   scheduler: { image: { tag: develop-latest } }   # .../scheduler:develop-latest
   authOpaPolicies:  { image: { tag: develop-latest } }   # .../auth-opa-policies:develop-latest
   feAdministrator:  { image: { tag: develop-latest } }   # .../frontend-administrator:develop-latest
-  utils:
-    enabled: true                                        # optional component — run it on develop-latest too
-    image: { tag: develop-latest }                       # .../utils-service:develop-latest
 
   registerAdmin:
     enabled: true

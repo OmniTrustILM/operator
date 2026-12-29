@@ -275,7 +275,8 @@ spec:
   # surface inline).
   feAdministrator: { url: { base: "", api: /api, login: /login, logout: /logout } }
 
-  # [IMPLEMENTED] optional utils (plus the per-component override surface inline).
+  # [IMPLEMENTED] optional utils, for platform versions up to 2.21.0 (plus the per-component
+  # override surface inline).
   utils: { enabled: false }
 
   # [IMPLEMENTED] optional MCP server (plus the per-component override surface inline) — lets an
