@@ -73,6 +73,9 @@ spec:
 
   # === OPTIONAL ===
 
+  # Further TCP ports of the container, the Service and the NetworkPolicy
+  additionalPorts: []              # items: name, port, ingressFrom (sources for that port only)
+
   # Deployment
   replicas: 1                      # default
   resources: {}                    # CPU/memory requests/limits
@@ -105,12 +108,17 @@ spec:
       failureThreshold: 45
       periodSeconds: 10
 
-  # Inline environment variables (non-sensitive)
+  # Inline environment variables (non-sensitive), each with a value or a valueFrom
+  # (fieldRef or resourceFieldRef)
   env:
     - name: LOGGING_LEVEL
       value: "INFO"
     - name: JAVA_OPTS
       value: "-Xms128m -Xmx512m"
+    - name: POD_IP
+      valueFrom:
+        fieldRef:
+          fieldPath: status.podIP
 
   # Secret references (watched for changes)
   # type: env — mounts as environment variables
@@ -170,7 +178,7 @@ spec:
       interval: 30s
       labels: {}
 
-  # Network isolation: ingress to the Service port only from this namespace and the operator
+  # Network isolation: ingress to the Service ports only from this namespace and the operator
   networkPolicy:
     enabled: true                  # default
 
@@ -182,6 +190,7 @@ spec:
   tolerations: []
   affinity: {}
   serviceAccount:                  # override the dedicated SA (workload identity)
+    create: true                   # default; false uses the existing SA in name, unchanged
     name: ""
     annotations: {}
   initContainers: []

@@ -53,3 +53,21 @@ func TestBuildServiceCustomPort(t *testing.T) {
 	assert.Equal(t, intstr.FromInt32(9090), port.TargetPort)
 	assert.Equal(t, corev1.ProtocolTCP, port.Protocol)
 }
+
+func TestAdditionalPorts(t *testing.T) {
+	conn := newTestConnector()
+	conn.Spec.AdditionalPorts = []otilmv1alpha1.ConnectorPort{{Name: "callback", Port: 9090}}
+
+	assert.Equal(t, []corev1.ServicePort{
+		{Name: "http", Port: 8080, TargetPort: intstr.FromInt32(8080), Protocol: corev1.ProtocolTCP},
+		{Name: "callback", Port: 9090, TargetPort: intstr.FromInt32(9090), Protocol: corev1.ProtocolTCP},
+	}, connector.BuildService(conn).Spec.Ports)
+
+	container := connector.BuildDeployment(conn, testChecksum).Spec.Template.Spec.Containers[0]
+	assert.Equal(t, []corev1.ContainerPort{
+		{Name: "http", ContainerPort: 8080},
+		{Name: "callback", ContainerPort: 9090, Protocol: corev1.ProtocolTCP},
+	}, container.Ports)
+	assert.Equal(t, intstr.FromInt32(8080), container.ReadinessProbe.HTTPGet.Port)
+	assert.Contains(t, connector.ServiceEndpoint(conn), ":8080")
+}

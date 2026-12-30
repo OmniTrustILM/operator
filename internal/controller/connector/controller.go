@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -133,7 +134,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	previousFailure := previousRegistrationFailure(conn)
 	previousPhase := r.setInitialPhase(conn)
 
-	// ---------- Step 4: Compute checksums ----------
+	// ---------- Step 4: Check the existing ServiceAccount and compute checksums ----------
+	requeueResult, err := r.checkExistingServiceAccount(ctx, conn)
+	if requeueResult != nil {
+		return *requeueResult, nil
+	}
+	if err != nil {
+		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
+		return ctrl.Result{}, err
+	}
 	combinedChecksum, requeueResult, err := r.computeChecksums(ctx, req, conn)
 	if requeueResult != nil {
 		return *requeueResult, nil
@@ -227,6 +236,10 @@ func (r *Reconciler) handleFinalizer(ctx context.Context, req ctrl.Request, conn
 	if conn.DeletionTimestamp != nil {
 		if controllerutil.ContainsFinalizer(conn, finalizerName) {
 			r.Recorder.Event(conn, corev1.EventTypeNormal, monitoring.ReasonDeleting, "Connector is being deleted")
+			if err := client.IgnoreNotFound(r.releaseExistingServiceAccount(ctx, conn)); err != nil {
+				logger.Error(err, "failed to release the ServiceAccount")
+				return false, err
+			}
 			controllerutil.RemoveFinalizer(conn, finalizerName)
 			if err := r.Update(ctx, conn); err != nil {
 				logger.Error(err, "failed to remove finalizer")
@@ -318,6 +331,49 @@ func (r *Reconciler) computeChecksums(ctx context.Context, req ctrl.Request, con
 	return checksum.CombineChecksums(checksums), nil, nil
 }
 
+// checkExistingServiceAccount reports a missing ServiceAccount of a Connector that uses an existing
+// one. It runs before the other references are checked, so that a missing Secret does not delay the
+// release of the ServiceAccount.
+func (r *Reconciler) checkExistingServiceAccount(ctx context.Context, conn *otilmv1alpha1.Connector) (*ctrl.Result, error) {
+	err := r.releaseExistingServiceAccount(ctx, conn)
+	switch {
+	case apierrors.IsNotFound(err):
+		name := connbuilder.ExistingServiceAccount(conn)
+		return r.reportMissingRef(ctx, conn, "ServiceAccount", name, monitoring.ReasonMissingServiceAccount), nil
+	case err != nil:
+		log.FromContext(ctx).Error(err, "failed to check the existing ServiceAccount")
+		return nil, err
+	}
+	clearConditions(conn, monitoring.ReasonMissingServiceAccount)
+	return nil, nil
+}
+
+// releaseExistingServiceAccount removes the Connector's owner reference from the existing
+// ServiceAccount it uses, left from when the operator managed that ServiceAccount: with it, Kubernetes
+// would delete the ServiceAccount together with the Connector. It returns a NotFound error when the
+// ServiceAccount does not exist.
+func (r *Reconciler) releaseExistingServiceAccount(ctx context.Context, conn *otilmv1alpha1.Connector) error {
+	name := connbuilder.ExistingServiceAccount(conn)
+	if name == "" {
+		return nil
+	}
+	sa := &corev1.ServiceAccount{}
+	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: conn.Namespace}, sa); err != nil {
+		return err
+	}
+	if !metav1.IsControlledBy(sa, conn) {
+		return nil
+	}
+	sa.OwnerReferences = slices.DeleteFunc(sa.OwnerReferences, func(ref metav1.OwnerReference) bool {
+		return ref.UID == conn.UID
+	})
+	if err := r.Update(ctx, sa); err != nil {
+		return err
+	}
+	log.FromContext(ctx).Info("released the ServiceAccount the Connector no longer manages", "serviceaccount", name)
+	return nil
+}
+
 // reconcileChildResources reconciles the child resources (SA, Deployment, Service,
 // NetworkPolicy, PDB, ServiceMonitor) for the given Connector.
 func (r *Reconciler) reconcileChildResources(ctx context.Context, req ctrl.Request, conn *otilmv1alpha1.Connector, combinedChecksum string) error {
@@ -349,10 +405,14 @@ func (r *Reconciler) reconcileChildResources(ctx context.Context, req ctrl.Reque
 	return nil
 }
 
-// reconcileServiceAccount creates or updates the ServiceAccount for the Connector.
+// reconcileServiceAccount creates or updates the ServiceAccount for the Connector, unless it uses
+// an existing one.
 func (r *Reconciler) reconcileServiceAccount(ctx context.Context, conn *otilmv1alpha1.Connector) error {
 	logger := log.FromContext(ctx)
 	desiredSA := connbuilder.BuildServiceAccount(conn)
+	if desiredSA == nil {
+		return nil
+	}
 	connbuilder.ApplyCommonMetadata(desiredSA, conn, r.CommonMetadata)
 	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: desiredSA.Name, Namespace: desiredSA.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
@@ -607,7 +667,7 @@ func (r *Reconciler) updateDeploymentStatus(ctx context.Context, req ctrl.Reques
 // setDeploymentPhase updates phase and conditions based on replica counts.
 func (r *Reconciler) setDeploymentPhase(conn *otilmv1alpha1.Connector, desiredReplicas, readyReplicas int32, deploy *appsv1.Deployment) {
 	if desiredReplicas > 0 {
-		clearScaledToZero(conn)
+		clearConditions(conn, reasonScaledToZero)
 	}
 	switch {
 	case desiredReplicas == 0:
@@ -646,12 +706,12 @@ func (r *Reconciler) setPhaseScaledDown(conn *otilmv1alpha1.Connector) {
 	}
 }
 
-// clearScaledToZero removes the conditions setPhaseScaledDown left. Until the first replica is ready,
-// the phases of a starting connector do not set them all.
-func clearScaledToZero(conn *otilmv1alpha1.Connector) {
+// clearConditions removes the conditions left with a reason that no longer applies. Until the first
+// replica is ready, the phases of a starting connector do not set them all.
+func clearConditions(conn *otilmv1alpha1.Connector, reason string) {
 	for _, conditionType := range []string{condAvailable, condProgressing, condDegraded} {
 		condition := meta.FindStatusCondition(conn.Status.Conditions, conditionType)
-		if condition != nil && condition.Reason == reasonScaledToZero {
+		if condition != nil && condition.Reason == reason {
 			meta.RemoveStatusCondition(&conn.Status.Conditions, conditionType)
 		}
 	}
@@ -794,6 +854,35 @@ type checksumResult struct {
 	checksum string
 }
 
+// reportMissingRef marks the Connector as Failed because an object it references does not exist,
+// saves the status and returns the requeue result.
+func (r *Reconciler) reportMissingRef(ctx context.Context, conn *otilmv1alpha1.Connector, refKind, name, missingReason string) *ctrl.Result {
+	logger := log.FromContext(ctx)
+	logger.Info("referenced "+refKind+" not found", strings.ToLower(refKind), name)
+	meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
+		Type:               condDegraded,
+		Status:             metav1.ConditionTrue,
+		ObservedGeneration: conn.Generation,
+		Reason:             missingReason,
+		Message:            fmt.Sprintf(msgRefNotFound, refKind, name),
+	})
+	conn.Status.Phase = otilmv1alpha1.ConnectorPhaseFailed
+	meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
+		Type:               condAvailable,
+		Status:             metav1.ConditionFalse,
+		ObservedGeneration: conn.Generation,
+		Reason:             missingReason,
+		Message:            fmt.Sprintf(msgRefNotFound, refKind, name),
+	})
+	r.Recorder.Eventf(conn, corev1.EventTypeWarning, missingReason, msgRefNotFound, refKind, name)
+	r.reconcileHealthCondition(ctx, conn)
+	if statusErr := r.Status().Update(ctx, conn); statusErr != nil {
+		logger.Error(statusErr, "failed to update status for missing "+strings.ToLower(refKind))
+	}
+	monitoring.ReconciliationsTotal.WithLabelValues(conn.Name, conn.Namespace, "requeue").Inc()
+	return &ctrl.Result{RequeueAfter: requeueDelay}
+}
+
 // computeRefChecksums fetches each referenced object and computes its checksum.
 // refKind is "Secret" or "ConfigMap" (used for log messages and status).
 // names are the ref names, fetchAndChecksum fetches the object and returns its checksum.
@@ -805,36 +894,13 @@ func (r *Reconciler) computeRefChecksums(
 	fetchAndChecksum func(name string) (string, error),
 	missingReason string,
 ) ([]checksumResult, *ctrl.Result, error) {
-	logger := log.FromContext(ctx)
 	var results []checksumResult
 
 	for _, name := range names {
 		cs, err := fetchAndChecksum(name)
 		if err != nil {
 			if apierrors.IsNotFound(err) {
-				logger.Info("referenced "+refKind+" not found", strings.ToLower(refKind), name)
-				meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
-					Type:               condDegraded,
-					Status:             metav1.ConditionTrue,
-					ObservedGeneration: conn.Generation,
-					Reason:             missingReason,
-					Message:            fmt.Sprintf(msgRefNotFound, refKind, name),
-				})
-				conn.Status.Phase = otilmv1alpha1.ConnectorPhaseFailed
-				meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
-					Type:               condAvailable,
-					Status:             metav1.ConditionFalse,
-					ObservedGeneration: conn.Generation,
-					Reason:             missingReason,
-					Message:            fmt.Sprintf(msgRefNotFound, refKind, name),
-				})
-				r.Recorder.Eventf(conn, corev1.EventTypeWarning, missingReason, msgRefNotFound, refKind, name)
-				r.reconcileHealthCondition(ctx, conn)
-				if statusErr := r.Status().Update(ctx, conn); statusErr != nil {
-					logger.Error(statusErr, "failed to update status for missing "+strings.ToLower(refKind))
-				}
-				monitoring.ReconciliationsTotal.WithLabelValues(conn.Name, conn.Namespace, "requeue").Inc()
-				return nil, &ctrl.Result{RequeueAfter: requeueDelay}, nil
+				return nil, r.reportMissingRef(ctx, conn, refKind, name, missingReason), nil
 			}
 			return nil, nil, err
 		}
@@ -855,5 +921,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.findConnectorsForSecret)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.findConnectorsForConfigMap)).
+		Watches(&corev1.ServiceAccount{}, handler.EnqueueRequestsFromMapFunc(r.findConnectorsForServiceAccount)).
 		Complete(r)
 }

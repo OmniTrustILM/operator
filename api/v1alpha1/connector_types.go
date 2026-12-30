@@ -8,6 +8,7 @@ package v1alpha1
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -250,7 +251,103 @@ type RegistrationStatus struct {
 	Versions []RegistrationVersionStatus `json:"versions,omitempty"`
 }
 
+// ConnectorPort is a further TCP port the connector listens on.
+type ConnectorPort struct {
+	// Name is the name of the port on the container and on the Service.
+	// +kubebuilder:validation:MaxLength=15
+	// +kubebuilder:validation:Pattern=`^([0-9]+-)*[0-9]*[a-z][a-z0-9]*(-[a-z0-9]+)*$`
+	// +kubebuilder:validation:XValidation:rule="self != 'http'",message="http is the name of the port in service.port"
+	Name string `json:"name"`
+
+	// Port is the number of the port, the same on the container and on the Service.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+
+	// IngressFrom lists further sources admitted to this port only, in addition to the sources
+	// admitted to every port. Each item names either an ipBlock alone, or a namespaceSelector
+	// and/or a podSelector.
+	// +kubebuilder:validation:items:XValidation:rule="has(self.ipBlock) ? !has(self.namespaceSelector) && !has(self.podSelector) : has(self.namespaceSelector) || has(self.podSelector)",message="an ingressFrom item needs either an ipBlock alone, or a namespaceSelector and/or podSelector"
+	// +optional
+	IngressFrom []networkingv1.NetworkPolicyPeer `json:"ingressFrom,omitempty"`
+}
+
+// ConnectorEnvVar defines an environment variable of a connector.
+// +kubebuilder:validation:XValidation:rule="!has(self.valueFrom) || !has(self.value) || size(self.value) == 0",message="an env entry takes either value or valueFrom"
+type ConnectorEnvVar struct {
+	// Name is the environment variable name.
+	Name string `json:"name"`
+
+	// Value is the environment variable value. Neither value nor valueFrom sets an empty string.
+	// +optional
+	Value string `json:"value,omitempty"`
+
+	// ValueFrom takes the value from the pod or from the resources of the connector's container.
+	// For a key of a Secret or a ConfigMap use secretRefs or configMapRefs.
+	// +optional
+	ValueFrom *ConnectorEnvVarSource `json:"valueFrom,omitempty"`
+}
+
+// ConnectorEnvVarSource is the source of an environment variable's value.
+// +kubebuilder:validation:XValidation:rule="has(self.fieldRef) != has(self.resourceFieldRef)",message="valueFrom needs exactly one of fieldRef and resourceFieldRef; for a key of a Secret or a ConfigMap use secretRefs or configMapRefs"
+type ConnectorEnvVarSource struct {
+	// FieldRef selects a field of the pod.
+	// +optional
+	FieldRef *ConnectorFieldRef `json:"fieldRef,omitempty"`
+
+	// ResourceFieldRef selects a resource limit or request of the connector's container.
+	// +optional
+	ResourceFieldRef *ConnectorResourceFieldRef `json:"resourceFieldRef,omitempty"`
+}
+
+// ConnectorFieldRef selects a field of the connector's pod.
+type ConnectorFieldRef struct {
+	// FieldPath is the path of the field: metadata.name, metadata.namespace, metadata.uid,
+	// metadata.labels['<key>'], metadata.annotations['<key>'], spec.nodeName,
+	// spec.serviceAccountName, status.hostIP, status.hostIPs, status.podIP or status.podIPs.
+	// +kubebuilder:validation:MaxLength=341
+	// +kubebuilder:validation:Pattern=`^(metadata\.(name|namespace|uid)|metadata\.(labels\['([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?|annotations\['([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?(\.[A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?)([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]'\]|spec\.(nodeName|serviceAccountName)|status\.(hostIP|hostIPs|podIP|podIPs))$`
+	FieldPath string `json:"fieldPath"`
+}
+
+// ConnectorResourceFieldRef selects a resource limit or request of the connector's container.
+// +kubebuilder:validation:XValidation:rule="!has(self.divisor) || (self.resource.endsWith('.cpu') ? self.divisor in ['0', '1', '1m'] : self.divisor != '1m')",message="divisor must be 1 or 1m for cpu, and 1 or one unit from 1k to 1E or from 1Ki to 1Ei for the other resources"
+type ConnectorResourceFieldRef struct {
+	// Resource is the limit or request: limits or requests, a dot, and cpu, memory,
+	// ephemeral-storage or hugepages-<size>.
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^(limits|requests)\.(cpu|memory|ephemeral-storage|hugepages-[0-9]+[A-Za-z]*)$`
+	Resource string `json:"resource"`
+
+	// Divisor is the unit of the value. Unset or 0, it is 1.
+	// +kubebuilder:validation:Enum="0";"1";"1m";"1k";"1M";"1G";"1T";"1P";"1E";"1Ki";"1Mi";"1Gi";"1Ti";"1Pi";"1Ei"
+	// +optional
+	Divisor string `json:"divisor,omitempty"`
+}
+
+// ConnectorServiceAccountSpec configures the ServiceAccount of the connector's pod.
+// +kubebuilder:validation:XValidation:rule="!has(self.create) || self.create || (has(self.name) && size(self.name) > 0)",message="serviceAccount.create: false needs serviceAccount.name"
+// +kubebuilder:validation:XValidation:rule="!has(self.create) || self.create || !has(self.annotations) || size(self.annotations) == 0",message="serviceAccount.annotations has no effect with serviceAccount.create: false"
+type ConnectorServiceAccountSpec struct {
+	// Create set to false makes the pod use the existing ServiceAccount in name. The operator then
+	// does not create, change or delete it, and the connector is Failed while it is missing.
+	// Otherwise the operator creates the ServiceAccount, or takes over an existing one.
+	// +kubebuilder:default=true
+	// +optional
+	Create *bool `json:"create,omitempty"`
+
+	// Name is the name of the ServiceAccount. Unset, it is the connector's name.
+	// +optional
+	Name *string `json:"name,omitempty"`
+
+	// Annotations are added to the ServiceAccount the operator creates (e.g. a cloud
+	// workload-identity binding). They are non-sensitive routing metadata only.
+	// +optional
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
 // ConnectorSpec defines the desired state of Connector.
+// +kubebuilder:validation:XValidation:rule="!has(self.additionalPorts) || !has(self.service.port) || self.additionalPorts.all(p, p.port != self.service.port)",message="additionalPorts must not repeat the number in service.port"
 type ConnectorSpec struct {
 	// Image defines the container image configuration.
 	// +kubebuilder:validation:XValidation:rule="has(self.repository) && has(self.tag)",message="image.repository and image.tag are required"
@@ -258,6 +355,15 @@ type ConnectorSpec struct {
 
 	// Service defines the service configuration.
 	Service ServiceSpec `json:"service"`
+
+	// AdditionalPorts are further TCP ports of the connector, added to its container, Service and
+	// NetworkPolicy. Registration, health check, probes and metrics use service.port.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:XValidation:rule="self.all(p, self.exists_one(q, q.port == p.port))",message="additionalPorts must not repeat a port number"
+	// +optional
+	AdditionalPorts []ConnectorPort `json:"additionalPorts,omitempty"`
 
 	// Replicas is the number of desired replicas.
 	// +kubebuilder:default=1
@@ -315,7 +421,7 @@ type ConnectorSpec struct {
 
 	// Env defines environment variables for the connector.
 	// +optional
-	Env []EnvVar `json:"env,omitempty"`
+	Env []ConnectorEnvVar `json:"env,omitempty"`
 
 	// SecretRefs defines references to Kubernetes secrets.
 	// +optional
@@ -373,16 +479,16 @@ type ConnectorSpec struct {
 	// +optional
 	Affinity *corev1.Affinity `json:"affinity,omitempty"`
 
-	// ServiceAccount overrides the dedicated ServiceAccount's name (e.g. to bind a
-	// pre-created workload-identity ServiceAccount) and stamps extra annotations on
-	// it (e.g. an AWS IRSA role-arn or a GCP/Azure workload-identity binding).
+	// ServiceAccount names and annotates the dedicated ServiceAccount the operator creates, or
+	// selects an existing one that the operator leaves unchanged.
 	// +optional
-	ServiceAccount *ServiceAccountSpec `json:"serviceAccount,omitempty"`
+	ServiceAccount *ConnectorServiceAccountSpec `json:"serviceAccount,omitempty"`
 
 	// NetworkPolicy controls the NetworkPolicy the operator renders for this connector. It admits
-	// ingress to the connector's Service port only from pods in the connector's namespace and from
-	// the operator, which checks the connector's health, plus the sources in ingressFrom. Egress
-	// is not restricted. Unset, the policy is rendered.
+	// ingress to the connector's Service ports only from pods in the connector's namespace and from
+	// the operator, which checks the connector's health, plus the sources in ingressFrom and, for
+	// one port, in additionalPorts[].ingressFrom. Egress is not restricted. Unset, the policy is
+	// rendered.
 	// +optional
 	NetworkPolicy *WorkloadNetworkPolicySpec `json:"networkPolicy,omitempty"`
 

@@ -171,7 +171,7 @@ The connector's own configuration reaches it in four ways, none of which require
 
 | Field | What it does |
 |---|---|
-| `spec.env` | Non-sensitive `{name, value}` environment variables, set directly on the container. |
+| `spec.env` | Non-sensitive environment variables, set directly on the container. The value is a `value`, or a `valueFrom` that reads it from the pod. |
 | `spec.secretRefs` | Consume a `Secret` as environment (`type: env`) or mount it as a volume (`type: volume`), with per-key mapping. |
 | `spec.configMapRefs` | The same, for a `ConfigMap`. |
 | `spec.volumes` | Extra volumes mounted into the container by name and `mountPath`, each an `emptyDir` or an existing `PersistentVolumeClaim`. |
@@ -193,6 +193,26 @@ spec:
       type: volume
       mountPath: /etc/provider
 ```
+
+An `env` entry with `valueFrom` takes its value from a field of the pod (`fieldRef`), or from a resource limit or request of the connector's container (`resourceFieldRef`):
+
+```yaml
+spec:
+  env:
+    - name: POD_IP
+      valueFrom:
+        fieldRef:
+          fieldPath: status.podIP
+    - name: MEMORY_LIMIT_MIB
+      valueFrom:
+        resourceFieldRef:
+          resource: limits.memory
+          divisor: 1Mi
+    - name: ADVERTISED_URL
+      value: "http://$(POD_IP):8080"
+```
+
+The entries keep their order, so an entry can use the variables above it as `$(NAME)`. A variable from `secretRefs` or `configMapRefs` wins over an `env` entry with the same name. `valueFrom` does not take `secretKeyRef` or `configMapKeyRef`: use `secretRefs` and `configMapRefs`, which also restart the connector when the value changes.
 
 Values are projected by reference — through `secretKeyRef` or a volume mount — and never copied into the rendered Deployment.
 
@@ -216,6 +236,45 @@ The claim is yours: you choose its size, its storage class and its access mode. 
 The operator mounts the volume into the connector container at `mountPath` and publishes it to the pod under `name`, which is how a `spec.sidecars` container mounts the same volume at a path of its own.
 
 A claim holding key material an HSM client wrote — wrapped blobs, an enrolled client identity — is as sensitive as the `Secret` that seeded it, and deserves the same handling: restricted access to the namespace, and a backup story that accounts for what the volume contains.
+
+## Additional ports
+
+A connector that listens on more than its API port, for example for callbacks, names the other ports in `spec.additionalPorts`:
+
+```yaml
+spec:
+  additionalPorts:
+    - name: callback
+      port: 9090
+      ingressFrom:   # optional; opens this port only
+        - ipBlock:
+            cidr: 203.0.113.0/24
+```
+
+Each port is a TCP port with the same number on the container and on the Service. The connector's NetworkPolicy admits the same sources to it as to `service.port`. Registration, the health check, the probes and metrics keep using `service.port`.
+
+`ingressFrom` on a port admits further sources to that port alone. Use it for a client that needs only that port: a source in `networkPolicy.ingressFrom` also reaches the connector's API, which has no authentication.
+
+A port needs a name of at most 15 lowercase letters, digits and hyphens, with at least one letter. Names and numbers must be unique, and the name `http` and the number in `service.port` are taken. A connector takes up to 16 additional ports.
+
+## Using an existing ServiceAccount
+
+The operator creates a ServiceAccount for each connector, named after it. `serviceAccount.name` and `serviceAccount.annotations` change the name and add annotations, for example for a cloud workload identity. If a ServiceAccount with that name exists already, the operator takes it over: it changes its labels, and Kubernetes deletes it together with the connector.
+
+To use a ServiceAccount that you or another tool manage, set `create: false`:
+
+```yaml
+spec:
+  serviceAccount:
+    create: false   # default true
+    name: my-workload-identity
+```
+
+The pod then runs under that ServiceAccount, and the operator does not create, change or delete it. `name` is required, and `annotations` is refused because it would have no effect.
+
+While the ServiceAccount does not exist, the connector is `Failed` with reason `MissingServiceAccount`, and a running Deployment stays as it is. The operator continues as soon as the ServiceAccount exists.
+
+You can set `create: false` for a ServiceAccount the operator already created or took over. The operator then removes its owner reference once, so the ServiceAccount stays when you delete the connector. The labels and annotations it added stay too.
 
 ## Rolling out a change
 
@@ -316,7 +375,7 @@ The check is a request from the operator's pod to the connector's Service. The c
 
 ## Network isolation
 
-A connector serves its API without authentication, so the operator renders a `networking.k8s.io/v1` NetworkPolicy for each `Connector`, named after it. The policy admits traffic to the connector's Service port from two sources:
+A connector serves its API without authentication, so the operator renders a `networking.k8s.io/v1` NetworkPolicy for each `Connector`, named after it. The policy admits traffic to the connector's Service ports from two sources:
 
 - pods in the connector's own namespace, so run a connector in its platform's namespace, where Core runs, or next to the proxy in front of it;
 - the operator's pods, which [check the connector's health](#checking-what-the-connector-depends-on).
@@ -350,7 +409,7 @@ spec:
             kubernetes.io/metadata.name: monitoring
 ```
 
-An entry is a Kubernetes `NetworkPolicyPeer`: an `ipBlock`, or a `namespaceSelector`, a `podSelector` or both. A `podSelector` alone selects pods in the connector's own namespace, which is admitted anyway. The entries open only the connector's Service port.
+An entry is a Kubernetes `NetworkPolicyPeer`: an `ipBlock`, or a `namespaceSelector`, a `podSelector` or both. A `podSelector` alone selects pods in the connector's own namespace, which is admitted anyway. The entries open the connector's Service ports: `service.port` and every [additional port](#additional-ports). To open one additional port only, use the `ingressFrom` of that port.
 
 Kubernetes checks some details, such as an `except` range outside its `cidr`, only when the operator writes the policy. The operator then creates no workload, but one that already runs keeps running with the policy it had, or with none if the policy was off. The operator's log shows the error.
 
@@ -394,7 +453,7 @@ The printed columns are the phase, the ready replica count, the `Healthy` condit
 | `Running` | Every desired replica is ready. The health check and the registration, when configured, run from here. |
 | `Updating` | Some but not all replicas are ready — a rollout is in flight. |
 | `ScaledDown` | `spec.replicas` is `0`. This is a settled state, not a fault. |
-| `Failed` | The Deployment reports a replica failure, or a referenced `Secret` or `ConfigMap` is missing. |
+| `Failed` | The Deployment reports a replica failure, or a referenced `Secret`, `ConfigMap` or `ServiceAccount` is missing. |
 
 A connector in any phase other than `Running` or `ScaledDown` is requeued every 30 seconds, so a transient problem clears on its own.
 
@@ -412,12 +471,12 @@ The operator sets the condition types below. Each carries a `reason` you can mat
 | `Available` | `AllReplicasReady` | `True` | Every desired replica is ready. |
 | `Available` | `ReplicaFailure` | `False` | The Deployment cannot bring pods up. |
 | `Available` | `ScaledToZero` | `False` | `spec.replicas` is `0`; the connector is deliberately paused. |
-| `Available` | `MissingSecret` / `MissingConfigMap` | `False` | A referenced object does not exist. |
+| `Available` | `MissingSecret` / `MissingConfigMap` / `MissingServiceAccount` | `False` | A referenced object does not exist. |
 | `Degraded` | `Running` | `False` | Every replica is ready and nothing has failed. This is the condition you want to see. |
 | `Degraded` | `ScaledToZero` | `False` | `spec.replicas` is `0`; nothing has failed. |
 | `Degraded` | `ReplicaFailure` | `True` | The Deployment's pods are failing — read the pod events and logs. |
 | `Degraded` | `RegistrationFailed` | `True` | The platform rejected the registration, or it could not be reached. The message carries the HTTP status only — the reason lives in the platform's own logs. |
-| `Degraded` | `MissingSecret` / `MissingConfigMap` | `True` | A referenced object does not exist. The message names it. |
+| `Degraded` | `MissingSecret` / `MissingConfigMap` / `MissingServiceAccount` | `True` | A referenced object does not exist. The message names it. |
 | `Healthy` | `Up` | `True` | The connector reports itself up. |
 | `Healthy` | `Degraded` / `Down` / `OutOfService` / `Unknown` | `False` | The reason names the status the connector reports. |
 | `Healthy` | `NotRunning` | `Unknown` | The operator asks only a `Running` connector. The reason stays until the first check after the start ends. |
@@ -462,7 +521,7 @@ The operator adds the `otilm.com/finalizer` finalizer before it does any work, s
 The operator never calls the platform on delete, so a connector that was registered stays in the platform's connector inventory. Remove it there as a separate step.
 :::
 
-Secrets and ConfigMaps the connector referenced are yours, not the operator's — they were only read, never owned, so they survive the deletion.
+Secrets and ConfigMaps the connector referenced are yours, not the operator's — they were only read, never owned, so they survive the deletion. So does a ServiceAccount used with `serviceAccount.create: false`.
 
 ## Where to look next
 
