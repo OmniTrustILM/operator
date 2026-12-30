@@ -22,32 +22,67 @@ import (
 	"github.com/OmniTrustILM/operator/internal/registration"
 )
 
-func TestSaveRegistrationRepeatsAFailedWrite(t *testing.T) {
+// saveFixture stores a Connector and returns it as read, with a Reconciler whose first status write
+// fails.
+func saveFixture(t *testing.T) (*Reconciler, *otilmv1alpha1.Connector) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, otilmv1alpha1.AddToScheme(scheme))
 	conn := newConnector("save", "default")
-	writes := 0
+	conn.UID, conn.Generation = "original", 1
+	failed := false
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(conn).WithStatusSubresource(conn).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
-				if writes++; writes == 1 {
+				if !failed {
+					failed = true
 					return errors.New("connection refused")
 				}
 				return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
 			},
 		}).Build()
-	ctx := context.Background()
-	key := client.ObjectKeyFromObject(conn)
-	require.NoError(t, c.Get(ctx, key, conn))
+	require.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(conn), conn))
+	return &Reconciler{Client: c, APIReader: c}, conn
+}
 
-	require.NoError(t, (&Reconciler{Client: c}).saveRegistration(ctx, conn, &otilmv1alpha1.RegistrationStatus{UUID: "uuid"}))
-
+func storedConnector(t *testing.T, r *Reconciler, conn *otilmv1alpha1.Connector) *otilmv1alpha1.Connector {
+	t.Helper()
 	var stored otilmv1alpha1.Connector
-	require.NoError(t, c.Get(ctx, key, &stored))
+	require.NoError(t, r.Get(context.Background(), client.ObjectKeyFromObject(conn), &stored))
+	return &stored
+}
+
+func TestSaveRegistrationRepeatsAFailedWrite(t *testing.T) {
+	r, conn := saveFixture(t)
+
+	require.NoError(t, r.saveRegistration(context.Background(), conn, &otilmv1alpha1.RegistrationStatus{UUID: "uuid"}))
+
+	stored := storedConnector(t, r, conn)
 	require.NotNil(t, stored.Status.Registration)
 	assert.Equal(t, "uuid", stored.Status.Registration.UUID)
 	assert.Equal(t, stored.ResourceVersion, conn.ResourceVersion)
-	assert.Equal(t, 2, writes)
+}
+
+func TestSaveRegistrationAfterASpecChange(t *testing.T) {
+	r, conn := saveFixture(t)
+	conn.Generation = 0
+	before := conn.ResourceVersion
+
+	require.NoError(t, r.saveRegistration(context.Background(), conn, &otilmv1alpha1.RegistrationStatus{UUID: "uuid"}))
+
+	require.NotNil(t, storedConnector(t, r, conn).Status.Registration)
+	assert.Equal(t, before, conn.ResourceVersion, "the final status write must still conflict")
+}
+
+func TestRegistrationLeavesAReplacementAlone(t *testing.T) {
+	r, conn := saveFixture(t)
+	conn.UID = "deleted"
+
+	unchanged, err := r.readRegistration(context.Background(), conn)
+	require.NoError(t, err)
+	assert.False(t, unchanged)
+	require.Error(t, r.saveRegistration(context.Background(), conn, &otilmv1alpha1.RegistrationStatus{UUID: "uuid"}))
+	assert.Nil(t, storedConnector(t, r, conn).Status.Registration)
 }
 
 func TestRegistrationStatusKeepsAVersionNotSentYet(t *testing.T) {

@@ -92,13 +92,13 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 
 // readRegistration takes over the registration status the apiserver holds. The cache can lag behind
 // this operator's own last write, and a version sent twice is refused. It reports false, and takes
-// over nothing, when the spec changed since conn was read.
+// over nothing, when the spec changed or the Connector was replaced since conn was read.
 func (r *Reconciler) readRegistration(ctx context.Context, conn *otilmv1alpha1.Connector) (bool, error) {
 	var live otilmv1alpha1.Connector
 	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(conn), &live); err != nil {
 		return false, err
 	}
-	if live.Generation != conn.Generation {
+	if live.UID != conn.UID || live.Generation != conn.Generation {
 		return false, nil
 	}
 	conn.Status.Registration = live.Status.Registration
@@ -114,19 +114,29 @@ func earliest(a, b time.Duration) time.Duration {
 	return min(a, b)
 }
 
-// saveRegistration stores the results of an attempt at once and without a version check. The final
-// status write fails when the Connector changed in the meantime, and a UUID lost there cannot be had
-// again: the platform refuses a second registration.
+// saveRegistration stores the results of an attempt at once, on the live Connector. The final status
+// write fails when the spec changed in the meantime, and a UUID lost there cannot be had again: the
+// platform refuses a second registration. After such a change conn keeps its resourceVersion, so the
+// final write still fails and the status is computed anew.
 func (r *Reconciler) saveRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, status *otilmv1alpha1.RegistrationStatus) error {
-	saved := conn.DeepCopy()
-	saved.Status.Registration = status
-	patch := func() error { return r.Status().Patch(ctx, saved, client.MergeFrom(conn)) }
-	if err := retry.OnError(retry.DefaultBackoff, isTransient, patch); err != nil {
-		return err
-	}
-	conn.Status.Registration = status
-	conn.ResourceVersion = saved.ResourceVersion
-	return nil
+	return retry.OnError(retry.DefaultBackoff, isTransient, func() error {
+		var live otilmv1alpha1.Connector
+		if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(conn), &live); err != nil {
+			return err
+		}
+		if live.UID != conn.UID {
+			return apierrors.NewNotFound(otilmv1alpha1.GroupVersion.WithResource("connectors").GroupResource(), conn.Name)
+		}
+		patch := client.MergeFromWithOptions(live.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		live.Status.Registration = status
+		if err := r.Status().Patch(ctx, &live, patch); err != nil {
+			return err
+		}
+		if live.Generation == conn.Generation {
+			conn.ResourceVersion = live.ResourceVersion
+		}
+		return nil
+	})
 }
 
 // isTransient reports a failed write worth repeating: all but one for a Connector that is gone.
