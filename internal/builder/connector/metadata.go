@@ -27,6 +27,9 @@ const (
 	EnvCommonAnnotations = "CONNECTOR_COMMON_ANNOTATIONS"
 )
 
+// revisionAnnotation belongs to the Deployment controller, which writes its own value back.
+const revisionAnnotation = "deployment.kubernetes.io/revision"
+
 // CommonMetadata is the labels and annotations the operator adds to every object of every
 // connector.
 type CommonMetadata struct {
@@ -95,6 +98,7 @@ func ApplyCommonMetadata(obj client.Object, conn *otilmv1alpha1.Connector, globa
 	obj.SetLabels(fillMissing(obj.GetLabels(), labels...))
 	obj.SetAnnotations(fillMissing(obj.GetAnnotations(), annotations...))
 	if deploy, ok := obj.(*appsv1.Deployment); ok {
+		delete(deploy.Annotations, revisionAnnotation)
 		template := &deploy.Spec.Template
 		template.Labels = fillMissing(template.Labels, labels...)
 		template.Annotations = fillMissing(template.Annotations, annotations...)

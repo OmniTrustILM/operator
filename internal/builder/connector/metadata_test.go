@@ -178,3 +178,14 @@ func TestCommonMetadataFromEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyCommonMetadataLeavesTheRevisionToKubernetes(t *testing.T) {
+	const revision = "deployment.kubernetes.io/revision"
+	conn := &otilmv1alpha1.Connector{}
+	conn.Spec.CommonAnnotations = map[string]string{revision: "7", "team": "pki"}
+	deploy := &appsv1.Deployment{}
+
+	connector.ApplyCommonMetadata(deploy, conn, connector.CommonMetadata{Annotations: map[string]string{revision: "8"}})
+
+	assert.Equal(t, map[string]string{"team": "pki"}, deploy.Annotations)
+}
