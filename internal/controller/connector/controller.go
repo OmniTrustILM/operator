@@ -64,6 +64,9 @@ const (
 	reasonScaledToZero  = "ScaledToZero"
 )
 
+// appliedAnnotation lists the annotation keys the operator wrote on an object, separated by commas.
+const appliedAnnotation = "otilm.com/applied-annotations"
+
 // maxConcurrentReconciles lets other Connectors reconcile while a health check waits out its timeout.
 const maxConcurrentReconciles = 4
 
@@ -367,6 +370,8 @@ func (r *Reconciler) releaseExistingServiceAccount(ctx context.Context, conn *ot
 	sa.OwnerReferences = slices.DeleteFunc(sa.OwnerReferences, func(ref metav1.OwnerReference) bool {
 		return ref.UID == conn.UID
 	})
+	// Its annotations belong to the user from now on, so a later takeover must not remove them.
+	delete(sa.Annotations, appliedAnnotation)
 	if err := r.Update(ctx, sa); err != nil {
 		return err
 	}
@@ -426,17 +431,26 @@ func (r *Reconciler) reconcileServiceAccount(ctx context.Context, conn *otilmv1a
 	return nil
 }
 
-// mergeAnnotations writes desired's annotations onto live without removing any, so annotations
-// that the apiserver or a third party manages survive.
+// mergeAnnotations writes desired's annotations onto live and removes those an earlier pass wrote
+// that are no longer desired. appliedAnnotation records the keys written, so annotations that the
+// apiserver or a third party manages survive.
 func mergeAnnotations(live, desired client.Object) {
-	if len(desired.GetAnnotations()) == 0 {
-		return
-	}
-	annotations := live.GetAnnotations()
+	annotations := maps.Clone(live.GetAnnotations())
 	if annotations == nil {
-		annotations = make(map[string]string, len(desired.GetAnnotations()))
+		annotations = map[string]string{}
+	}
+	for key := range strings.SplitSeq(annotations[appliedAnnotation], ",") {
+		delete(annotations, key)
 	}
 	maps.Copy(annotations, desired.GetAnnotations())
+	delete(annotations, appliedAnnotation)
+
+	applied := slices.DeleteFunc(slices.Sorted(maps.Keys(desired.GetAnnotations())), func(key string) bool {
+		return key == appliedAnnotation
+	})
+	if len(applied) > 0 {
+		annotations[appliedAnnotation] = strings.Join(applied, ",")
+	}
 	live.SetAnnotations(annotations)
 }
 

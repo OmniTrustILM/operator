@@ -30,7 +30,7 @@ const (
 )
 
 var _ = Describe("Connector common metadata", func() {
-	It("reaches every object, keeps foreign annotations and drops a removed label", func() {
+	It("reaches every object, keeps foreign annotations and drops what is removed", func() {
 		ns := createTestNamespace("test-common-metadata")
 		key := types.NamespacedName{Name: testCommonMetadataCR, Namespace: ns}
 		conn := newConnector(key.Name, ns)
@@ -74,6 +74,7 @@ var _ = Describe("Connector common metadata", func() {
 			var c otilmv1alpha1.Connector
 			g.Expect(k8sClient.Get(ctx, key, &c)).To(Succeed())
 			c.Spec.CommonLabels = nil
+			c.Spec.CommonAnnotations = nil
 			g.Expect(k8sClient.Update(ctx, &c)).To(Succeed())
 		}, timeout, interval).Should(Succeed())
 		waitForReconcile(key)
@@ -82,6 +83,8 @@ var _ = Describe("Connector common metadata", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, obj)).To(Succeed())
 				g.Expect(obj.GetLabels()).NotTo(HaveKey(testCommonKey))
+				g.Expect(obj.GetAnnotations()).NotTo(HaveKey(testCommonKey))
+				g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(testGlobalKey, testCommonValue))
 				g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(testForeignKey, testForeignValue))
 			}, timeout, interval).Should(Succeed())
 		}

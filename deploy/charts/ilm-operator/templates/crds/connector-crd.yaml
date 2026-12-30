@@ -250,8 +250,7 @@ spec:
                 description: |-
                   CommonAnnotations are annotations added to every object the operator creates for this
                   connector and to the pod template. Operator-managed annotations, podAnnotations and
-                  serviceAccount.annotations win. Removing one leaves it on the objects that already exist;
-                  the pod template drops it.
+                  serviceAccount.annotations win. Removing one removes it from the objects that already exist.
                 maxProperties: 32
                 type: object
                 x-kubernetes-validations:
