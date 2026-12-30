@@ -305,7 +305,8 @@ type ConnectorFieldRef struct {
 	// FieldPath is the path of the field: metadata.name, metadata.namespace, metadata.uid,
 	// metadata.labels['<key>'], metadata.annotations['<key>'], spec.nodeName,
 	// spec.serviceAccountName, status.hostIP, status.hostIPs, status.podIP or status.podIPs.
-	// +kubebuilder:validation:MaxLength=341
+	// The length limit keeps the prefix of a key within the 253 characters Kubernetes allows.
+	// +kubebuilder:validation:MaxLength=274
 	// +kubebuilder:validation:Pattern=`^(metadata\.(name|namespace|uid)|metadata\.(labels\['([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?|annotations\['([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?(\.[A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?)([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]'\]|spec\.(nodeName|serviceAccountName)|status\.(hostIP|hostIPs|podIP|podIPs))$`
 	FieldPath string `json:"fieldPath"`
 }
