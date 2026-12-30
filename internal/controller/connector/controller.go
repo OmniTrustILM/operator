@@ -60,6 +60,7 @@ const (
 	condDegraded        = "Degraded"
 	condHealthy         = "Healthy"
 	reasonNotRunning    = "NotRunning"
+	reasonScaledToZero  = "ScaledToZero"
 )
 
 // maxConcurrentReconciles lets other Connectors reconcile while a health check waits out its timeout.
@@ -185,11 +186,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "success").Inc()
 
-	if conn.Status.Phase != otilmv1alpha1.ConnectorPhaseRunning {
+	switch conn.Status.Phase {
+	case otilmv1alpha1.ConnectorPhaseRunning:
+		return healthCheckRequeue(conn), nil
+	case otilmv1alpha1.ConnectorPhaseScaledDown:
+		return ctrl.Result{}, nil
+	default:
 		return ctrl.Result{RequeueAfter: requeueDelay}, nil
 	}
-
-	return healthCheckRequeue(conn), nil
 }
 
 // fetchConnector retrieves the Connector CR. Returns nil conn if the resource is
@@ -381,12 +385,7 @@ func (r *Reconciler) reconcileDeployment(ctx context.Context, conn *otilmv1alpha
 		mergeAnnotations(deploy, desiredDeploy)
 		deploy.Spec.Replicas = desiredDeploy.Spec.Replicas
 		deploy.Spec.Template = desiredDeploy.Spec.Template
-		// Strategy is written only when the CR names one. Writing the empty value back over
-		// the apps/v1 defaults the apiserver filled in would differ from the live object on
-		// every pass, and each write would wake this reconciler again.
-		if desiredDeploy.Spec.Strategy.Type != "" {
-			deploy.Spec.Strategy = desiredDeploy.Spec.Strategy
-		}
+		deploy.Spec.Strategy = desiredDeploy.Spec.Strategy
 		// Selector is immutable; only set on create.
 		if deploy.Spec.Selector == nil {
 			deploy.Spec.Selector = desiredDeploy.Spec.Selector
@@ -583,8 +582,14 @@ func (r *Reconciler) updateDeploymentStatus(ctx context.Context, req ctrl.Reques
 
 // setDeploymentPhase updates phase and conditions based on replica counts.
 func (r *Reconciler) setDeploymentPhase(conn *otilmv1alpha1.Connector, desiredReplicas, readyReplicas int32, deploy *appsv1.Deployment) {
+	if desiredReplicas > 0 {
+		clearScaledToZero(conn)
+	}
 	switch {
-	case readyReplicas == desiredReplicas && desiredReplicas > 0:
+	case desiredReplicas == 0:
+		r.setPhaseScaledDown(conn)
+
+	case readyReplicas == desiredReplicas:
 		r.setPhaseRunning(conn, readyReplicas, desiredReplicas)
 
 	case readyReplicas < desiredReplicas && readyReplicas > 0:
@@ -597,8 +602,34 @@ func (r *Reconciler) setDeploymentPhase(conn *otilmv1alpha1.Connector, desiredRe
 			Message:            fmt.Sprintf("%d/%d replicas ready", readyReplicas, desiredReplicas),
 		})
 
-	case readyReplicas == 0 && desiredReplicas > 0:
+	case readyReplicas == 0:
 		r.setPhaseForZeroReady(conn, desiredReplicas, deploy)
+	}
+}
+
+// setPhaseScaledDown sets the settled phase of a connector with zero desired replicas. It clears
+// Degraded: no later pass is scheduled that could clear a failure from before.
+func (r *Reconciler) setPhaseScaledDown(conn *otilmv1alpha1.Connector) {
+	conn.Status.Phase = otilmv1alpha1.ConnectorPhaseScaledDown
+	for _, conditionType := range []string{condAvailable, condProgressing, condDegraded} {
+		meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
+			Type:               conditionType,
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: conn.Generation,
+			Reason:             reasonScaledToZero,
+			Message:            "spec.replicas is 0",
+		})
+	}
+}
+
+// clearScaledToZero removes the conditions setPhaseScaledDown left. Until the first replica is ready,
+// the phases of a starting connector do not set them all.
+func clearScaledToZero(conn *otilmv1alpha1.Connector) {
+	for _, conditionType := range []string{condAvailable, condProgressing, condDegraded} {
+		condition := meta.FindStatusCondition(conn.Status.Conditions, conditionType)
+		if condition != nil && condition.Reason == reasonScaledToZero {
+			meta.RemoveStatusCondition(&conn.Status.Conditions, conditionType)
+		}
 	}
 }
 

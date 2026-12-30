@@ -895,8 +895,9 @@ spec:
                     type: integer
                   runAsNonRoot:
                     default: true
-                    description: RunAsNonRoot indicates that the container must run
-                      as a non-root user.
+                    description: |-
+                      RunAsNonRoot is deprecated and has no effect: the operator always runs the pods as
+                      non-root, also when the value is false.
                     type: boolean
                   runAsUser:
                     description: |-

@@ -86,7 +86,6 @@ spec:
 
   # Security
   securityContext:
-    runAsNonRoot: true             # default
     readOnlyRootFilesystem: true   # default
 
   # Health probes (defaults to /v2/health/* per connector common interface spec)
@@ -203,7 +202,7 @@ spec:
 
 ```yaml
 status:
-  phase: Running                   # Pending, Deploying, Running, Failed, Updating
+  phase: Running                   # Pending, Deploying, Running, Failed, Updating, ScaledDown
   observedGeneration: 3
   replicas: 1
   readyReplicas: 1
@@ -290,6 +289,7 @@ Each Kubernetes resource type has a dedicated builder function in `internal/buil
    - All replicas ready → phase = `Running`, `Available` = True
    - Rolling update in progress → phase = `Updating`, `Progressing` = True
    - Pods failing → phase = `Failed`, `Degraded` = True
+   - Zero desired replicas → phase = `ScaledDown`, `Available` = False
 7. **Registration** — if connector is healthy AND `spec.registration` is configured AND not yet registered: call `POST /v2/connector/register` on platform Core API. Store returned UUID and status. Each version in `spec.registration.versions` is registered on its own.
 8. **Update CR status** (phase, conditions, endpoint, currentImage, configChecksum, registration).
 9. **Emit Kubernetes event** (Deployed, Updated, Degraded, Recovered, Registered, etc.).

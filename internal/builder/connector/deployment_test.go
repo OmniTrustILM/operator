@@ -703,11 +703,13 @@ func TestBuildDeploymentSchedulingSidecarsAndSA(t *testing.T) {
 }
 
 func TestBuildDeploymentStrategy(t *testing.T) {
-	t.Run("unset leaves the apps/v1 default", func(t *testing.T) {
+	t.Run("unset renders the apps/v1 default", func(t *testing.T) {
 		dep := connector.BuildDeployment(newTestConnector(), testChecksum)
 
-		assert.Empty(t, string(dep.Spec.Strategy.Type))
-		assert.Nil(t, dep.Spec.Strategy.RollingUpdate)
+		assert.Equal(t, appsv1.RollingUpdateDeploymentStrategyType, dep.Spec.Strategy.Type)
+		require.NotNil(t, dep.Spec.Strategy.RollingUpdate)
+		assert.Equal(t, intstr.FromString("25%"), *dep.Spec.Strategy.RollingUpdate.MaxSurge)
+		assert.Equal(t, intstr.FromString("25%"), *dep.Spec.Strategy.RollingUpdate.MaxUnavailable)
 	})
 
 	t.Run("Recreate reaches the Deployment", func(t *testing.T) {
