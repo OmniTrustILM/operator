@@ -245,5 +245,8 @@ func TestPostInvalidResponseJSON(t *testing.T) {
 	var result map[string]string
 	err := client.Post(context.Background(), testEndpoint, map[string]string{}, &result)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "decoding response body")
+	var platformErr *Error
+	require.ErrorAs(t, err, &platformErr)
+	assert.Equal(t, "decoding response body", platformErr.Message)
+	assert.True(t, platformErr.Retryable)
 }

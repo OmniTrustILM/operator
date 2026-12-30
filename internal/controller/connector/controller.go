@@ -74,6 +74,9 @@ type Reconciler struct {
 	Scheme   *runtime.Scheme
 	Recorder record.EventRecorder
 
+	// APIReader reads the registration status past the cache.
+	APIReader client.Reader
+
 	// HealthClient replaces connectorhealth.NewHTTPClient for the health checks when set.
 	HealthClient *http.Client
 
@@ -151,7 +154,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	r.reconcileHealthCondition(ctx, conn)
 
 	// ---------- Step 7: Platform registration ----------
-	retryAfter := r.handleRegistration(ctx, conn, previousFailure)
+	retryAfter, err := r.handleRegistration(ctx, conn, previousFailure)
+	if err != nil {
+		logger.Error(err, "failed to read the registration status")
+		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
+		return ctrl.Result{}, err
+	}
 
 	// ---------- Step 8: Update CR status ----------
 	conn.Status.ObservedGeneration = conn.Generation
@@ -173,7 +181,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	// ---------- Step 10: Determine requeue ----------
 	if retryAfter > 0 {
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "requeue").Inc()
-		return ctrl.Result{RequeueAfter: retryAfter}, nil
+		return ctrl.Result{RequeueAfter: earliest(retryAfter, healthCheckRequeue(conn).RequeueAfter)}, nil
 	}
 	monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "success").Inc()
 
@@ -307,7 +315,7 @@ func (r *Reconciler) reconcileChildResources(ctx context.Context, req ctrl.Reque
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
 		return err
 	}
-	// The policy comes before the workload, so a policy the apiserver refuses leaves no open port.
+	// The policy comes before the workload, so no workload is created when the apiserver refuses it.
 	if err := r.reconcileNetworkPolicy(ctx, conn); err != nil {
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
 		return err

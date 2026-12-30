@@ -34,7 +34,7 @@ var _ = Describe("Connector common metadata", func() {
 		ns := createTestNamespace("test-common-metadata")
 		key := types.NamespacedName{Name: testCommonMetadataCR, Namespace: ns}
 		conn := newConnector(key.Name, ns)
-		conn.Spec.CommonLabels = map[string]string{testCommonKey: testCommonValue}
+		conn.Spec.CommonLabels = map[string]otilmv1alpha1.LabelValue{testCommonKey: testCommonValue}
 		conn.Spec.CommonAnnotations = map[string]string{testCommonKey: testCommonValue}
 		conn.Spec.Lifecycle = &otilmv1alpha1.LifecycleSpec{PodDisruptionBudget: &otilmv1alpha1.PDBSpec{Enabled: true}}
 		Expect(k8sClient.Create(ctx, conn)).To(Succeed())

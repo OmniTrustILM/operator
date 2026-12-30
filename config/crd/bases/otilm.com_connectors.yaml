@@ -71,15 +71,26 @@ spec:
                   connector and to the pod template. Operator-managed annotations, podAnnotations and
                   serviceAccount.annotations win. Removing one leaves it on the objects that already exist;
                   the pod template drops it.
+                maxProperties: 32
                 type: object
+                x-kubernetes-validations:
+                - message: commonAnnotations has an invalid annotation key
+                  rule: self.all(k, size(k) <= 317 && k.matches('^([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?([.][A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))
               commonLabels:
                 additionalProperties:
+                  description: LabelValue is the value of a Kubernetes label.
+                  maxLength: 63
+                  pattern: ^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$
                   type: string
                 description: |-
                   CommonLabels are labels added to every object the operator creates for this connector and
                   to the pod template. Operator-managed labels, podLabels and metrics.serviceMonitor.labels
                   win; selectors are unchanged.
+                maxProperties: 32
                 type: object
+                x-kubernetes-validations:
+                - message: commonLabels has an invalid label key
+                  rule: self.all(k, size(k) <= 317 && k.matches('^([a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))
               configMapRefs:
                 description: ConfigMapRefs defines references to Kubernetes configmaps.
                 items:
@@ -532,6 +543,11 @@ spec:
                         minimum: 1
                         type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   readiness:
                     description: Readiness defines the readiness probe configuration.
                     properties:
@@ -561,6 +577,11 @@ spec:
                         minimum: 1
                         type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   startup:
                     description: Startup defines the startup probe configuration.
                     properties:
@@ -590,6 +611,11 @@ spec:
                         minimum: 1
                         type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                 type: object
               registration:
                 description: Registration defines the platform registration configuration.
@@ -1144,12 +1170,22 @@ spec:
                       description: RegistrationVersionStatus is the result of registering
                         one connector interface version.
                       properties:
+                        failedAttempts:
+                          description: FailedAttempts counts the attempts of this
+                            generation that failed and are to be retried.
+                          format: int32
+                          type: integer
                         message:
                           description: Message says why the last attempt failed.
                           type: string
                         name:
                           description: Name is the name the version was registered,
                             or last tried, under.
+                          type: string
+                        nextAttemptAt:
+                          description: NextAttemptAt is the earliest time of the next
+                            attempt.
+                          format: date-time
                           type: string
                         observedGeneration:
                           description: ObservedGeneration is the generation the result

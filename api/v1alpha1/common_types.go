@@ -307,6 +307,7 @@ type SecurityContextSpec struct {
 }
 
 // ProbeConfig defines the configuration for a single probe.
+// +kubebuilder:validation:XValidation:rule="!has(self.timeoutSeconds) || (has(self.path) && size(self.path) > 0)",message="timeoutSeconds needs a path: a probe without a path is disabled"
 type ProbeConfig struct {
 	// Path is the HTTP path to probe.
 	// +optional

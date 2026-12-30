@@ -130,7 +130,11 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 		}
 		if len(respBody) > 0 {
 			if err := json.Unmarshal(respBody, result); err != nil {
-				return fmt.Errorf("decoding response body: %w", err)
+				return &Error{
+					StatusCode: resp.StatusCode,
+					Message:    "decoding response body",
+					Retryable:  true,
+				}
 			}
 		}
 	}

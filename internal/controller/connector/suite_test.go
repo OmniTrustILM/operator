@@ -78,6 +78,7 @@ var _ = BeforeSuite(func() {
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
 		Recorder:          mgr.GetEventRecorderFor("connector-controller"), //nolint:staticcheck
+		APIReader:         mgr.GetAPIReader(),
 		HealthClient:      connectors.client(),
 		OperatorNamespace: testOperatorNamespace,
 		CommonMetadata: connbuilder.CommonMetadata{

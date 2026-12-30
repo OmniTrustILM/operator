@@ -30,7 +30,7 @@ const (
 // metadataConnector renders all six child objects and names its own common metadata.
 func metadataConnector() *otilmv1alpha1.Connector {
 	conn := newTestConnector()
-	conn.Spec.CommonLabels = map[string]string{testSharedKey: testFromConn, testOwnKey: testFromConn}
+	conn.Spec.CommonLabels = map[string]otilmv1alpha1.LabelValue{testSharedKey: testFromConn, testOwnKey: testFromConn}
 	conn.Spec.CommonAnnotations = map[string]string{testSharedKey: testFromConn, testOwnKey: testFromConn}
 	conn.Spec.Lifecycle = &otilmv1alpha1.LifecycleSpec{PodDisruptionBudget: &otilmv1alpha1.PDBSpec{Enabled: true}}
 	conn.Spec.Metrics = &otilmv1alpha1.MetricsSpec{
@@ -164,6 +164,8 @@ func TestCommonMetadataFromEnv(t *testing.T) {
 	invalid := []struct{ name, labels, annotations, variable string }{
 		{"labels not JSON", "team=pki", "", connector.EnvCommonLabels},
 		{"labels not strings", `{"team":1}`, "", connector.EnvCommonLabels},
+		{"labels null", "null", "", connector.EnvCommonLabels},
+		{"label value null", `{"team":null}`, "", connector.EnvCommonLabels},
 		{"label key", `{"a b":"c"}`, "", connector.EnvCommonLabels},
 		{"label value", `{"team":"a b"}`, "", connector.EnvCommonLabels},
 		{"annotations not an object", "", `["a"]`, connector.EnvCommonAnnotations},

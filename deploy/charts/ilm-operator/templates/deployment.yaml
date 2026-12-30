@@ -41,14 +41,15 @@ spec:
             - --leader-elect
             {{- end }}
           {{- if or (.Values.connectors).commonLabels (.Values.connectors).commonAnnotations }}
+          {{- /* Kubernetes expands $(NAME) in a value; $$ stands for a plain $. */}}
           env:
             {{- with (.Values.connectors).commonLabels }}
             - name: CONNECTOR_COMMON_LABELS
-              value: {{ toJson . | quote }}
+              value: {{ toJson . | replace "$" "$$" | quote }}
             {{- end }}
             {{- with (.Values.connectors).commonAnnotations }}
             - name: CONNECTOR_COMMON_ANNOTATIONS
-              value: {{ toJson . | quote }}
+              value: {{ toJson . | replace "$" "$$" | quote }}
             {{- end }}
           {{- end }}
           ports:

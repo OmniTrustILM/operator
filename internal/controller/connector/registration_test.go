@@ -21,7 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/internal/monitoring"
@@ -291,17 +290,56 @@ var _ = Describe("Connector registration versions", func() {
 		expectResults(key, registeredV2)
 	})
 
-	It("retries no later than the next health check is due", func() {
-		conn := newConnector(connName, "unused")
-		conn.Status.Conditions = []metav1.Condition{{
-			Type: condDegraded, Status: metav1.ConditionTrue, Reason: monitoring.ReasonRegistrationFailed,
-			LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Hour)),
-		}}
-		conn.Spec.HealthCheck = &otilmv1alpha1.HealthCheckSpec{PeriodSeconds: 10}
-		Expect(registrationRetry(conn)).To(Equal(10 * time.Second))
+	It("waits for the delay before it retries, whatever reconciles in between", func() {
+		platform := newFakePlatform(func(string, int) int { return http.StatusInternalServerError })
+		key := create("reg-delay", spec(platform.server.URL))
+		makeReady(key)
+		Eventually(platform.received, timeout, interval).Should(HaveLen(1))
 
-		conn.Spec.HealthCheck.Enabled = ptr.To(false)
-		Expect(registrationRetry(conn)).To(Equal(registrationMax))
+		for range 5 {
+			poke(key)
+		}
+		Consistently(platform.received, 2*time.Second, interval).Should(HaveLen(1))
+		result := get(Default, key).Status.Registration.Versions[0]
+		Expect(result.FailedAttempts).To(Equal(int32(1)))
+		Expect(result.NextAttemptAt).NotTo(BeNil())
+	})
+
+	It("keeps a UUID when the connector changes during the next registration", func() {
+		var key types.NamespacedName
+		platform := newFakePlatform(func(version string, _ int) int {
+			if version == "v2" {
+				defer GinkgoRecover()
+				poke(key)
+			}
+			return http.StatusOK
+		})
+		key = create("reg-conflict", spec(platform.server.URL, both...))
+		makeReady(key)
+
+		expectResults(key, registeredBoth)
+		Consistently(platform.received, time.Second, interval).Should(Equal([]string{
+			"v1:" + legacyName, "v2:" + testConnectorName,
+		}))
+	})
+
+	It("does not repeat a rejection an older operator recorded", func() {
+		platform := newFakePlatform(alwaysOK)
+		key := create("reg-legacy-failed", spec(platform.server.URL))
+		Eventually(func(g Gomega) {
+			c := get(g, key)
+			c.Status.Registration = &otilmv1alpha1.RegistrationStatus{Status: otilmv1alpha1.RegistrationStatusFailed}
+			meta.SetStatusCondition(&c.Status.Conditions, metav1.Condition{
+				Type: condDegraded, Status: metav1.ConditionTrue, Reason: monitoring.ReasonRegistrationFailed,
+				ObservedGeneration: c.Generation, Message: "Registration failed: registration failed with status 409",
+			})
+			g.Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		}, timeout, interval).Should(Succeed())
+		makeReady(key)
+
+		expectResults(key, map[otilmv1alpha1.ConnectorVersion]string{v2: "/failed"})
+		Consistently(platform.received, time.Second, interval).Should(BeEmpty())
+		Expect(degraded(get(Default, key)).Message).To(Equal("Registration failed: registration failed with status 409"))
 	})
 
 	It("registers only the version added later", func() {

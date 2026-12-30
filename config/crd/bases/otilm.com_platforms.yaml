@@ -499,6 +499,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -528,6 +533,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -557,6 +567,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -1217,6 +1232,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -1246,6 +1266,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -1275,6 +1300,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -2336,6 +2366,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -2365,6 +2400,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -2394,6 +2434,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -4759,6 +4804,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -4788,6 +4838,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -4817,6 +4872,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -5526,6 +5586,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -5555,6 +5620,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -5584,6 +5654,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -6609,6 +6684,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -6638,6 +6718,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -6667,6 +6752,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -7714,6 +7804,11 @@ spec:
                                 minimum: 1
                                 type: integer
                             type: object
+                            x-kubernetes-validations:
+                            - message: 'timeoutSeconds needs a path: a probe without
+                                a path is disabled'
+                              rule: '!has(self.timeoutSeconds) || (has(self.path)
+                                && size(self.path) > 0)'
                           readiness:
                             description: Readiness defines the readiness probe configuration.
                             properties:
@@ -7744,6 +7839,11 @@ spec:
                                 minimum: 1
                                 type: integer
                             type: object
+                            x-kubernetes-validations:
+                            - message: 'timeoutSeconds needs a path: a probe without
+                                a path is disabled'
+                              rule: '!has(self.timeoutSeconds) || (has(self.path)
+                                && size(self.path) > 0)'
                           startup:
                             description: Startup defines the startup probe configuration.
                             properties:
@@ -7774,6 +7874,11 @@ spec:
                                 minimum: 1
                                 type: integer
                             type: object
+                            x-kubernetes-validations:
+                            - message: 'timeoutSeconds needs a path: a probe without
+                                a path is disabled'
+                              rule: '!has(self.timeoutSeconds) || (has(self.path)
+                                && size(self.path) > 0)'
                         type: object
                       provisionerCredentials:
                         description: |-
@@ -8729,6 +8834,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -8758,6 +8868,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -8787,6 +8902,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -9442,6 +9562,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -9471,6 +9596,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -9500,6 +9630,11 @@ spec:
                             minimum: 1
                             type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-

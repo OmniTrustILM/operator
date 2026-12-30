@@ -653,82 +653,14 @@ var _ = Describe("Connector Controller", func() {
 	// ---------------------------------------------------------------
 	// Test 11: registrationBackoff function
 	// ---------------------------------------------------------------
-	Context("TestRegistrationBackoff", func() {
-		It("should return initial backoff when no Degraded condition exists", func() {
-			conn := &otilmv1alpha1.Connector{}
-			backoff := registrationBackoff(conn)
-			Expect(backoff).To(Equal(registrationInitial))
-		})
-
-		It("should return initial backoff when Degraded condition just transitioned", func() {
-			conn := &otilmv1alpha1.Connector{
-				Status: otilmv1alpha1.ConnectorStatus{
-					Conditions: []metav1.Condition{
-						{
-							Type:               condDegraded,
-							Status:             metav1.ConditionTrue,
-							Reason:             monitoring.ReasonRegistrationFailed,
-							LastTransitionTime: metav1.Now(),
-						},
-					},
-				},
-			}
-			backoff := registrationBackoff(conn)
-			Expect(backoff).To(Equal(registrationInitial))
-		})
-
-		It("should return larger backoff after being degraded for a while", func() {
-			conn := &otilmv1alpha1.Connector{
-				Status: otilmv1alpha1.ConnectorStatus{
-					Conditions: []metav1.Condition{
-						{
-							Type:               condDegraded,
-							Status:             metav1.ConditionTrue,
-							Reason:             monitoring.ReasonRegistrationFailed,
-							LastTransitionTime: metav1.NewTime(time.Now().Add(-30 * time.Second)),
-						},
-					},
-				},
-			}
-			backoff := registrationBackoff(conn)
-			// Should be > initial since we've been degraded for 30s
-			Expect(backoff).To(BeNumerically(">", registrationInitial))
-		})
-
-		It("should cap backoff at registrationMax", func() {
-			conn := &otilmv1alpha1.Connector{
-				Status: otilmv1alpha1.ConnectorStatus{
-					Conditions: []metav1.Condition{
-						{
-							Type:               condDegraded,
-							Status:             metav1.ConditionTrue,
-							Reason:             monitoring.ReasonRegistrationFailed,
-							LastTransitionTime: metav1.NewTime(time.Now().Add(-1 * time.Hour)),
-						},
-					},
-				},
-			}
-			backoff := registrationBackoff(conn)
-			Expect(backoff).To(Equal(registrationMax))
-		})
-
-		It("should ignore Degraded conditions with other reasons", func() {
-			conn := &otilmv1alpha1.Connector{
-				Status: otilmv1alpha1.ConnectorStatus{
-					Conditions: []metav1.Condition{
-						{
-							Type:               condDegraded,
-							Status:             metav1.ConditionTrue,
-							Reason:             "OtherReason",
-							LastTransitionTime: metav1.NewTime(time.Now().Add(-1 * time.Hour)),
-						},
-					},
-				},
-			}
-			backoff := registrationBackoff(conn)
-			Expect(backoff).To(Equal(registrationInitial))
-		})
-	})
+	DescribeTable("registrationBackoff",
+		func(failedAttempts int32, want time.Duration) {
+			Expect(registrationBackoff(failedAttempts)).To(Equal(want))
+		},
+		Entry("after the first failure", int32(1), registrationInitial),
+		Entry("after the third failure", int32(3), 4*registrationInitial),
+		Entry("capped", int32(1000), registrationMax),
+	)
 
 	// ---------------------------------------------------------------
 	// Test 12: findConnectorsForConfigMap watch handler (match)

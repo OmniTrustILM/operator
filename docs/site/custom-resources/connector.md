@@ -85,7 +85,7 @@ spec:
 
 Each version is registered once. The operator skips registration while the connector is any phase other than `Running`, and skips a version on every later reconcile once its `uuid` is in the status, so a rolling update or a spec change never re-registers an already-known connector.
 
-A failed registration is retried only when retrying can help. A 5xx, 408 or 429 response, a network error, or a success answer without a connector UUID is retryable, so the operator requeues with exponential backoff that starts at 5 seconds. A retry comes at the latest with the next [health check](#checking-what-the-connector-depends-on), or after 5 minutes when that check is off. Any other 4xx response is a rejection: the request itself is wrong, the operator stops retrying, and `Degraded` stays `True` with reason `RegistrationFailed` until you fix the spec.
+A failed registration is retried only when retrying can help. A 5xx, 408 or 429 response, a network error, or a success answer without a connector UUID is retryable, so the operator retries after 5 seconds and doubles the delay after each failure, up to 5 minutes. `nextAttemptAt` in the status shows when the next attempt is due; a spec change is tried at once. Any other 4xx response is a rejection: the request itself is wrong, the operator stops retrying, and `Degraded` stays `True` with reason `RegistrationFailed` until you fix the spec.
 
 That condition tells you the registration failed and with which HTTP status — and deliberately nothing more. The operator never reads the platform's error body, because that body can echo request and identity material which would then flow into the connector's status, a `Warning` event, and the operator's logs. A transport failure is reported as a generic phrase for the same reason: the request URL carries the platform's address. To find out *why* the platform rejected the registration, read the platform's own logs and audit trail for the corresponding request.
 
@@ -271,7 +271,7 @@ There is no default, deliberately. On OpenShift the `restricted-v2` SCC allocate
 
 ## Probes
 
-`spec.probes` replaces the default liveness, readiness and startup probe. Each takes `path`, `initialDelaySeconds`, `periodSeconds`, `failureThreshold` and `timeoutSeconds`. A probe you set replaces its default as a whole, so repeat the values you want to keep. Without `timeoutSeconds`, Kubernetes gives a probe one second to answer.
+`spec.probes` replaces the default liveness, readiness and startup probe. Each takes `path`, `initialDelaySeconds`, `periodSeconds`, `failureThreshold` and `timeoutSeconds`. A probe you set replaces its default as a whole, so repeat the values you want to keep. Without `timeoutSeconds`, Kubernetes gives a probe one second to answer. A probe without a `path` is off, so `timeoutSeconds` needs one.
 
 ## Checking what the connector depends on
 
@@ -338,6 +338,8 @@ spec:
 ```
 
 An entry is a Kubernetes `NetworkPolicyPeer`: an `ipBlock`, or a `namespaceSelector`, a `podSelector` or both. A `podSelector` alone selects pods in the connector's own namespace, which is admitted anyway. The entries open only the connector's Service port.
+
+Kubernetes checks some details, such as an `except` range outside its `cidr`, only when the operator writes the policy. The operator then creates no workload, but one that already runs keeps running with the policy it had, or with none if the policy was off. The operator's log shows the error.
 
 :::note[How the operator recognizes itself]
 The policy matches the operator by its namespace and by the `app.kubernetes.io/name: ilm-operator` label that every install channel puts on the operator's pod. The operator reads its namespace from its own pod when it starts. Run outside a cluster, it has none, and the policy admits only the connector's namespace. A Helm `nameOverride` changes that label, so the policy no longer admits the operator.

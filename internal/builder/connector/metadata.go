@@ -52,16 +52,24 @@ func parseStringMap(raw string, validate func(key, value string) []string) (map[
 	if raw == "" {
 		return nil, nil
 	}
-	var parsed map[string]string
+	var parsed map[string]*string
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return nil, fmt.Errorf("not a JSON object of strings: %w", err)
 	}
+	if parsed == nil {
+		return nil, errors.New("not a JSON object of strings: null")
+	}
+	values := make(map[string]string, len(parsed))
 	for key, value := range parsed {
-		if problems := validate(key, value); len(problems) > 0 {
+		if value == nil {
+			return nil, fmt.Errorf("key %q: the value is null", key)
+		}
+		if problems := validate(key, *value); len(problems) > 0 {
 			return nil, errors.New(fmt.Sprintf("key %q: ", key) + strings.Join(problems, "; "))
 		}
+		values[key] = *value
 	}
-	return parsed, nil
+	return values, nil
 }
 
 func validateLabel(key, value string) []string {
@@ -77,7 +85,11 @@ func validateAnnotation(key, _ string) []string {
 // operator's, to obj, and to the pod template of a Deployment. A key obj already carries keeps
 // its value, and selectors are not touched.
 func ApplyCommonMetadata(obj client.Object, conn *otilmv1alpha1.Connector, global CommonMetadata) {
-	labels := []map[string]string{conn.Spec.CommonLabels, global.Labels}
+	own := make(map[string]string, len(conn.Spec.CommonLabels))
+	for key, value := range conn.Spec.CommonLabels {
+		own[key] = string(value)
+	}
+	labels := []map[string]string{own, global.Labels}
 	annotations := []map[string]string{conn.Spec.CommonAnnotations, global.Annotations}
 
 	obj.SetLabels(fillMissing(obj.GetLabels(), labels...))

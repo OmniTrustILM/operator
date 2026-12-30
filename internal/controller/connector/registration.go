@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
@@ -23,6 +24,9 @@ import (
 	"github.com/OmniTrustILM/operator/internal/monitoring"
 	"github.com/OmniTrustILM/operator/internal/registration"
 )
+
+// failurePrefix starts the message of the Degraded condition of a failed registration.
+const failurePrefix = "Registration failed: "
 
 // previousRegistrationFailure is the Degraded condition a failed registration left behind.
 // setPhaseRunning overwrites Degraded, so the condition is read before it.
@@ -36,65 +40,113 @@ func previousRegistrationFailure(conn *otilmv1alpha1.Connector) *metav1.Conditio
 
 // handleRegistration registers each listed version of a Running connector that still needs it, and
 // records the results. It returns how long to wait before a retry, zero when none is due.
-func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, previous *metav1.Condition) time.Duration {
+func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, previous *metav1.Condition) (time.Duration, error) {
 	if conn.Status.Phase != otilmv1alpha1.ConnectorPhaseRunning || conn.Spec.Registration == nil {
-		return 0
+		return 0, nil
 	}
 
 	targets := registration.Targets(conn.Spec.Registration)
-	prior := priorResults(conn.Status.Registration)
+	prior := priorResults(conn.Status.Registration, previous)
+	if anyDue(targets, prior, conn.Generation) {
+		if err := r.readRegistration(ctx, conn); err != nil {
+			return 0, err
+		}
+		prior = priorResults(conn.Status.Registration, previous)
+	}
 	results := make([]otilmv1alpha1.RegistrationVersionStatus, 0, len(targets))
 	var failures []string
-	retry := false
+	var retryAfter time.Duration
 	for _, target := range targets {
-		result, found := findResult(prior, target.Version)
-		if !found || !isSettled(result, conn.Generation) {
-			var retryable bool
-			result, retryable = r.registerVersion(ctx, conn, target)
-			retry = retry || retryable
+		result, _ := findResult(prior, target.Version)
+		attempt := isDue(result, conn.Generation, time.Now())
+		if attempt {
+			result = r.registerVersion(ctx, conn, target, result)
 		}
 		results = append(results, result)
+		if attempt {
+			r.saveRegistration(ctx, conn, registrationStatus(slices.Clone(results), prior))
+		}
 		if result.Message != "" {
 			failures = append(failures, failureText(result, len(targets)))
+		}
+		if result.NextAttemptAt != nil {
+			retryAfter = earliest(retryAfter, max(time.Until(result.NextAttemptAt.Time), time.Second))
 		}
 	}
 	conn.Status.Registration = registrationStatus(results, prior)
 
-	if len(failures) == 0 {
-		return 0
+	if len(failures) > 0 {
+		setRegistrationFailed(conn, previous, failurePrefix+strings.Join(failures, "; "))
 	}
-	setRegistrationFailed(conn, previous, "Registration failed: "+strings.Join(failures, "; "))
-	if !retry {
-		return 0
-	}
-	return registrationRetry(conn)
+	return retryAfter, nil
 }
 
-// registrationRetry is the registration backoff, cut short when a health check is due earlier.
-func registrationRetry(conn *otilmv1alpha1.Connector) time.Duration {
-	backoff := registrationBackoff(conn)
-	if healthCheck := connbuilder.ResolveHealthCheck(conn); healthCheck.Enabled {
-		return min(backoff, healthCheck.Period)
+func anyDue(targets []registration.Target, prior []otilmv1alpha1.RegistrationVersionStatus, generation int64) bool {
+	return slices.ContainsFunc(targets, func(target registration.Target) bool {
+		result, _ := findResult(prior, target.Version)
+		return isDue(result, generation, time.Now())
+	})
+}
+
+// readRegistration takes over the registration status the apiserver holds. The cache can lag behind
+// this operator's own last write, and a version sent twice is refused.
+func (r *Reconciler) readRegistration(ctx context.Context, conn *otilmv1alpha1.Connector) error {
+	var live otilmv1alpha1.Connector
+	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(conn), &live); err != nil {
+		return err
 	}
-	return backoff
+	conn.Status.Registration = live.Status.Registration
+	conn.ResourceVersion = live.ResourceVersion
+	return nil
+}
+
+// earliest is the shorter of two delays, where zero means none.
+func earliest(a, b time.Duration) time.Duration {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+	return min(a, b)
+}
+
+// saveRegistration stores the results of an attempt at once and without a version check. The final
+// status write fails when the Connector changed in the meantime, and a UUID lost there cannot be had
+// again: the platform refuses a second registration.
+func (r *Reconciler) saveRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, status *otilmv1alpha1.RegistrationStatus) {
+	saved := conn.DeepCopy()
+	saved.Status.Registration = status
+	if err := r.Status().Patch(ctx, saved, client.MergeFrom(conn)); err != nil {
+		log.FromContext(ctx).Error(err, "failed to save the registration result")
+		return
+	}
+	conn.Status.Registration = status
+	conn.ResourceVersion = saved.ResourceVersion
 }
 
 // priorResults lists the recorded result of each version. A status without versions was written by
-// an operator that registered v2 only and did not record the name.
-func priorResults(status *otilmv1alpha1.RegistrationStatus) []otilmv1alpha1.RegistrationVersionStatus {
-	switch {
-	case status == nil:
+// an operator that registered v2 only and did not record the name. Its rejection is described by
+// the condition in previous.
+func priorResults(status *otilmv1alpha1.RegistrationStatus, previous *metav1.Condition) []otilmv1alpha1.RegistrationVersionStatus {
+	if status == nil {
 		return nil
-	case len(status.Versions) == 0 && status.UUID != "":
-		return []otilmv1alpha1.RegistrationVersionStatus{{
-			Version:      otilmv1alpha1.ConnectorVersionV2,
-			UUID:         status.UUID,
-			Status:       status.Status,
-			RegisteredAt: status.RegisteredAt,
-		}}
-	default:
+	}
+	if len(status.Versions) > 0 {
 		return status.Versions
 	}
+	result := otilmv1alpha1.RegistrationVersionStatus{
+		Version:      otilmv1alpha1.ConnectorVersionV2,
+		UUID:         status.UUID,
+		Status:       status.Status,
+		RegisteredAt: status.RegisteredAt,
+	}
+	switch {
+	case status.UUID != "":
+	case status.Status == otilmv1alpha1.RegistrationStatusFailed && previous != nil:
+		result.ObservedGeneration = previous.ObservedGeneration
+		result.Message = strings.TrimPrefix(previous.Message, failurePrefix)
+	default:
+		return nil
+	}
+	return []otilmv1alpha1.RegistrationVersionStatus{result}
 }
 
 func findResult(results []otilmv1alpha1.RegistrationVersionStatus, version otilmv1alpha1.ConnectorVersion) (otilmv1alpha1.RegistrationVersionStatus, bool) {
@@ -105,18 +157,26 @@ func findResult(results []otilmv1alpha1.RegistrationVersionStatus, version otilm
 	return results[i], true
 }
 
-// isSettled reports a version that must not be sent again: it is registered, or the platform
-// rejected it for this generation.
-func isSettled(result otilmv1alpha1.RegistrationVersionStatus, generation int64) bool {
-	return result.UUID != "" ||
-		(result.Status == otilmv1alpha1.RegistrationStatusFailed && result.ObservedGeneration == generation)
+// isDue reports a version to send now: it is not registered, and for this generation the platform
+// neither rejected it nor is a retry still to wait for.
+func isDue(result otilmv1alpha1.RegistrationVersionStatus, generation int64, now time.Time) bool {
+	switch {
+	case result.UUID != "":
+		return false
+	case result.ObservedGeneration != generation:
+		return true
+	case result.Status == otilmv1alpha1.RegistrationStatusFailed:
+		return false
+	default:
+		return result.NextAttemptAt == nil || !now.Before(result.NextAttemptAt.Time)
+	}
 }
 
-// registerVersion sends one registration. retryable reports a failure a later attempt can change.
-func (r *Reconciler) registerVersion(ctx context.Context, conn *otilmv1alpha1.Connector, target registration.Target) (result otilmv1alpha1.RegistrationVersionStatus, retryable bool) {
+// registerVersion sends one registration. prior is the version's last result.
+func (r *Reconciler) registerVersion(ctx context.Context, conn *otilmv1alpha1.Connector, target registration.Target, prior otilmv1alpha1.RegistrationVersionStatus) otilmv1alpha1.RegistrationVersionStatus {
 	logger := log.FromContext(ctx).WithValues("version", target.Version)
 	spec := conn.Spec.Registration
-	result = otilmv1alpha1.RegistrationVersionStatus{
+	result := otilmv1alpha1.RegistrationVersionStatus{
 		Version:            target.Version,
 		Name:               target.Name,
 		ObservedGeneration: conn.Generation,
@@ -132,24 +192,29 @@ func (r *Reconciler) registerVersion(ctx context.Context, conn *otilmv1alpha1.Co
 		r.Recorder.Eventf(conn, corev1.EventTypeNormal, monitoring.ReasonRegistered,
 			"Connector version %s registered with platform, UUID: %s", target.Version, response.UUID)
 		logger.Info("connector registered with platform", "uuid", response.UUID)
-		return result, false
+		return result
 	}
 
 	result.Message = err.Error()
 	var platformErr *registration.Error
-	switch {
-	case !errors.As(err, &platformErr):
-		logger.Error(err, "registration failed with unexpected error")
-	case platformErr.Retryable:
-		result.Message, retryable = platformErr.Message, true
-		logger.Info("registration failed (retryable), will retry", "error", err)
-	default:
-		result.Message, result.Status = platformErr.Message, otilmv1alpha1.RegistrationStatusFailed
+	if errors.As(err, &platformErr) {
+		result.Message = platformErr.Message
+	}
+	if platformErr != nil && platformErr.Retryable {
+		if prior.ObservedGeneration == conn.Generation {
+			result.FailedAttempts = prior.FailedAttempts
+		}
+		result.FailedAttempts++
+		next := metav1.NewTime(time.Now().Add(registrationBackoff(result.FailedAttempts)))
+		result.NextAttemptAt = &next
+		logger.Info("registration failed (retryable), will retry", "error", err, "nextAttemptAt", next)
+	} else {
+		result.Status = otilmv1alpha1.RegistrationStatusFailed
 		logger.Info("registration failed (non-retryable), manual intervention needed", "error", err)
 	}
 	r.Recorder.Eventf(conn, corev1.EventTypeWarning, monitoring.ReasonRegistrationFailed,
 		"Registration of version %s failed: %s", target.Version, result.Message)
-	return result, retryable
+	return result
 }
 
 // failureText names the version only when more than one is listed.
@@ -177,8 +242,8 @@ func registrationStatus(listed, prior []otilmv1alpha1.RegistrationVersionStatus)
 	}
 }
 
-// setRegistrationFailed sets Degraded. A failure that was already there keeps its transition time:
-// registrationBackoff grows with its age, and an unchanged failure leaves the status unchanged.
+// setRegistrationFailed sets Degraded. A failure that was already there keeps its transition time,
+// so an unchanged failure leaves the status unchanged.
 func setRegistrationFailed(conn *otilmv1alpha1.Connector, previous *metav1.Condition, message string) {
 	condition := metav1.Condition{
 		Type:               condDegraded,
@@ -193,23 +258,12 @@ func setRegistrationFailed(conn *otilmv1alpha1.Connector, previous *metav1.Condi
 	meta.SetStatusCondition(&conn.Status.Conditions, condition)
 }
 
-// registrationBackoff computes exponential backoff for registration retries.
-// Uses the registration status to determine retry count via the Degraded condition's
-// last transition time. Backoff: 5s, 10s, 20s, 40s, 80s, 160s, 300s (capped at 5m).
-func registrationBackoff(conn *otilmv1alpha1.Connector) time.Duration {
-	for _, c := range conn.Status.Conditions {
-		if c.Type == condDegraded && c.Status == metav1.ConditionTrue && c.Reason == monitoring.ReasonRegistrationFailed {
-			elapsed := time.Since(c.LastTransitionTime.Time)
-			// Double the backoff based on how long we've been in degraded state
-			backoff := registrationInitial
-			for backoff < elapsed && backoff < registrationMax {
-				backoff *= 2
-			}
-			if backoff > registrationMax {
-				backoff = registrationMax
-			}
-			return backoff
-		}
+// registrationBackoff is the delay after the given number of failed attempts: 5s, doubled each time
+// up to 5m.
+func registrationBackoff(failedAttempts int32) time.Duration {
+	backoff := registrationInitial
+	for i := int32(1); i < failedAttempts && backoff < registrationMax; i++ {
+		backoff *= 2
 	}
-	return registrationInitial
+	return min(backoff, registrationMax)
 }

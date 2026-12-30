@@ -67,6 +67,11 @@ const (
 	ConnectorVersionV2 ConnectorVersion = "v2"
 )
 
+// LabelValue is the value of a Kubernetes label.
+// +kubebuilder:validation:MaxLength=63
+// +kubebuilder:validation:Pattern=`^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$`
+type LabelValue string
+
 // RegistrationVersion is one connector interface version to register.
 type RegistrationVersion struct {
 	// Version is the connector interface version.
@@ -190,6 +195,14 @@ type RegistrationVersionStatus struct {
 	// ObservedGeneration is the generation the result belongs to.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// FailedAttempts counts the attempts of this generation that failed and are to be retried.
+	// +optional
+	FailedAttempts int32 `json:"failedAttempts,omitempty"`
+
+	// NextAttemptAt is the earliest time of the next attempt.
+	// +optional
+	NextAttemptAt *metav1.Time `json:"nextAttemptAt,omitempty"`
 }
 
 // RegistrationStatus defines the observed registration state. UUID, Status and RegisteredAt show
@@ -256,13 +269,17 @@ type ConnectorSpec struct {
 	// CommonLabels are labels added to every object the operator creates for this connector and
 	// to the pod template. Operator-managed labels, podLabels and metrics.serviceMonitor.labels
 	// win; selectors are unchanged.
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) <= 317 && k.matches('^([a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))",message="commonLabels has an invalid label key"
 	// +optional
-	CommonLabels map[string]string `json:"commonLabels,omitempty"`
+	CommonLabels map[string]LabelValue `json:"commonLabels,omitempty"`
 
 	// CommonAnnotations are annotations added to every object the operator creates for this
 	// connector and to the pod template. Operator-managed annotations, podAnnotations and
 	// serviceAccount.annotations win. Removing one leaves it on the objects that already exist;
 	// the pod template drops it.
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) <= 317 && k.matches('^([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?([.][A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))",message="commonAnnotations has an invalid annotation key"
 	// +optional
 	CommonAnnotations map[string]string `json:"commonAnnotations,omitempty"`
 

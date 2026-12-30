@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 package connector
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2" //nolint:revive // dot import is standard Ginkgo pattern
 	. "github.com/onsi/gomega"    //nolint:revive // dot import is standard Gomega pattern
 
@@ -47,6 +49,14 @@ var _ = Describe("Connector probe, securityContext and ingressFrom validation", 
 		},
 		Entry("a zero probe timeout", "timeout-zero", "timeoutSeconds", int64(0), "probes", "liveness", "timeoutSeconds"),
 		Entry("a negative probe timeout", "timeout-negative", "timeoutSeconds", int64(-1), "probes", "readiness", "timeoutSeconds"),
+		Entry("a probe timeout without a path", "timeout-no-path", "timeoutSeconds needs a path",
+			map[string]any{"timeoutSeconds": int64(5)}, "probes", "readiness"),
+		Entry("a common label value with a space", "label-value", "spec.commonLabels.team", map[string]any{"team": "a b"}, "commonLabels"),
+		Entry("a common label value over 63 characters", "label-long", "may not be more than 63",
+			map[string]any{"team": strings.Repeat("a", 64)}, "commonLabels"),
+		Entry("a common label key with two slashes", "label-key", "invalid label key", map[string]any{"a/b/c": "d"}, "commonLabels"),
+		Entry("a common annotation key with a space", "annotation-key", "invalid annotation key",
+			map[string]any{"a b": "c"}, "commonAnnotations"),
 		Entry("the root uid", "uid-zero", "runAsUser", int64(0), "securityContext", "runAsUser"),
 		Entry("a negative gid", "gid-negative", "runAsGroup", int64(-1), "securityContext", "runAsGroup"),
 		Entry("an empty peer", "peer-empty", ingressFromRule,
