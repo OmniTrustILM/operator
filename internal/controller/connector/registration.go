@@ -84,6 +84,16 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 	}
 	conn.Status.Registration = registrationStatus(targets, results)
 
+	failures, retryAfter := pendingWork(targets, results)
+	if len(failures) > 0 {
+		setRegistrationFailed(conn, previous, failurePrefix+strings.Join(failures, "; "))
+	}
+	return max(retryAfter, rollout), nil
+}
+
+// pendingWork returns the failures of the targets and how long to wait for the earliest retry, zero
+// when none is due.
+func pendingWork(targets []registration.Target, results []otilmv1alpha1.RegistrationVersionStatus) ([]string, time.Duration) {
 	var failures []string
 	var retryAfter time.Duration
 	for _, target := range targets {
@@ -95,14 +105,11 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 			retryAfter = earliest(retryAfter, max(time.Until(result.NextAttemptAt.Time), time.Second))
 		}
 	}
-	if len(failures) > 0 {
-		setRegistrationFailed(conn, previous, failurePrefix+strings.Join(failures, "; "))
-	}
-	return max(retryAfter, rollout), nil
+	return failures, retryAfter
 }
 
-// rolloutComplete reports that only pods of the current template run and all are available. The platform calls the
-// connector when it registers it, and an old pod may not serve the version yet.
+// rolloutComplete reports that only pods of the current template run and all are available. The
+// platform calls the connector when it registers it, and an old pod may not serve the version yet.
 func (r *Reconciler) rolloutComplete(ctx context.Context, conn *otilmv1alpha1.Connector) (bool, error) {
 	var deploy appsv1.Deployment
 	key := client.ObjectKey{Namespace: conn.Namespace, Name: connbuilder.ChildResourceName(conn)}
