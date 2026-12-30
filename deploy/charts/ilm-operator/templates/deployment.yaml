@@ -1,5 +1,9 @@
 {{- range $name := list "commonLabels" "commonAnnotations" }}
-{{- range $key, $value := index ($.Values.connectors | default dict) $name }}
+{{- $entries := index ($.Values.connectors | default dict) $name | default dict }}
+{{- if not (kindIs "map" $entries) }}
+{{- fail (printf "connectors.%s must be a map of strings" $name) }}
+{{- end }}
+{{- range $key, $value := $entries }}
 {{- if not (kindIs "string" $value) }}
 {{- fail (printf "connectors.%s.%s must be a string: quote the value or use --set-string" $name $key) }}
 {{- end }}
