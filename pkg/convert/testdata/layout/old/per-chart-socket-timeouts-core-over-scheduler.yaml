@@ -1,0 +1,8 @@
+global:
+  database:
+    host: db
+database:
+  socketTimeoutSeconds: 40
+schedulerService:
+  database:
+    socketTimeoutSeconds: 50

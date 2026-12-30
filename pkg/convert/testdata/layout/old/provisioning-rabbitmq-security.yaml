@@ -1,0 +1,5 @@
+provisioningRabbitMq:
+  enabled: true
+  bootstrap:
+    security:
+      enabled: true

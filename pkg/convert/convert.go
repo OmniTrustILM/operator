@@ -129,6 +129,7 @@ func Convert(values vals, name, namespace string) *Result {
 	}
 	spec := &r.Platform.Spec
 
+	values, r.customization = normalizeLayout(values)
 	global := mapOf(values["global"])
 
 	r.mapImage(values, spec)
@@ -1473,6 +1474,8 @@ var knownTopLevel = func() map[string]bool {
 		// Core's own "database" block: only socketTimeoutSeconds maps (mapSocketTimeout); the
 		// keys left over are reported one by one (flagUnmappedDatabaseKeys).
 		"database",
+		// What normalizeLayout leaves under "core" is reported one by one (flagUnmappedCoreKeys).
+		"core",
 		// bundled infra / sidecars handled with notes:
 		"keycloakInternal", "messagingService", "pgBouncer", "opa", "utilsService",
 	}
@@ -1506,6 +1509,20 @@ func (r *Result) flagUnmappedTopLevel(values vals) {
 			continue
 		}
 		r.unmapped = append(r.unmapped, k)
+	}
+	r.flagUnmappedCoreKeys(values["core"])
+}
+
+// flagUnmappedCoreKeys reports every key left under core, by its path: normalizeLayout has lifted the ones the
+// converter knows. A core that is not a map is reported as a whole.
+func (r *Result) flagUnmappedCoreKeys(core interface{}) {
+	if _, isMap := core.(vals); !isMap && !isEmpty(core) {
+		r.unmapped = append(r.unmapped, "core")
+	}
+	for key, v := range mapOf(core) {
+		if !isEmpty(v) {
+			r.unmapped = append(r.unmapped, "core."+key)
+		}
 	}
 }
 
