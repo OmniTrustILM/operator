@@ -289,6 +289,7 @@ Each Kubernetes resource type has a dedicated builder function in `internal/buil
    - All replicas ready → phase = `Running`, `Available` = True
    - Rolling update in progress → phase = `Updating`, `Progressing` = True
    - Pods failing → phase = `Failed`, `Degraded` = True
+   - The connector just became `Running` → write the status at once, before the health check and the registration
    - Zero desired replicas → phase = `ScaledDown`, `Available` = False
 7. **Registration** — if connector is healthy AND `spec.registration` is configured AND not yet registered: call `POST /v2/connector/register` on platform Core API. Store returned UUID and status. Each version in `spec.registration.versions` is registered on its own.
 8. **Update CR status** (phase, conditions, endpoint, currentImage, configChecksum, registration).
