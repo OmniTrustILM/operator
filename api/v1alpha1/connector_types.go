@@ -53,9 +53,29 @@ type RegistrationAttribute struct {
 	// Name is the attribute name.
 	Name string `json:"name"`
 
-	// Content is the arbitrary JSON value of the attribute.
+	// Content is the arbitrary JSON value of the attribute. A list gives the attribute one value per
+	// element.
 	Content apiextensionsv1.JSON `json:"content"`
+
+	// ContentType is the content type a custom attribute is defined with in the platform. Unset, it
+	// follows from the JSON value: string, integer, float, boolean or object. Authentication
+	// attributes do not use it.
+	// +optional
+	ContentType AttributeContentType `json:"contentType,omitempty"`
 }
+
+// AttributeContentType is a content type of a custom attribute.
+// +kubebuilder:validation:Enum=string;text;integer;float;boolean;date;time;datetime;object;codeblock;file
+type AttributeContentType string
+
+// Content types that follow from a JSON value.
+const (
+	AttributeContentTypeString  AttributeContentType = "string"
+	AttributeContentTypeInteger AttributeContentType = "integer"
+	AttributeContentTypeFloat   AttributeContentType = "float"
+	AttributeContentTypeBoolean AttributeContentType = "boolean"
+	AttributeContentTypeObject  AttributeContentType = "object"
+)
 
 // ConnectorVersion is a version of the connector interface the platform registers.
 // +kubebuilder:validation:Enum=v1;v2

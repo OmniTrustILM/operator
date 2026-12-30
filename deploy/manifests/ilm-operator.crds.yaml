@@ -628,9 +628,28 @@ spec:
                         for registration attributes.
                       properties:
                         content:
-                          description: Content is the arbitrary JSON value of the
-                            attribute.
+                          description: |-
+                            Content is the arbitrary JSON value of the attribute. A list gives the attribute one value per
+                            element.
                           x-kubernetes-preserve-unknown-fields: true
+                        contentType:
+                          description: |-
+                            ContentType is the content type a custom attribute is defined with in the platform. Unset, it
+                            follows from the JSON value: string, integer, float, boolean or object. Authentication
+                            attributes do not use it.
+                          enum:
+                          - string
+                          - text
+                          - integer
+                          - float
+                          - boolean
+                          - date
+                          - time
+                          - datetime
+                          - object
+                          - codeblock
+                          - file
+                          type: string
                         name:
                           description: Name is the attribute name.
                           type: string
@@ -655,9 +674,28 @@ spec:
                         for registration attributes.
                       properties:
                         content:
-                          description: Content is the arbitrary JSON value of the
-                            attribute.
+                          description: |-
+                            Content is the arbitrary JSON value of the attribute. A list gives the attribute one value per
+                            element.
                           x-kubernetes-preserve-unknown-fields: true
+                        contentType:
+                          description: |-
+                            ContentType is the content type a custom attribute is defined with in the platform. Unset, it
+                            follows from the JSON value: string, integer, float, boolean or object. Authentication
+                            attributes do not use it.
+                          enum:
+                          - string
+                          - text
+                          - integer
+                          - float
+                          - boolean
+                          - date
+                          - time
+                          - datetime
+                          - object
+                          - codeblock
+                          - file
+                          type: string
                         name:
                           description: Name is the attribute name.
                           type: string

@@ -18,9 +18,12 @@ import (
 	. "github.com/onsi/gomega"    //nolint:revive // dot import is standard Gomega pattern
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/internal/monitoring"
@@ -39,6 +42,8 @@ const (
 type fakePlatform struct {
 	server *httptest.Server
 	answer func(version string, n int) int
+	// errorBody is the body of every answer other than 200.
+	errorBody string
 
 	mu       sync.Mutex
 	requests []registration.Request
@@ -69,6 +74,7 @@ func (p *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 
 	if code := p.answer(req.Version, n); code != http.StatusOK {
 		w.WriteHeader(code)
+		_, _ = w.Write([]byte(p.errorBody))
 		return
 	}
 	_ = json.NewEncoder(w).Encode(registration.Response{UUID: "uuid-" + req.Version, Name: req.Name, Status: "connected"})
@@ -232,6 +238,54 @@ var _ = Describe("Connector registration versions", func() {
 		Eventually(func(g Gomega) {
 			g.Expect(degraded(get(g, key)).Status).To(Equal(metav1.ConditionFalse))
 		}, timeout, interval).Should(Succeed())
+	})
+
+	It("shows the reason of a refusal in the status, the condition and the event", func() {
+		platform := newFakePlatform(func(string, int) int { return http.StatusConflict })
+		platform.errorBody = `{"message":"Object of type 'Connector' identified by X already exists."}`
+		key := create("reg-reason", spec(platform.server.URL))
+		makeReady(key)
+
+		const message = "registration failed with status 409: Object of type 'Connector' identified by X already exists."
+		Eventually(func(g Gomega) {
+			c := get(g, key)
+			g.Expect(degraded(c)).NotTo(BeNil())
+			g.Expect(degraded(c).Message).To(Equal("Registration failed: " + message))
+			g.Expect(c.Status.Registration.Versions[0].Message).To(Equal(message))
+			var events corev1.EventList
+			g.Expect(k8sClient.List(ctx, &events, client.InNamespace(key.Namespace))).To(Succeed())
+			g.Expect(events.Items).To(ContainElement(HaveField("Message", ContainSubstring(message))))
+		}, timeout, interval).Should(Succeed())
+		Expect(platform.received()).To(HaveLen(1))
+	})
+
+	It("sends the attributes as lists of values", func() {
+		platform := newFakePlatform(alwaysOK)
+		reg := spec(platform.server.URL)
+		reg.AuthType = otilmv1alpha1.AuthTypeBasic
+		reg.AuthAttributes = []otilmv1alpha1.RegistrationAttribute{
+			{Name: "password", Content: apiextensionsv1.JSON{Raw: []byte(`{"secret":"s3cret"}`)}},
+		}
+		reg.CustomAttributes = []otilmv1alpha1.RegistrationAttribute{
+			{Name: "since", Content: apiextensionsv1.JSON{Raw: []byte(`"2027-03-01"`)}, ContentType: "date"},
+			{Name: "regions", Content: apiextensionsv1.JSON{Raw: []byte(`["eu","us"]`)}},
+		}
+		key := create("reg-attributes", reg)
+		makeReady(key)
+
+		expectResults(key, registeredV2)
+		Expect(platform.requests[0].AuthAttributes).To(Equal([]registration.Attr{
+			{Name: "password", Content: []registration.AttrContent{{Data: json.RawMessage(`{"secret":"s3cret"}`)}}},
+		}))
+		Expect(platform.requests[0].CustomAttributes).To(Equal([]registration.Attr{
+			{Name: "since", Version: "v3", Content: []registration.AttrContent{
+				{ContentType: "date", Data: json.RawMessage(`"2027-03-01"`)},
+			}},
+			{Name: "regions", Version: "v3", Content: []registration.AttrContent{
+				{ContentType: "string", Data: json.RawMessage(`"eu"`)},
+				{ContentType: "string", Data: json.RawMessage(`"us"`)},
+			}},
+		}))
 	})
 
 	It("retries only the version that failed with a server error", func() {

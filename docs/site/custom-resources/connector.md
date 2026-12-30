@@ -89,7 +89,7 @@ Each version is registered once. The operator skips registration while the conne
 
 A failed registration is retried only when retrying can help. A 5xx, 408 or 429 response, a network error, or a success answer without a connector UUID is retryable, so the operator retries after 5 seconds and doubles the delay after each failure, up to 5 minutes. `nextAttemptAt` in the status shows when the next attempt is due; a spec change is tried at once. Any other 4xx response is a rejection: the request itself is wrong, the operator stops retrying, and `Degraded` stays `True` with reason `RegistrationFailed` until you fix the spec.
 
-That condition tells you the registration failed and with which HTTP status — and deliberately nothing more. The operator never reads the platform's error body, because that body can echo request and identity material which would then flow into the connector's status, a `Warning` event, and the operator's logs. A transport failure is reported as a generic phrase for the same reason: the request URL carries the platform's address. To find out *why* the platform rejected the registration, read the platform's own logs and audit trail for the corresponding request.
+The condition, `message` in `status.registration.versions` and a `Warning` event show the HTTP status and, after it, the reason the platform gave, for example `registration failed with status 409: Object of type 'Connector' identified by My Connector already exists.` The operator cuts the reason to 512 characters. It shows the HTTP status alone when the answer has no readable reason, or when the reason repeats a value from `authAttributes`, which can be a credential. Look in the platform's logs then. A transport failure is reported as a generic phrase, because the request URL carries the platform's address.
 
 ### Versions
 
@@ -140,17 +140,26 @@ Anything the chosen method needs — a key, a certificate, a credential pair —
 
 ### Registration attributes
 
-`authAttributes` and `customAttributes` are both lists of the same shape: a `name` and a `content`, where `content` is an arbitrary JSON value. `authAttributes` carries what the auth type needs; `customAttributes` carries everything else the platform records about the connector, such as its description and its connector type.
+`authAttributes` and `customAttributes` are lists of attributes with a `name` and a `content`. The `content` is any JSON value; a list gives the attribute one value per element.
+
+`authAttributes` carries what the auth type needs, for example `username` and `password` for `basic`. A password is an object with the key `secret` that holds the value.
+
+`customAttributes` sets custom attributes of the connector in the platform. Define each one in the platform first and assign it to the **Connector** resource. Each value is sent with a content type, which must be the one in the definition. Leave `contentType` out and it follows from the JSON value: `string`, `integer`, `float`, `boolean` or `object`. Set it for any other type (`text`, `date`, `time`, `datetime`, `codeblock`, `file`), and for a whole number in a `float` attribute:
 
 ```yaml
 customAttributes:
-  - name: description
-    content: "X.509 certificate compliance provider for policy validation"
-  - name: connectorType
-    content: "complianceProvider"
+  - name: environment
+    content: "production"
+  - name: regions
+    content: ["eu", "us"]
+  - name: supportedUntil
+    contentType: date
+    content: "2027-12-31"
 ```
 
-Because `content` is arbitrary JSON, an attribute value can be a string, a number, a list, or an object — the operator passes it through to the platform unchanged.
+:::warning[ILM 2.21.0 and earlier refuse custom attributes at registration]
+These versions refuse every registration with `customAttributes`. ILM 2.21.0 gives the reason `Not allowed to set custom attributes`. Register the connector without them and set them in the platform afterwards.
+:::
 
 :::warning[Attribute content is stored in the custom resource]
 Both attribute lists live inline in the `Connector` object, so anyone who can read the object can read their values. Do not put a password, an API key, or a private key in an attribute. Deliver credentials to the connector process through `spec.secretRefs` instead, and let the connector read them from its own environment.
