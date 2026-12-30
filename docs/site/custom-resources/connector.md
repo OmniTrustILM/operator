@@ -391,7 +391,7 @@ The printed columns are the phase, the ready replica count, the `Healthy` condit
 |---|---|
 | `Pending` | Declared by the API for completeness. The reconciler never writes it — a `Connector` goes straight to `Deploying` on first sight. |
 | `Deploying` | The operator is reconciling, or the Deployment has no ready replicas yet. |
-| `Running` | Every desired replica is ready. Registration, when configured, runs from here. |
+| `Running` | Every desired replica is ready. The health check and the registration, when configured, run from here. |
 | `Updating` | Some but not all replicas are ready — a rollout is in flight. |
 | `ScaledDown` | `spec.replicas` is `0`. This is a settled state, not a fault. |
 | `Failed` | The Deployment reports a replica failure, or a referenced `Secret` or `ConfigMap` is missing. |
@@ -420,7 +420,7 @@ The operator sets the condition types below. Each carries a `reason` you can mat
 | `Degraded` | `MissingSecret` / `MissingConfigMap` | `True` | A referenced object does not exist. The message names it. |
 | `Healthy` | `Up` | `True` | The connector reports itself up. |
 | `Healthy` | `Degraded` / `Down` / `OutOfService` / `Unknown` | `False` | The reason names the status the connector reports. |
-| `Healthy` | `NotRunning` | `Unknown` | The operator asks only a `Running` connector. |
+| `Healthy` | `NotRunning` | `Unknown` | The operator asks only a `Running` connector. The reason stays until the first check after the start ends. |
 | `Healthy` | `NoAnswer` | `Unknown` | The connector gave no complete answer. |
 | `Healthy` | `NoHealthReport` | `Unknown` | The connector answered without a health report, as from a missing endpoint. The message carries the HTTP status. |
 
