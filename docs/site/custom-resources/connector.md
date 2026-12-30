@@ -212,7 +212,7 @@ spec:
       value: "http://$(POD_IP):8080"
 ```
 
-The entries keep their order, so an entry can use the variables above it as `$(NAME)`. A variable from `secretRefs` or `configMapRefs` wins over an `env` entry with the same name. `valueFrom` does not take `secretKeyRef` or `configMapKeyRef`: use `secretRefs` and `configMapRefs`, which also restart the connector when the value changes.
+The entries keep their order, so an entry can use the variables above it as `$(NAME)`. When a reference sets a variable with the same name as an `env` entry, the reference wins if it lists the variable in `keys`. The `env` entry wins over a reference without `keys`, which passes on every key of the object. `valueFrom` does not take `secretKeyRef` or `configMapKeyRef`: use `secretRefs` and `configMapRefs`, which also restart the connector when the value changes.
 
 Values are projected by reference — through `secretKeyRef` or a volume mount — and never copied into the rendered Deployment.
 
