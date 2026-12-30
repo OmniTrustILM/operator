@@ -101,7 +101,7 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 	return max(retryAfter, rollout), nil
 }
 
-// rolloutComplete reports that only pods of the current template run. The platform calls the
+// rolloutComplete reports that only pods of the current template run and all are available. The platform calls the
 // connector when it registers it, and an old pod may not serve the version yet.
 func (r *Reconciler) rolloutComplete(ctx context.Context, conn *otilmv1alpha1.Connector) (bool, error) {
 	var deploy appsv1.Deployment
@@ -109,10 +109,9 @@ func (r *Reconciler) rolloutComplete(ctx context.Context, conn *otilmv1alpha1.Co
 	if err := r.APIReader.Get(ctx, key, &deploy); err != nil {
 		return false, err
 	}
-	status := deploy.Status
-	return status.ObservedGeneration >= deploy.Generation &&
-		status.UpdatedReplicas == ptr.Deref(deploy.Spec.Replicas, 1) &&
-		status.Replicas == status.UpdatedReplicas, nil
+	status, desired := deploy.Status, ptr.Deref(deploy.Spec.Replicas, 1)
+	return desired > 0 && status.ObservedGeneration >= deploy.Generation &&
+		status.UpdatedReplicas == desired && status.Replicas == desired && status.AvailableReplicas == desired, nil
 }
 
 // readRegistration takes over the registration status the apiserver holds. The cache can lag behind
