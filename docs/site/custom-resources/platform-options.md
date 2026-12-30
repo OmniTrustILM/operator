@@ -66,7 +66,7 @@ Shared by every component.
 | `secretRefs` / `configMapRefs` | Mount or inject Secrets and ConfigMaps, as env or volume, with key mapping. |
 | `volumes` | Extra volumes mounted into the main container, each an emptyDir or an existing PersistentVolumeClaim. |
 | `probes` | Liveness, readiness, and startup overrides. |
-| `securityContext` | `runAsNonRoot` and `readOnlyRootFilesystem`, both defaulting to true, plus optional pod-level `fsGroup`, `runAsUser` and `runAsGroup` with no default; always SCC-hardened on a fill-don't-replace basis. |
+| `securityContext` | `readOnlyRootFilesystem`, defaulting to true, plus optional pod-level `fsGroup`, `runAsUser` and `runAsGroup` with no default; always SCC-hardened on a fill-don't-replace basis. `runAsNonRoot` is deprecated and has no effect: the pods always run as non-root. |
 | `podAnnotations` / `podLabels` | Pod-template metadata. |
 | `nodeSelector` / `affinity` / `tolerations` | Scheduling. |
 | `initContainers` / `sidecars` | Appended, SCC-hardened. |

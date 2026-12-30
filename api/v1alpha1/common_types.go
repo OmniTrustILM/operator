@@ -270,7 +270,8 @@ type ServiceSpec struct {
 
 // SecurityContextSpec defines security context settings for the workload pod.
 type SecurityContextSpec struct {
-	// RunAsNonRoot indicates that the container must run as a non-root user.
+	// RunAsNonRoot is deprecated and has no effect: the operator always runs the pods as
+	// non-root, also when the value is false.
 	// +kubebuilder:default=true
 	// +optional
 	RunAsNonRoot *bool `json:"runAsNonRoot,omitempty"`

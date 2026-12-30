@@ -131,7 +131,12 @@ func component(conn *otilmv1alpha1.Connector, configChecksum string) common.Comp
 	if conn.Spec.Lifecycle != nil {
 		c.TerminationGracePeriodSeconds = conn.Spec.Lifecycle.TerminationGracePeriodSeconds
 	}
-	c.Strategy = common.BuildDeploymentStrategy(conn.Spec.Strategy)
+	// An unset strategy renders the apps/v1 default, so removing spec.strategy resets the live one.
+	strategy := conn.Spec.Strategy
+	if strategy == nil {
+		strategy = &otilmv1alpha1.DeploymentStrategySpec{Type: string(appsv1.RollingUpdateDeploymentStrategyType)}
+	}
+	c.Strategy = common.BuildDeploymentStrategy(strategy)
 	if conn.Spec.SecurityContext != nil {
 		c.FSGroup = conn.Spec.SecurityContext.FSGroup
 		c.RunAsUser = conn.Spec.SecurityContext.RunAsUser

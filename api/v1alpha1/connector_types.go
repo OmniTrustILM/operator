@@ -22,6 +22,8 @@ const (
 	ConnectorPhaseRunning   ConnectorPhase = "Running"
 	ConnectorPhaseFailed    ConnectorPhase = "Failed"
 	ConnectorPhaseUpdating  ConnectorPhase = "Updating"
+	// ConnectorPhaseScaledDown is the settled state of a connector with spec.replicas: 0.
+	ConnectorPhaseScaledDown ConnectorPhase = "ScaledDown"
 )
 
 // AuthType defines the authentication type for connector registration.

@@ -236,8 +236,7 @@ metadata:
               }
             ],
             "securityContext": {
-              "readOnlyRootFilesystem": true,
-              "runAsNonRoot": true
+              "readOnlyRootFilesystem": true
             },
             "service": {
               "port": 8443,

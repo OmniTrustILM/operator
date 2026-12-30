@@ -930,20 +930,32 @@ var _ = Describe("Connector Controller", func() {
 				g.Expect(dep.Spec.Strategy.Type).To(Equal(appsv1.RecreateDeploymentStrategyType))
 				g.Expect(dep.Spec.Strategy.RollingUpdate).To(BeNil())
 			}, timeout, interval).Should(Succeed())
+
+			By("removing the strategy from the Connector")
+			Eventually(func(g Gomega) {
+				var latest otilmv1alpha1.Connector
+				g.Expect(k8sClient.Get(ctx, key, &latest)).To(Succeed())
+				latest.Spec.Strategy = nil
+				g.Expect(k8sClient.Update(ctx, &latest)).To(Succeed())
+			}, timeout, interval).Should(Succeed())
+
+			By("verifying the live Deployment returned to the apps/v1 default")
+			Eventually(func(g Gomega) {
+				var dep appsv1.Deployment
+				g.Expect(k8sClient.Get(ctx, key, &dep)).To(Succeed())
+				g.Expect(dep.Spec.Strategy.Type).To(Equal(appsv1.RollingUpdateDeploymentStrategyType))
+				g.Expect(dep.Spec.Strategy.RollingUpdate).NotTo(BeNil())
+				g.Expect(dep.Spec.Strategy.RollingUpdate.MaxSurge).To(HaveValue(Equal(intstr.FromString("25%"))))
+				g.Expect(dep.Spec.Strategy.RollingUpdate.MaxUnavailable).To(HaveValue(Equal(intstr.FromString("25%"))))
+			}, timeout, interval).Should(Succeed())
 		})
 	})
 
 	Context("TestRollingUpdateDefaultsRemainStable", func() {
-		var ns string
-		const connName = "rolling-defaults-conn"
-
-		BeforeEach(func() {
-			ns = createTestNamespace("test-rolling-defaults-stable")
-		})
-
-		It("should not rewrite API-defaulted RollingUpdate bounds", func() {
+		DescribeTable("should not rewrite API-defaulted RollingUpdate bounds", func(connName string, strategy *otilmv1alpha1.DeploymentStrategySpec) {
+			ns := createTestNamespace("test-" + connName)
 			conn := newConnector(connName, ns)
-			conn.Spec.Strategy = &otilmv1alpha1.DeploymentStrategySpec{Type: "RollingUpdate"}
+			conn.Spec.Strategy = strategy
 			Expect(k8sClient.Create(ctx, conn)).To(Succeed())
 
 			key := types.NamespacedName{Name: connName, Namespace: ns}
@@ -966,7 +978,10 @@ var _ = Describe("Connector Controller", func() {
 				g.Expect(k8sClient.Get(ctx, key, &dep)).To(Succeed())
 				g.Expect(dep.ResourceVersion).To(Equal(resourceVersion))
 			}, 2*time.Second, interval).Should(Succeed())
-		})
+		},
+			Entry("of an explicit RollingUpdate", "rolling-defaults-conn", &otilmv1alpha1.DeploymentStrategySpec{Type: "RollingUpdate"}),
+			Entry("of a Connector without a strategy", "no-strategy-conn", nil),
+		)
 	})
 
 	// ---------------------------------------------------------------

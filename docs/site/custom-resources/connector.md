@@ -244,9 +244,9 @@ spec:
 
 Kubernetes counts a pod as unavailable the moment it begins terminating, so it creates the replacement while the old pod is still shutting down and still holding whatever it holds. The overlap lasts as long as that shutdown. Zero surge suits a connector that wants a shorter window, or one that runs above a single replica; a sole writer needs `Recreate`.
 
-Zero surge costs a gap in service, so Kubernetes requires `maxUnavailable` to be at least 1; the operator fills that in when you set `maxSurge: 0` and leave `maxUnavailable` out. Left unset, `spec.strategy` renders nothing and the connector rolls the apps/v1 way — the right choice for a connector that holds nothing exclusively.
+Zero surge costs a gap in service, so Kubernetes requires `maxUnavailable` to be at least 1; the operator fills that in when you set `maxSurge: 0` and leave `maxUnavailable` out.
 
-The operator writes the strategy only when the custom resource names one, so deleting the field later leaves the running Deployment with the strategy it already has. Set `type: RollingUpdate` with no bounds to return to the apps/v1 default.
+Without `spec.strategy`, the Deployment has the apps/v1 default, `RollingUpdate` with both bounds at 25% — the right choice for a connector that holds nothing exclusively. Removing the field returns a running Deployment to that default.
 
 ## Labels and annotations on every object
 
@@ -279,6 +279,8 @@ spec:
 There is no default, deliberately. On OpenShift the `restricted-v2` SCC allocates `fsGroup` from the namespace's own range and rejects a value outside it, so pinning one there needs a namespace range that admits the value or a custom SCC. Leave the field out and the pod carries no `fsGroup` at all, which is what most connectors want.
 
 `runAsUser` and `runAsGroup` in the same block set the user and group the pod's containers run as, for an image that does not name a numeric user. A sidecar or init container that names its own keeps it. The OpenShift limit applies to `runAsUser` too. Root (`0`) is refused as a user.
+
+`runAsNonRoot` in the same block is deprecated and has no effect. The pods always run as non-root, also when the value is `false`. Leave the field out.
 
 ## Probes
 
@@ -391,9 +393,10 @@ The printed columns are the phase, the ready replica count, the `Healthy` condit
 | `Deploying` | The operator is reconciling, or the Deployment has no ready replicas yet. |
 | `Running` | Every desired replica is ready. Registration, when configured, runs from here. |
 | `Updating` | Some but not all replicas are ready — a rollout is in flight. |
+| `ScaledDown` | `spec.replicas` is `0`. This is a settled state, not a fault. |
 | `Failed` | The Deployment reports a replica failure, or a referenced `Secret` or `ConfigMap` is missing. |
 
-A connector that is not `Running` is requeued every 30 seconds, so a transient problem clears on its own.
+A connector in any phase other than `Running` or `ScaledDown` is requeued every 30 seconds, so a transient problem clears on its own.
 
 ### Conditions
 
@@ -405,10 +408,13 @@ The operator sets the condition types below. Each carries a `reason` you can mat
 | `Progressing` | `WaitingForReplicas` | `True` | No replica is ready yet; the pods are still starting. |
 | `Progressing` | `RolloutInProgress` | `True` | Some replicas are ready and some are not. |
 | `Progressing` | `DeploymentComplete` | `False` | The rollout finished; nothing is in flight. |
+| `Progressing` | `ScaledToZero` | `False` | `spec.replicas` is `0`; nothing is in flight. |
 | `Available` | `AllReplicasReady` | `True` | Every desired replica is ready. |
 | `Available` | `ReplicaFailure` | `False` | The Deployment cannot bring pods up. |
+| `Available` | `ScaledToZero` | `False` | `spec.replicas` is `0`; the connector is deliberately paused. |
 | `Available` | `MissingSecret` / `MissingConfigMap` | `False` | A referenced object does not exist. |
 | `Degraded` | `Running` | `False` | Every replica is ready and nothing has failed. This is the condition you want to see. |
+| `Degraded` | `ScaledToZero` | `False` | `spec.replicas` is `0`; nothing has failed. |
 | `Degraded` | `ReplicaFailure` | `True` | The Deployment's pods are failing — read the pod events and logs. |
 | `Degraded` | `RegistrationFailed` | `True` | The platform rejected the registration, or it could not be reached. The message carries the HTTP status only — the reason lives in the platform's own logs. |
 | `Degraded` | `MissingSecret` / `MissingConfigMap` | `True` | A referenced object does not exist. The message names it. |

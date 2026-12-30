@@ -106,7 +106,7 @@ Everything beyond the token reference is optional. None of it configures the pro
 | `terminationGracePeriodSeconds` | How long the pod gets to drain in-flight broker messages before shutdown. |
 | `nodeSelector` / `tolerations` / `affinity` | Scheduling — for example pinning the proxy to nodes permitted outbound egress. |
 | `serviceAccount` | Override the ServiceAccount's name and stamp extra annotations on it, such as a cloud workload-identity binding. |
-| `securityContext` | Tunes `readOnlyRootFilesystem` and the pod's `fsGroup`, `runAsUser` and `runAsGroup`. The SCC-critical settings are hardened by the operator and cannot be weakened from the custom resource. |
+| `securityContext` | Tunes `readOnlyRootFilesystem` and the pod's `fsGroup`, `runAsUser` and `runAsGroup`. The SCC-critical settings are hardened by the operator and cannot be weakened from the custom resource; `runAsNonRoot` is deprecated and has no effect. |
 | `podAnnotations` / `podLabels` | Pod-template metadata; operator-managed labels win on collision. |
 | `initContainers` / `sidecars` | Extra containers, hardened exactly like the main one. |
 
