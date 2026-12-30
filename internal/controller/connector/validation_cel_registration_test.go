@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2" //nolint:revive // dot import is standard Ginkgo pattern
 	. "github.com/onsi/gomega"    //nolint:revive // dot import is standard Gomega pattern
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -65,6 +66,19 @@ var _ = Describe("Connector registration versions validation", Ordered, func() {
 		Entry("an empty name", "empty-name", "spec.registration.versions[0].name",
 			map[string]any{"version": "v1", "name": ""}),
 	)
+
+	It("refuses an unknown content type of an attribute", func() {
+		conn := newConnector("content-type", ns)
+		conn.Spec.Registration = &otilmv1alpha1.RegistrationSpec{
+			PlatformURL: "http://platform.invalid/api",
+			Name:        testConnectorName,
+			AuthType:    otilmv1alpha1.AuthTypeNone,
+			CustomAttributes: []otilmv1alpha1.RegistrationAttribute{
+				{Name: "a", Content: apiextensionsv1.JSON{Raw: []byte(`"b"`)}, ContentType: "secret"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, conn)).To(MatchError(ContainSubstring("spec.registration.customAttributes[0].contentType")))
+	})
 
 	DescribeTable("accepts",
 		func(name string, versions ...any) {

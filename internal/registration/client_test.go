@@ -121,14 +121,13 @@ func TestPostHTTPErrors(t *testing.T) {
 }
 
 // TestPostErrorBodyNoLeak verifies that a sensitive-looking error response body is
-// NEVER surfaced anywhere on the returned *Error: not the message, not the full
-// Error() string. Mirrors the admin registrar's no-leak test. The error must carry
-// only the HTTP status code (the "never in status/conditions/events/logs" invariant).
+// NEVER surfaced by Post: not in the message, not in the full Error() string. Mirrors the admin
+// registrar's no-leak test. Only Register adds the platform's reason, after it filtered it.
 func TestPostErrorBodyNoLeak(t *testing.T) {
 	const leakySecretInBody = "super-secret-stacktrace-token-abc123"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"` + leakySecretInBody + `"}`))
+		_, _ = w.Write([]byte(`{"message":"` + leakySecretInBody + `"}`))
 	}))
 	defer server.Close()
 

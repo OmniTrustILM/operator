@@ -16,10 +16,16 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
-const defaultTimeout = 30 * time.Second
+const (
+	defaultTimeout = 30 * time.Second
+
+	// maxErrorBody bounds, in bytes, how much of an error answer is read, and how much of the rest is drained.
+	maxErrorBody = 64 << 10
+)
 
 // Client is an HTTP client for the ILM Core platform API.
 type Client struct {
@@ -32,6 +38,9 @@ type Error struct {
 	StatusCode int
 	Message    string
 	Retryable  bool
+
+	// reason is the text the platform gave, unfiltered. It can repeat request material.
+	reason string
 }
 
 // Error implements the error interface.
@@ -104,16 +113,16 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		// SECURITY: never read or surface the response body — Core's error body may
-		// echo request/identity material that would then flow into the Connector's
-		// status condition, a Warning event, and logs (the "never in status/events/
-		// logs" invariant). Drain the body so the connection can be reused, but keep
-		// ONLY the status code on the error.
-		_, _ = io.Copy(io.Discard, resp.Body)
+		// SECURITY: the body may echo request material, so it goes only into reason, which stays
+		// out of Error(). An unreadable body leaves reason empty. A limited rest is drained so the
+		// connection can be reused.
+		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 		return &Error{
 			StatusCode: resp.StatusCode,
 			Message:    fmt.Sprintf("registration failed with status %d", resp.StatusCode),
 			Retryable:  retryableStatus(resp.StatusCode),
+			reason:     errorReason(errorBody),
 		}
 	}
 
@@ -145,4 +154,20 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 // retryableStatus marks an answer a later attempt can change: a server error, a timeout or a rate limit.
 func retryableStatus(code int) bool {
 	return code >= http.StatusInternalServerError || code == http.StatusRequestTimeout || code == http.StatusTooManyRequests
+}
+
+// errorReason extracts the text of an error answer: an object with a message, or a list of messages.
+// Any other body gives none.
+func errorReason(body []byte) string {
+	var object struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &object) == nil {
+		return object.Message
+	}
+	var messages []string
+	if json.Unmarshal(body, &messages) != nil {
+		return ""
+	}
+	return strings.Join(messages, "; ")
 }
