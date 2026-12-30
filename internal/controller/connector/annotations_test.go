@@ -83,8 +83,10 @@ func TestMergeAnnotations(t *testing.T) {
 	}
 }
 
-func managedObjects() map[string]client.Object {
-	return map[string]client.Object{
+// loadManagedObjects reads the six objects the operator manages for the Connector named key.
+func loadManagedObjects(t *testing.T, c client.Client, key client.ObjectKey) map[string]client.Object {
+	t.Helper()
+	objects := map[string]client.Object{
 		"ServiceAccount":      &corev1.ServiceAccount{},
 		"Deployment":          &appsv1.Deployment{},
 		"Service":             &corev1.Service{},
@@ -92,21 +94,39 @@ func managedObjects() map[string]client.Object {
 		"PodDisruptionBudget": &policyv1.PodDisruptionBudget{},
 		"ServiceMonitor":      &monitoringv1.ServiceMonitor{},
 	}
+	for kind, obj := range objects {
+		if err := c.Get(context.Background(), key, obj); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+	}
+	return objects
 }
 
-func TestRemovedAnnotationsLeaveEveryObject(t *testing.T) {
-	ctx := context.Background()
+// newServiceMonitorClient returns a fake client of a cluster that serves ServiceMonitors.
+func newServiceMonitorClient(t *testing.T, conn *otilmv1alpha1.Connector) client.Client {
+	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{
-		clientgoscheme.AddToScheme, otilmv1alpha1.AddToScheme, monitoringv1.AddToScheme,
-	} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	builder := runtime.NewSchemeBuilder(
+		clientgoscheme.AddToScheme, otilmv1alpha1.AddToScheme, monitoringv1.AddToScheme)
+	if err := builder.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(serviceMonitorGK.WithVersion("v1"), meta.RESTScopeNamespace)
+	return fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(conn).Build()
+}
 
+func addForeignAnnotation(t *testing.T, c client.Client, obj client.Object) {
+	t.Helper()
+	annotations := obj.GetAnnotations()
+	annotations[testForeignKey] = testForeignValue
+	obj.SetAnnotations(annotations)
+	if err := c.Update(context.Background(), obj); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemovedAnnotationsLeaveEveryObject(t *testing.T) {
 	conn := newConnector("annotations", "default")
 	conn.UID = "connector-uid"
 	conn.Spec.CommonAnnotations = map[string]string{testCommonKey: testCommonValue}
@@ -118,50 +138,38 @@ func TestRemovedAnnotationsLeaveEveryObject(t *testing.T) {
 		Enabled: true, ServiceMonitor: &otilmv1alpha1.ServiceMonitorSpec{Enabled: true},
 	}
 	key := client.ObjectKeyFromObject(conn)
-	c := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(conn).Build()
+	c := newServiceMonitorClient(t, conn)
 	r := &Reconciler{
-		Client: c, Scheme: scheme, Recorder: record.NewFakeRecorder(10),
+		Client: c, Scheme: c.Scheme(), Recorder: record.NewFakeRecorder(10),
 		CommonMetadata: connbuilder.CommonMetadata{Annotations: map[string]string{testGlobalKey: testCommonValue}},
 	}
 	reconcile := func() {
 		t.Helper()
-		if err := r.reconcileChildResources(ctx, ctrl.Request{NamespacedName: key}, conn, "checksum"); err != nil {
+		err := r.reconcileChildResources(context.Background(), ctrl.Request{NamespacedName: key}, conn, "checksum")
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	load := func() map[string]client.Object {
-		t.Helper()
-		objects := managedObjects()
-		for kind, obj := range objects {
-			if err := c.Get(ctx, key, obj); err != nil {
-				t.Fatalf("%s: %v", kind, err)
-			}
-		}
-		return objects
-	}
 
 	reconcile()
-	for kind, obj := range load() {
-		annotations := obj.GetAnnotations()
-		wanted := []string{testCommonKey, testGlobalKey}
+	for kind, obj := range loadManagedObjects(t, c, key) {
+		want := map[string]string{
+			testCommonKey: testCommonValue, testGlobalKey: testCommonValue,
+			appliedAnnotation: testGlobalKey + "," + testCommonKey,
+		}
 		if kind == "ServiceAccount" {
-			wanted = append(wanted, testAccountKey)
+			want[testAccountKey] = "reader"
+			want[appliedAnnotation] = testGlobalKey + "," + testAccountKey + "," + testCommonKey
 		}
-		for _, name := range wanted {
-			if _, ok := annotations[name]; !ok {
-				t.Errorf("%s: %s is missing from %v", kind, name, annotations)
-			}
+		if got := obj.GetAnnotations(); !maps.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", kind, got, want)
 		}
-		annotations[testForeignKey] = testForeignValue
-		obj.SetAnnotations(annotations)
-		if err := c.Update(ctx, obj); err != nil {
-			t.Fatalf("%s: %v", kind, err)
-		}
+		addForeignAnnotation(t, c, obj)
 	}
 
-	before := load()
+	before := loadManagedObjects(t, c, key)
 	reconcile()
-	for kind, obj := range load() {
+	for kind, obj := range loadManagedObjects(t, c, key) {
 		if obj.GetResourceVersion() != before[kind].GetResourceVersion() {
 			t.Errorf("%s: an unchanged connector caused a write", kind)
 		}
@@ -176,7 +184,7 @@ func TestRemovedAnnotationsLeaveEveryObject(t *testing.T) {
 	r.CommonMetadata = connbuilder.CommonMetadata{}
 	reconcile()
 	want := map[string]string{testForeignKey: testForeignValue}
-	for kind, obj := range load() {
+	for kind, obj := range loadManagedObjects(t, c, key) {
 		if got := obj.GetAnnotations(); !maps.Equal(got, want) {
 			t.Errorf("%s: got %v, want %v", kind, got, want)
 		}

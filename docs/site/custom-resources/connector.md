@@ -325,7 +325,7 @@ When a key is set in more than one place, the first of these wins: the operator'
 
 A change restarts the connector's pods, because it changes the pod template. A label or an annotation you remove from the configuration disappears from every object.
 
-The operator lists the annotations it set on an object in the annotation `otilm.com/applied-annotations`, and removes only those. Annotations from other tools stay. Do not edit this annotation.
+The operator lists the annotations it set on an object in the annotation `otilm.com/applied-annotations`, and removes only those. Annotations from other tools stay. If you configure an annotation that is already on an object, the operator overwrites its value and takes it over, so it is deleted when you remove it from the configuration. Do not edit `otilm.com/applied-annotations`.
 
 Operator 1.2.0 and earlier did not keep this list. If you remove an entry from `serviceAccount.annotations` before the first start of a newer operator, or together with the upgrade, it stays on the ServiceAccount. Delete it by hand once.
 
