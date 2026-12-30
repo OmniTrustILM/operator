@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/internal/controller/internal/testenv"
 	"github.com/OmniTrustILM/operator/internal/registration"
 )
@@ -158,18 +159,33 @@ func (f *fakeOIDCRegistrar) setMCPOutcome(secret string, err error) {
 	f.mcpSecret, f.mcpErr = secret, err
 }
 
-// callCount returns how many times FetchClientSecret has been invoked.
-func (f *fakeOIDCRegistrar) callCount() int {
+// callCount returns how many times FetchClientSecret has been invoked for p. The suite's manager
+// keeps reconciling the Platforms of other specs, so their calls must not count.
+func (f *fakeOIDCRegistrar) callCount(p *otilmv1alpha1.Platform) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.calls)
+	url := new(Reconciler).keycloakBaseURL(p)
+	count := 0
+	for _, c := range f.calls {
+		if c.keycloakBaseURL == url {
+			count++
+		}
+	}
+	return count
 }
 
-// userCallCount returns how many times EnsureRealmUser has been invoked.
-func (f *fakeOIDCRegistrar) userCallCount() int {
+// userCallCount returns how many times EnsureRealmUser has been invoked for p.
+func (f *fakeOIDCRegistrar) userCallCount(p *otilmv1alpha1.Platform) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.userCalls)
+	url := new(Reconciler).keycloakBaseURL(p)
+	count := 0
+	for _, c := range f.userCalls {
+		if c.keycloakBaseURL == url {
+			count++
+		}
+	}
+	return count
 }
 
 // fakeDetector is a goroutine-safe capabilities.Detector stand-in keyed by API

@@ -39,7 +39,6 @@ var _ = Describe("Password admin reconcile action", func() {
 		It("never calls EnsureRealmUser and sets no AdminUserReady condition", func() {
 			const ns = "ilm-adminuser-external"
 			fakeOIDC.setUserOutcome(nil)
-			before := fakeOIDC.userCallCount()
 
 			p := oidcPlatform(ns, &otilmv1alpha1.KeycloakSpec{Mode: "external", Realm: "ilm"})
 			Expect(k8sClient.Create(ctx, p)).To(Succeed())
@@ -55,8 +54,8 @@ var _ = Describe("Password admin reconcile action", func() {
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "ilm", Namespace: ns}, &got)).To(Succeed())
 			Expect(meta.FindStatusCondition(got.Status.Conditions, conditionAdminUserReady)).To(BeNil())
 
-			Consistently(func() int { return fakeOIDC.userCallCount() }, 2*time.Second, 250*time.Millisecond).
-				Should(Equal(before))
+			Consistently(func() int { return fakeOIDC.userCallCount(p) }, 2*time.Second, 250*time.Millisecond).
+				Should(BeZero())
 		})
 	})
 
@@ -73,7 +72,6 @@ var _ = Describe("Password admin reconcile action", func() {
 			const adminPWSecret = "admin-pw"
 			const theLivePassword = "live-secret-admin-pw-4c1d"
 			fakeOIDC.setUserOutcome(nil)
-			before := fakeOIDC.userCallCount()
 			fakeCaps.setGroup(keycloakGroup, false) // Keycloak Operator absent
 
 			p := oidcPlatform(ns, &otilmv1alpha1.KeycloakSpec{
@@ -112,8 +110,8 @@ var _ = Describe("Password admin reconcile action", func() {
 			Expect(meta.IsStatusConditionTrue(got.Status.Conditions, "Degraded")).To(BeFalse())
 
 			By("verifying the registrar was never called (Keycloak not ready)")
-			Consistently(func() int { return fakeOIDC.userCallCount() }, 2*time.Second, 250*time.Millisecond).
-				Should(Equal(before))
+			Consistently(func() int { return fakeOIDC.userCallCount(p) }, 2*time.Second, 250*time.Millisecond).
+				Should(BeZero())
 
 			By("verifying the admin password never appears in the Platform status")
 			b, err := json.Marshal(got.Status)
