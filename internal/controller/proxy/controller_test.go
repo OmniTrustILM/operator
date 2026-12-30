@@ -358,6 +358,35 @@ var _ = Describe("Proxy controller", func() {
 		Expect(prog.Reason).To(Equal("ScaledToZero"))
 	})
 
+	It("drops the paused Available condition when it is scaled up again", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, newTokenSecret(ns, unsignedToken(0)))).To(Succeed())
+		px := newProxyCR("p13", ns)
+		px.Spec.Replicas = ptr.To(int32(0))
+		Expect(k8sClient.Create(ctx, px)).To(Succeed())
+		key := types.NamespacedName{Name: "p13", Namespace: ns}
+
+		var got otilmv1alpha1.Proxy
+		Eventually(func() otilmv1alpha1.ProxyPhase {
+			_ = k8sClient.Get(ctx, key, &got)
+			return got.Status.Phase
+		}, timeout, interval).Should(Equal(otilmv1alpha1.ProxyPhaseScaledDown))
+
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, key, &got); err != nil {
+				return err
+			}
+			got.Spec.Replicas = ptr.To(int32(1))
+			return k8sClient.Update(ctx, &got)
+		}, timeout, interval).Should(Succeed())
+
+		Eventually(func() otilmv1alpha1.ProxyPhase {
+			_ = k8sClient.Get(ctx, key, &got)
+			return got.Status.Phase
+		}, timeout, interval).Should(Equal(otilmv1alpha1.ProxyPhaseDeploying))
+		Expect(apimeta.FindStatusCondition(got.Status.Conditions, condAvailable)).To(BeNil())
+	})
+
 	It("rolls the Deployment when a referenced ConfigMap changes", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, newTokenSecret(ns, unsignedToken(0)))).To(Succeed())

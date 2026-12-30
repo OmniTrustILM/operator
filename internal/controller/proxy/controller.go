@@ -46,6 +46,8 @@ const (
 	condProgressing         = "Progressing"
 	condDegraded            = "Degraded"
 	condServiceMonitorReady = "ServiceMonitorReady"
+
+	reasonScaledToZero = "ScaledToZero"
 )
 
 // serviceMonitorGK is the upstream GroupKind the ServiceMonitor capability gate probes.
@@ -547,11 +549,11 @@ func (r *Reconciler) updateDeploymentStatus(ctx context.Context, px *otilmv1alph
 		px.Status.Phase = otilmv1alpha1.ProxyPhaseScaledDown
 		meta.SetStatusCondition(&px.Status.Conditions, metav1.Condition{
 			Type: condAvailable, Status: metav1.ConditionFalse, ObservedGeneration: px.Generation,
-			Reason: "ScaledToZero", Message: "spec.replicas is 0; the proxy is deliberately paused",
+			Reason: reasonScaledToZero, Message: "spec.replicas is 0; the proxy is deliberately paused",
 		})
 		meta.SetStatusCondition(&px.Status.Conditions, metav1.Condition{
 			Type: condProgressing, Status: metav1.ConditionFalse, ObservedGeneration: px.Generation,
-			Reason: "ScaledToZero", Message: "no rollout in progress",
+			Reason: reasonScaledToZero, Message: "no rollout in progress",
 		})
 	case ready == desired:
 		r.setPhaseRunning(px, ready, desired)
@@ -565,6 +567,12 @@ func (r *Reconciler) updateDeploymentStatus(ctx context.Context, px *otilmv1alph
 		})
 	default: // ready == 0 && desired > 0
 		r.setPhaseForZeroReady(px, desired, &deploy)
+	}
+
+	// The phases of a starting proxy do not set Available, so the paused one would stay.
+	if available := meta.FindStatusCondition(px.Status.Conditions, condAvailable); desired > 0 &&
+		available != nil && available.Reason == reasonScaledToZero {
+		meta.RemoveStatusCondition(&px.Status.Conditions, condAvailable)
 	}
 	return &deploy, nil
 }
