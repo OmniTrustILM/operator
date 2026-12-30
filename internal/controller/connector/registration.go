@@ -323,6 +323,23 @@ func setRegistrationFailed(conn *otilmv1alpha1.Connector, previous *metav1.Condi
 	meta.SetStatusCondition(&conn.Status.Conditions, condition)
 }
 
+// keepRegistrationFailure sets Degraded back to the failure that setPhaseRunning cleared. The previous
+// condition is restored as it was, because an older status keeps the refused generation only there.
+// Without one, a pod failure may have replaced it, and the recorded results still hold the failure.
+func keepRegistrationFailure(conn *otilmv1alpha1.Connector, previous *metav1.Condition) {
+	if conn.Spec.Registration == nil {
+		return
+	}
+	if previous != nil {
+		meta.SetStatusCondition(&conn.Status.Conditions, *previous)
+		return
+	}
+	failures, _ := pendingWork(registration.Targets(conn.Spec.Registration), priorResults(conn.Status.Registration, nil))
+	if len(failures) > 0 {
+		setRegistrationFailed(conn, nil, failurePrefix+strings.Join(failures, "; "))
+	}
+}
+
 // registrationBackoff is the delay after the given number of failed attempts: 5s, doubled each time
 // up to 5m.
 func registrationBackoff(failedAttempts int32) time.Duration {

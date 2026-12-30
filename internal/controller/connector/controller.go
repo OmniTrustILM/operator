@@ -152,6 +152,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	conn.Status.ObservedGeneration = conn.Generation
+	conn.Status.Replicas = currentDeploy.Status.Replicas
+	conn.Status.ReadyReplicas = currentDeploy.Status.ReadyReplicas
+	conn.Status.Endpoint = connbuilder.ServiceEndpoint(conn)
+	conn.Status.CurrentImage, _ = common.ResolveImage(nil, "", otilmv1alpha1.ImageSpec{}, conn.Spec.Image)
+	conn.Status.ConfigChecksum = combinedChecksum
+
+	previousPhase, err = r.saveRunning(ctx, conn, previousPhase, previousFailure)
+	if err != nil {
+		logger.Error(err, "failed to save the Running phase")
+		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
+		return ctrl.Result{}, err
+	}
 	r.reconcileHealthCondition(ctx, conn)
 
 	// ---------- Step 7: Platform registration ----------
@@ -163,13 +176,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	// ---------- Step 8: Update CR status ----------
-	conn.Status.ObservedGeneration = conn.Generation
-	conn.Status.Replicas = currentDeploy.Status.Replicas
-	conn.Status.ReadyReplicas = currentDeploy.Status.ReadyReplicas
-	conn.Status.Endpoint = connbuilder.ServiceEndpoint(conn)
-	conn.Status.CurrentImage, _ = common.ResolveImage(nil, "", otilmv1alpha1.ImageSpec{}, conn.Spec.Image)
-	conn.Status.ConfigChecksum = combinedChecksum
-
 	if err := r.Status().Update(ctx, conn); err != nil {
 		logger.Error(err, "failed to update Connector status")
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
@@ -556,6 +562,24 @@ func (r *Reconciler) serviceMonitorServed(ctx context.Context, wanted bool) (boo
 		return false, nil
 	}
 	return false, fmt.Errorf("detecting the ServiceMonitor CRD: %w", err)
+}
+
+// saveRunning stores the status of a connector that just became Running and emits the event, before
+// the health check and the registration, which can each take up to their timeout. It returns the
+// phase the apiserver now holds. An earlier registration failure stays in the stored status until
+// the registration ends: a pass that stops before then would lose it.
+func (r *Reconciler) saveRunning(ctx context.Context, conn *otilmv1alpha1.Connector, previousPhase otilmv1alpha1.ConnectorPhase, previousFailure *metav1.Condition) (otilmv1alpha1.ConnectorPhase, error) {
+	if conn.Status.Phase != otilmv1alpha1.ConnectorPhaseRunning || previousPhase == conn.Status.Phase {
+		return previousPhase, nil
+	}
+	stored := conn.DeepCopy()
+	keepRegistrationFailure(stored, previousFailure)
+	if err := r.Status().Update(ctx, stored); err != nil {
+		return previousPhase, err
+	}
+	conn.ResourceVersion = stored.ResourceVersion
+	r.emitPhaseTransitionEvents(conn, previousPhase)
+	return conn.Status.Phase, nil
 }
 
 // updateDeploymentStatus checks the Deployment status and sets the appropriate
