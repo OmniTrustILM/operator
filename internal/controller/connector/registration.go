@@ -14,8 +14,10 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -114,13 +116,17 @@ func earliest(a, b time.Duration) time.Duration {
 func (r *Reconciler) saveRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, status *otilmv1alpha1.RegistrationStatus) {
 	saved := conn.DeepCopy()
 	saved.Status.Registration = status
-	if err := r.Status().Patch(ctx, saved, client.MergeFrom(conn)); err != nil {
+	patch := func() error { return r.Status().Patch(ctx, saved, client.MergeFrom(conn)) }
+	if err := retry.OnError(retry.DefaultBackoff, isTransient, patch); err != nil {
 		log.FromContext(ctx).Error(err, "failed to save the registration result")
 		return
 	}
 	conn.Status.Registration = status
 	conn.ResourceVersion = saved.ResourceVersion
 }
+
+// isTransient reports a failed write worth repeating: all but one for a Connector that is gone.
+func isTransient(err error) bool { return !apierrors.IsNotFound(err) }
 
 // priorResults lists the recorded result of each version. A status without versions was written by
 // an operator that registered v2 only and did not record the name. Its rejection is described by
