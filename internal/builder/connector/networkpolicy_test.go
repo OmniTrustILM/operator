@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
@@ -74,4 +75,15 @@ func TestBuildNetworkPolicySwitch(t *testing.T) {
 			assert.Equal(t, tc.rendered, connector.BuildNetworkPolicy(conn, testOperatorNamespace) != nil)
 		})
 	}
+}
+
+func TestBuildNetworkPolicyIngressFrom(t *testing.T) {
+	conn := newTestConnector()
+	defaults := connector.BuildNetworkPolicy(conn, testOperatorNamespace).Spec.Ingress[0].From
+
+	peer := networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}
+	conn.Spec.NetworkPolicy = &otilmv1alpha1.WorkloadNetworkPolicySpec{IngressFrom: []networkingv1.NetworkPolicyPeer{peer}}
+
+	from := connector.BuildNetworkPolicy(conn, testOperatorNamespace).Spec.Ingress[0].From
+	assert.Equal(t, append(defaults, peer), from)
 }

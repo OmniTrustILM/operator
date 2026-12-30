@@ -108,6 +108,20 @@ func TestRegisterErrors(t *testing.T) {
 	}
 }
 
+func TestRegisterWithoutUUID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(`{"status":"connected"}`))
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+
+	resp, err := Register(context.Background(), NewClient(server.URL), &Request{Name: testConnectorName})
+	assert.Nil(t, resp)
+	var platformErr *Error
+	require.ErrorAs(t, err, &platformErr)
+	assert.True(t, platformErr.Retryable)
+}
+
 func TestBuildRequest(t *testing.T) {
 	reg := &otilmv1alpha1.RegistrationSpec{
 		Name:     testConnectorName,
@@ -126,7 +140,7 @@ func TestBuildRequest(t *testing.T) {
 		},
 	}
 
-	req := BuildRequest(testConnectorURL, reg)
+	req := BuildRequest(testConnectorURL, reg, Targets(reg)[0])
 	assert.Equal(t, testConnectorName, req.Name)
 	assert.Equal(t, testAPIVersion, req.Version)
 	assert.Equal(t, testConnectorURL, req.URL)
@@ -147,11 +161,43 @@ func TestBuildRequestAuthNone(t *testing.T) {
 		AuthType: otilmv1alpha1.AuthTypeNone,
 	}
 
-	req := BuildRequest("http://simple.default.svc.cluster.local:8080", reg)
+	req := BuildRequest("http://simple.default.svc.cluster.local:8080", reg, Targets(reg)[0])
 	assert.Equal(t, "simple-connector", req.Name)
 	assert.Equal(t, testAPIVersion, req.Version)
 	assert.Equal(t, "http://simple.default.svc.cluster.local:8080", req.URL)
 	assert.Equal(t, "none", req.AuthType)
 	assert.Empty(t, req.AuthAttributes)
 	assert.Empty(t, req.CustomAttributes)
+}
+
+func TestTargets(t *testing.T) {
+	v1, v2 := otilmv1alpha1.ConnectorVersionV1, otilmv1alpha1.ConnectorVersionV2
+	tests := []struct {
+		name     string
+		versions []otilmv1alpha1.RegistrationVersion
+		want     []Target
+	}{
+		{"unset list is v2 under the registration name", nil, []Target{{v2, testConnectorName}}},
+		{"v1 only", []otilmv1alpha1.RegistrationVersion{{Version: v1}}, []Target{{v1, testConnectorName}}},
+		{
+			"both keep the spec order and their own names",
+			[]otilmv1alpha1.RegistrationVersion{{Version: v2}, {Version: v1, Name: "legacy"}},
+			[]Target{{v2, testConnectorName}, {v1, "legacy"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reg := &otilmv1alpha1.RegistrationSpec{Name: testConnectorName, Versions: tt.versions}
+			assert.Equal(t, tt.want, Targets(reg))
+		})
+	}
+}
+
+func TestBuildRequestTarget(t *testing.T) {
+	reg := &otilmv1alpha1.RegistrationSpec{Name: testConnectorName, AuthType: otilmv1alpha1.AuthTypeNone}
+
+	req := BuildRequest(testConnectorURL, reg, Target{Version: otilmv1alpha1.ConnectorVersionV1, Name: "legacy"})
+
+	assert.Equal(t, "v1", req.Version)
+	assert.Equal(t, "legacy", req.Name)
 }

@@ -57,7 +57,36 @@ type RegistrationAttribute struct {
 	Content apiextensionsv1.JSON `json:"content"`
 }
 
+// ConnectorVersion is a version of the connector interface the platform registers.
+// +kubebuilder:validation:Enum=v1;v2
+type ConnectorVersion string
+
+// Connector interface versions.
+const (
+	ConnectorVersionV1 ConnectorVersion = "v1"
+	ConnectorVersionV2 ConnectorVersion = "v2"
+)
+
+// LabelValue is the value of a Kubernetes label.
+// +kubebuilder:validation:MaxLength=63
+// +kubebuilder:validation:Pattern=`^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$`
+type LabelValue string
+
+// RegistrationVersion is one connector interface version to register.
+type RegistrationVersion struct {
+	// Version is the connector interface version.
+	// +kubebuilder:validation:Required
+	Version ConnectorVersion `json:"version"`
+
+	// Name is the name this version registers under. Unset, registration.name. The platform
+	// refuses two connectors with the same name, so two versions need two names.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	Name string `json:"name,omitempty"`
+}
+
 // RegistrationSpec defines the platform registration configuration for the connector.
+// +kubebuilder:validation:XValidation:rule="!has(self.versions) || size(self.versions) < 2 || (has(self.versions[0].name) ? self.versions[0].name : self.name) != (has(self.versions[1].name) ? self.versions[1].name : self.name)",message="two versions need two different names: set registration.versions[].name (unset, it is registration.name)"
 type RegistrationSpec struct {
 	// PlatformURL is the platform's BASE API URL — INCLUDING its /api prefix — that the
 	// operator posts the connector registration to, e.g. https://ilm.example.com/api.
@@ -84,6 +113,15 @@ type RegistrationSpec struct {
 	// CustomAttributes defines custom registration attributes.
 	// +optional
 	CustomAttributes []RegistrationAttribute `json:"customAttributes,omitempty"`
+
+	// Versions lists the connector interface versions to register. Unset, v2 is registered under
+	// name. A version that has a uuid in status is never registered again.
+	// +listType=map
+	// +listMapKey=version
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=2
+	// +optional
+	Versions []RegistrationVersion `json:"versions,omitempty"`
 }
 
 // HealthCheckSpec configures the Healthy condition, which covers the connector's dependencies
@@ -129,7 +167,46 @@ const (
 	RegistrationStatusOffline            RegistrationStatusValue = "offline"
 )
 
-// RegistrationStatus defines the observed registration state.
+// RegistrationVersionStatus is the result of registering one connector interface version.
+type RegistrationVersionStatus struct {
+	// Version is the connector interface version.
+	Version ConnectorVersion `json:"version"`
+
+	// Name is the name the version was registered, or last tried, under.
+	// +optional
+	Name string `json:"name,omitempty"`
+
+	// UUID is the unique identifier assigned by the platform.
+	// +optional
+	UUID string `json:"uuid,omitempty"`
+
+	// Status is the registration status. Unset while a failed attempt is still to be retried.
+	// +optional
+	Status RegistrationStatusValue `json:"status,omitempty"`
+
+	// RegisteredAt is the timestamp when the version was registered.
+	// +optional
+	RegisteredAt *metav1.Time `json:"registeredAt,omitempty"`
+
+	// Message says why the last attempt failed.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// ObservedGeneration is the generation the result belongs to.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// FailedAttempts counts the attempts of this generation that failed and are to be retried.
+	// +optional
+	FailedAttempts int32 `json:"failedAttempts,omitempty"`
+
+	// NextAttemptAt is the earliest time of the next attempt.
+	// +optional
+	NextAttemptAt *metav1.Time `json:"nextAttemptAt,omitempty"`
+}
+
+// RegistrationStatus defines the observed registration state. UUID, Status and RegisteredAt show
+// the first version in the spec's order.
 type RegistrationStatus struct {
 	// UUID is the unique identifier assigned by the platform.
 	// +optional
@@ -142,6 +219,13 @@ type RegistrationStatus struct {
 	// RegisteredAt is the timestamp when the connector was registered.
 	// +optional
 	RegisteredAt *metav1.Time `json:"registeredAt,omitempty"`
+
+	// Versions holds the result of each version. A registered version stays listed after it is
+	// removed from the spec: the operator never deregisters.
+	// +listType=map
+	// +listMapKey=version
+	// +optional
+	Versions []RegistrationVersionStatus `json:"versions,omitempty"`
 }
 
 // ConnectorSpec defines the desired state of Connector.
@@ -181,6 +265,23 @@ type ConnectorSpec struct {
 	// These are merged with the operator-managed labels; operator labels take precedence.
 	// +optional
 	PodLabels map[string]string `json:"podLabels,omitempty"`
+
+	// CommonLabels are labels added to every object the operator creates for this connector and
+	// to the pod template. Operator-managed labels, podLabels and metrics.serviceMonitor.labels
+	// win; selectors are unchanged.
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) <= 317 && k.indexOf('/') <= 253 && k.matches('^([a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))",message="commonLabels has an invalid label key"
+	// +optional
+	CommonLabels map[string]LabelValue `json:"commonLabels,omitempty"`
+
+	// CommonAnnotations are annotations added to every object the operator creates for this
+	// connector and to the pod template. Operator-managed annotations, podAnnotations and
+	// serviceAccount.annotations win. Removing one leaves it on the objects that already exist;
+	// the pod template drops it.
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) <= 317 && k.indexOf('/') <= 253 && k.matches('^([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?([.][A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))",message="commonAnnotations has an invalid annotation key"
+	// +optional
+	CommonAnnotations map[string]string `json:"commonAnnotations,omitempty"`
 
 	// Probes defines the probe configuration for the connector.
 	// +optional
@@ -258,8 +359,8 @@ type ConnectorSpec struct {
 
 	// NetworkPolicy controls the NetworkPolicy the operator renders for this connector. It admits
 	// ingress to the connector's Service port only from pods in the connector's namespace and from
-	// the operator, which checks the connector's health. Egress is not restricted. Unset, the
-	// policy is rendered.
+	// the operator, which checks the connector's health, plus the sources in ingressFrom. Egress
+	// is not restricted. Unset, the policy is rendered.
 	// +optional
 	NetworkPolicy *WorkloadNetworkPolicySpec `json:"networkPolicy,omitempty"`
 

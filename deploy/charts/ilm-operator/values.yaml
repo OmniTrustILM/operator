@@ -22,6 +22,12 @@ rbac:
 leaderElection:
   enabled: true
 
+# Labels and annotations added to every object of every Connector. A Connector's own
+# spec.commonLabels and spec.commonAnnotations win.
+connectors:
+  commonLabels: {}
+  commonAnnotations: {}
+
 resources:
   requests:
     cpu: 100m

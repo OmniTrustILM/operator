@@ -102,11 +102,11 @@ Everything beyond the token reference is optional. None of it configures the pro
 | `probes` | Override the liveness, readiness, and startup probes. The defaults match the proxy's own endpoints: `/health` for liveness and startup, `/ready` for readiness, both on the HTTP port. |
 | `podDisruptionBudget` | `enabled` plus `minAvailable` or `maxUnavailable` (mutually exclusive; `minAvailable` wins). |
 | `metrics` | `enabled`, `path` (default `/metrics`), and an optional `serviceMonitor`. |
-| `networkPolicy` | `enabled` (default `true`); see [Network isolation](#network-isolation). |
+| `networkPolicy` | `enabled` (default `true`) and `ingressFrom`, further sources to admit; see [Network isolation](#network-isolation). |
 | `terminationGracePeriodSeconds` | How long the pod gets to drain in-flight broker messages before shutdown. |
 | `nodeSelector` / `tolerations` / `affinity` | Scheduling — for example pinning the proxy to nodes permitted outbound egress. |
 | `serviceAccount` | Override the ServiceAccount's name and stamp extra annotations on it, such as a cloud workload-identity binding. |
-| `securityContext` | Tunes `readOnlyRootFilesystem` and the pod's `fsGroup`. The SCC-critical settings are hardened by the operator and cannot be weakened from the custom resource. |
+| `securityContext` | Tunes `readOnlyRootFilesystem` and the pod's `fsGroup`, `runAsUser` and `runAsGroup`. The SCC-critical settings are hardened by the operator and cannot be weakened from the custom resource. |
 | `podAnnotations` / `podLabels` | Pod-template metadata; operator-managed labels win on collision. |
 | `initContainers` / `sidecars` | Extra containers, hardened exactly like the main one. |
 
@@ -120,7 +120,7 @@ Every optional field above, annotated, is in [`proxy_full.yaml`](https://github.
 
 The proxy's API port accepts connector registrations without authentication and forwards them to the platform. The operator therefore renders a `networking.k8s.io/v1` NetworkPolicy for each `Proxy`, named after it. The policy admits traffic to ports `8080` and `8081` from pods in the proxy's own namespace and from the operator's pods. All other inbound traffic is dropped. Outbound traffic, including the connection to the broker, is not restricted.
 
-The policy is on by default; `networkPolicy.enabled: false` removes it, for example on a CNI that does not enforce NetworkPolicy. NetworkPolicies add up, so to admit another source, such as Prometheus scraping the ServiceMonitor from another namespace, add a policy of your own that selects `otilm.com/proxy: <name>`. A NetworkPolicy of yours that already carries the proxy's name is never changed or deleted: the operator renders none of its own and reports a `NetworkPolicyNotOwned` warning event.
+The policy is on by default; `networkPolicy.enabled: false` removes it, for example on a CNI that does not enforce NetworkPolicy. `networkPolicy.ingressFrom` admits further sources, such as Prometheus scraping the ServiceMonitor from another namespace, with the same entries as for a [connector](./connector.md#network-isolation). Each entry opens both ports, so it also reaches the registration API on `8081`. To admit a source to the metrics alone, leave `ingressFrom` out and add a NetworkPolicy of your own, under another name, that admits the source to port `8080` only. A NetworkPolicy of yours that already carries the proxy's name is never changed or deleted: the operator renders none of its own and reports a `NetworkPolicyNotOwned` warning event.
 
 Run a proxy in the same namespace as the connectors behind it. The proxy calls those connectors, and each connector's own NetworkPolicy admits only its namespace and the operator; see [Network isolation](./connector.md#network-isolation).
 

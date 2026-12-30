@@ -326,6 +326,10 @@ type Component struct {
 	// FSGroup, when set, is the pod's fsGroup: added to every container's supplementary
 	// groups. It stays nil unless a CR asks for a value — the builder never picks one.
 	FSGroup *int64
+	// RunAsUser and RunAsGroup, when set, are the pod's uid and primary gid. Like FSGroup they
+	// stay nil unless a CR asks for a value.
+	RunAsUser  *int64
+	RunAsGroup *int64
 	// PodAnnotations are extra annotations merged onto the pod template (e.g. user
 	// PodAnnotations or a config checksum). Operator-set keys win on conflict.
 	PodAnnotations map[string]string

@@ -7,10 +7,27 @@ metadata:
 spec:
   image:
     repository: hub.omnitrustregistry.com/ilm/x509-compliance-provider
-    tag: "2.13.0"
+    tag: "1.3.1"
 
   service:
     port: 8080
+
+  # This connector serves only the v1 interface, so its health endpoint is not the default one.
+  probes:
+    liveness:
+      path: /v1/health
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      failureThreshold: 3
+    readiness:
+      path: /v1/health
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      failureThreshold: 3
+    startup:
+      path: /v1/health
+      periodSeconds: 10
+      failureThreshold: 45
 
   env:
     - name: SERVER_PORT
@@ -26,8 +43,8 @@ spec:
     # on port 8080 (plain HTTP, ClusterIP) in the PLATFORM's namespace.
     platformUrl: "http://core.ilm.svc.cluster.local:8080/api"
     authType: none
-    customAttributes:
-      - name: description
-        content: "X.509 certificate compliance provider for policy validation"
-      - name: connectorType
-        content: "complianceProvider"
+    # Unset, the operator registers v2. A connector that serves both interfaces lists both, and
+    # one entry then needs a name of its own: the platform refuses a second connector with the
+    # same name.
+    versions:
+      - version: v1

@@ -122,7 +122,7 @@ type ProxySpec struct {
 	Volumes []VolumeSpec `json:"volumes,omitempty"`
 
 	// SecurityContext tunes the per-workload runtime decisions of the pod and container
-	// security context (readOnlyRootFilesystem, fsGroup). The SCC-critical fields
+	// security context (readOnlyRootFilesystem, fsGroup, runAsUser, runAsGroup). The SCC-critical fields
 	// (runAsNonRoot, no privilege escalation, dropped capabilities, seccomp) are
 	// hardened by the shared builders and cannot be weakened from the CR.
 	// +optional
@@ -192,8 +192,8 @@ type ProxySpec struct {
 
 	// NetworkPolicy controls the NetworkPolicy the operator renders for this proxy. It admits
 	// ingress to the proxy's http and api ports only from pods in the proxy's namespace and from
-	// the operator. Egress, including the connection to the broker, is not restricted. Unset, the
-	// policy is rendered.
+	// the operator, plus the sources in ingressFrom. Egress, including the connection to the
+	// broker, is not restricted. Unset, the policy is rendered.
 	// +optional
 	NetworkPolicy *WorkloadNetworkPolicySpec `json:"networkPolicy,omitempty"`
 

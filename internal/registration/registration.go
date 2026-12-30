@@ -7,8 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 package registration
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"net/http"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -45,14 +47,36 @@ func Register(ctx context.Context, client *Client, req *Request) (*Response, err
 	if err := client.Post(ctx, registrationPath, req, &resp); err != nil {
 		return nil, err
 	}
+	if resp.UUID == "" {
+		return nil, &Error{StatusCode: http.StatusOK, Message: "the platform answered without a connector UUID", Retryable: true}
+	}
 	return &resp, nil
 }
 
-// BuildRequest creates a Request from a Connector spec and service endpoint.
-func BuildRequest(serviceEndpoint string, reg *otilmv1alpha1.RegistrationSpec) *Request {
+// Target is one connector interface version to register and the name it registers under.
+type Target struct {
+	Version otilmv1alpha1.ConnectorVersion
+	Name    string
+}
+
+// Targets lists the versions reg asks for, in its order. An empty list means v2.
+func Targets(reg *otilmv1alpha1.RegistrationSpec) []Target {
+	versions := reg.Versions
+	if len(versions) == 0 {
+		versions = []otilmv1alpha1.RegistrationVersion{{Version: otilmv1alpha1.ConnectorVersionV2}}
+	}
+	targets := make([]Target, 0, len(versions))
+	for _, v := range versions {
+		targets = append(targets, Target{Version: v.Version, Name: cmp.Or(v.Name, reg.Name)})
+	}
+	return targets
+}
+
+// BuildRequest creates the Request that registers target at serviceEndpoint.
+func BuildRequest(serviceEndpoint string, reg *otilmv1alpha1.RegistrationSpec, target Target) *Request {
 	return &Request{
-		Name:             reg.Name,
-		Version:          "v2",
+		Name:             target.Name,
+		Version:          string(target.Version),
 		URL:              serviceEndpoint,
 		AuthType:         string(reg.AuthType),
 		AuthAttributes:   convertAttributes(reg.AuthAttributes),

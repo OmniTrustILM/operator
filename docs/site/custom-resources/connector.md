@@ -77,20 +77,37 @@ spec:
     name: "X.509 Compliance Provider"
     platformUrl: "https://ilm.example.com/api"
     authType: none
-    customAttributes:
-      - name: description
-        content: "X.509 certificate compliance provider for policy validation"
-      - name: connectorType
-        content: "complianceProvider"
+    versions:
+      - version: v1   # this connector serves only the v1 interface; the default is v2
 ```
 
-`name`, `platformUrl`, and `authType` are all required. The operator supplies the connector's URL itself — the in-cluster Service address, `http://<name>.<namespace>.svc.cluster.local:<service.port>` — so the platform reaches the connector over the cluster network and you never write that address down. That holds when the connector runs in the platform's namespace: the connector's NetworkPolicy admits only its own namespace and the operator, so a platform in another namespace needs the extra policy described in [Network isolation](#network-isolation).
+`name`, `platformUrl`, and `authType` are all required. The operator supplies the connector's URL itself — the in-cluster Service address, `http://<name>.<namespace>.svc.cluster.local:<service.port>` — so the platform reaches the connector over the cluster network and you never write that address down. That holds when the connector runs in the platform's namespace: the connector's NetworkPolicy admits only its own namespace and the operator, so a platform in another namespace has to be admitted as described in [Network isolation](#network-isolation).
 
-Registration runs exactly once. The operator skips it while the connector is any phase other than `Running`, and skips it again on every later reconcile once `status.registration.uuid` is set, so a rolling update or a spec change never re-registers an already-known connector.
+A version that is registered keeps its name in the platform, also when you rename or remove it in the spec. Give a version you add later a name that no connector in the platform uses.
 
-A failed registration is retried only when retrying can help. A 5xx, 408 or 429 response or a network error is retryable, so the operator requeues with exponential backoff from 5 seconds up to a 5-minute ceiling. Any other 4xx response is a rejection: the request itself is wrong, the operator stops retrying, and `Degraded` stays `True` with reason `RegistrationFailed` until you fix the spec.
+Each version is registered once. The operator skips registration while the connector is any phase other than `Running` or a rollout is in progress, and skips a version on every later reconcile once its `uuid` is in the status, so a rolling update or a spec change never re-registers an already-known connector.
+
+A failed registration is retried only when retrying can help. A 5xx, 408 or 429 response, a network error, or a success answer without a connector UUID is retryable, so the operator retries after 5 seconds and doubles the delay after each failure, up to 5 minutes. `nextAttemptAt` in the status shows when the next attempt is due; a spec change is tried at once. Any other 4xx response is a rejection: the request itself is wrong, the operator stops retrying, and `Degraded` stays `True` with reason `RegistrationFailed` until you fix the spec.
 
 That condition tells you the registration failed and with which HTTP status — and deliberately nothing more. The operator never reads the platform's error body, because that body can echo request and identity material which would then flow into the connector's status, a `Warning` event, and the operator's logs. A transport failure is reported as a generic phrase for the same reason: the request URL carries the platform's address. To find out *why* the platform rejected the registration, read the platform's own logs and audit trail for the corresponding request.
+
+### Versions
+
+`versions` lists the connector interface versions to register: `v1`, `v2` or both. Leave it out for a connector that serves v2. ILM treats the two versions of a connector as two connectors and refuses a second connector with the same name, so with both versions at least one entry needs its own `name`; the other uses `registration.name`:
+
+```yaml
+spec:
+  registration:
+    name: "My Connector"
+    platformUrl: "https://ilm.example.com/api"
+    authType: none
+    versions:
+      - version: v2
+      - version: v1
+        name: "My Connector v1"
+```
+
+The versions share the URL, the authentication and the attributes. Each has its own result in `status.registration.versions`, and a rejected version does not hold up the other. Add a version later and the operator registers only that one. Remove a registered version and nothing happens in the platform: its result stays in the status, and you remove the connector there.
 
 ### The platformUrl contract
 
@@ -222,6 +239,24 @@ Zero surge costs a gap in service, so Kubernetes requires `maxUnavailable` to be
 
 The operator writes the strategy only when the custom resource names one, so deleting the field later leaves the running Deployment with the strategy it already has. Set `type: RollingUpdate` with no bounds to return to the apps/v1 default.
 
+## Labels and annotations on every object
+
+`spec.commonLabels` and `spec.commonAnnotations` go on every object the operator creates for a connector, and on its pods:
+
+```yaml
+spec:
+  commonLabels:
+    team: pki
+  commonAnnotations:
+    example.com/contact: pki-team
+```
+
+To set them for all connectors, use the operator's chart values `connectors.commonLabels` and `connectors.commonAnnotations`. With OLM, set the environment variables `CONNECTOR_COMMON_LABELS` and `CONNECTOR_COMMON_ANNOTATIONS` in the Subscription's `spec.config.env`, each a JSON object such as `{"team":"pki"}`. The operator does not start with an invalid label or annotation.
+
+When a key is set in more than one place, the first of these wins: the operator's own labels and annotations; `podLabels`, `podAnnotations` and `serviceAccount.annotations`; the connector's common ones; the ones for all connectors. On the ServiceMonitor, `metrics.serviceMonitor.labels` wins over all of them. The selectors of the Deployment and the Service never change.
+
+A change restarts the connector's pods, because it changes the pod template. A label you remove disappears from every object. An annotation you remove disappears from the pods but stays on the other objects, because the operator does not remove annotations it finds there.
+
 ## Giving every container a shared group
 
 `spec.securityContext.fsGroup` adds one group to every container's supplementary groups. The kubelet also applies it as the group owner of mounted volumes, though only for volume types and CSI drivers that support ownership management. A sidecar whose contract names a fixed uid and gid needs it:
@@ -233,6 +268,12 @@ spec:
 ```
 
 There is no default, deliberately. On OpenShift the `restricted-v2` SCC allocates `fsGroup` from the namespace's own range and rejects a value outside it, so pinning one there needs a namespace range that admits the value or a custom SCC. Leave the field out and the pod carries no `fsGroup` at all, which is what most connectors want.
+
+`runAsUser` and `runAsGroup` in the same block set the user and group the pod's containers run as, for an image that does not name a numeric user. A sidecar or init container that names its own keeps it. The OpenShift limit applies to `runAsUser` too. Root (`0`) is refused as a user.
+
+## Probes
+
+`spec.probes` replaces the default liveness, readiness and startup probe. Each takes `path`, `initialDelaySeconds`, `periodSeconds`, `failureThreshold` and `timeoutSeconds`. A probe you set replaces its default as a whole, so repeat the values you want to keep. Without `timeoutSeconds`, Kubernetes gives a probe one second to answer. A probe without a `path` is off, so `timeoutSeconds` needs one.
 
 ## Checking what the connector depends on
 
@@ -281,30 +322,26 @@ spec:
 
 The operator only ever changes or deletes the policy it created. If a NetworkPolicy of yours already carries the connector's name, the operator leaves it as it is, renders none of its own, and reports a `NetworkPolicyNotOwned` warning event; rename or delete yours to let the operator manage the connector's policy.
 
-NetworkPolicies add up, so a source the policy does not cover needs one more policy of your own, not the operator's policy turned off. These sources need one:
+Add further sources in `ingressFrom`. These need an entry:
 
 - Prometheus scraping the connector's ServiceMonitor from another namespace;
 - a platform or a proxy that runs in another namespace than the connector;
 - clients outside the cluster, when `service.type` is `NodePort` or `LoadBalancer`.
 
-For example, to let Prometheus in the `monitoring` namespace scrape `x509-compliance-provider`:
+For example, to let Prometheus in the `monitoring` namespace scrape the connector:
 
 ```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: x509-compliance-provider-allow-monitoring
 spec:
-  podSelector:
-    matchLabels:
-      otilm.com/connector: x509-compliance-provider
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
+  networkPolicy:
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
 ```
+
+An entry is a Kubernetes `NetworkPolicyPeer`: an `ipBlock`, or a `namespaceSelector`, a `podSelector` or both. A `podSelector` alone selects pods in the connector's own namespace, which is admitted anyway. The entries open only the connector's Service port.
+
+Kubernetes checks some details, such as an `except` range outside its `cidr`, only when the operator writes the policy. The operator then creates no workload, but one that already runs keeps running with the policy it had, or with none if the policy was off. The operator's log shows the error.
 
 :::note[How the operator recognizes itself]
 The policy matches the operator by its namespace and by the `app.kubernetes.io/name: ilm-operator` label that every install channel puts on the operator's pod. The operator reads its namespace from its own pod when it starts. Run outside a cluster, it has none, and the policy admits only the connector's namespace. A Helm `nameOverride` changes that label, so the policy no longer admits the operator.
@@ -318,7 +355,7 @@ Six ready-to-edit `Connector` samples ship with the operator:
 |---|---|
 | [`connector_minimal.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_minimal.yaml) | The smallest Connector that runs. |
 | [`connector_full.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_full.yaml) | Every shipped Connector field with example values. |
-| [`connector_with_registration.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_with_registration.yaml) | Self-registration with the platform. |
+| [`connector_with_registration.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_with_registration.yaml) | Self-registration of a v1 connector with the platform. |
 | [`connector_otpki.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_otpki.yaml) | **OT PKI** connector — private-registry image, pull secret, and its secret-backed login password key. |
 | [`connector_timestamp_formatting.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_timestamp_formatting.yaml) | **Timestamp formatting** connector — private-registry image and pull secret. |
 | [`connector_network_discovery.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/connector_network_discovery.yaml) | **Network discovery** provider on several replicas — old-pods-first rollout, a 30 s grace period, a PodDisruptionBudget, a writable `/tmp`, and the database URL and credentials from a Secret. |
@@ -379,12 +416,24 @@ Registration records its outcome separately, in `status.registration`:
 ```yaml
 status:
   registration:
-    uuid: 3f0b…                 # the identifier the platform assigned
-    status: waitingForApproval  # or connected, failed, offline
+    uuid: 3f0b…                 # the first version of the spec
+    status: waitingForApproval
     registeredAt: "2026-08-17T09:14:22Z"
+    versions:
+      - version: v2
+        name: My Connector
+        uuid: 3f0b…                 # the identifier the platform assigned
+        status: waitingForApproval  # or connected, failed, offline
+        registeredAt: "2026-08-17T09:14:22Z"
+        observedGeneration: 1
+      - version: v1
+        name: My Connector v1
+        status: failed
+        message: registration failed with status 409
+        observedGeneration: 1
 ```
 
-A `uuid` means the platform accepted the connector. `status` is then the platform's own view of it, and it is one of `waitingForApproval`, `connected`, `failed`, or `offline`. `failed` without a `uuid` is a 4xx rejection the operator recorded for the current generation. Only a spec change retries it (annotations don't bump the generation). The block records the outcome of registration rather than the connector's live health. Live health is what the conditions are for.
+`versions` holds one result per version; the fields above it repeat the first version of the spec. A `uuid` means the platform accepted the version. `status` is then the platform's own view of it at that moment, and it is one of `waitingForApproval`, `connected`, `failed`, or `offline`. `failed` without a `uuid` is a 4xx rejection the operator recorded for that generation. Only a spec change retries it (annotations don't bump the generation). A `message` without a `status` is a failure the operator retries. The block records the outcome of registration rather than the connector's live health. Live health is what the conditions are for.
 
 ## Removing a Connector
 

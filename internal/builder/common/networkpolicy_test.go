@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
@@ -130,4 +131,22 @@ func TestBuildNetworkPolicyPorts(t *testing.T) {
 				"the policy opens exactly the ports the Service targets")
 		})
 	}
+}
+
+func TestBuildNetworkPolicyExtraPeers(t *testing.T) {
+	peer := networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}}
+	np := BuildNetworkPolicy(Component{Name: "x509", Namespace: "ilm", Port: 8080}, testOperatorNamespace, peer)
+
+	from := np.Spec.Ingress[0].From
+	require.Len(t, from, 3)
+	assert.Equal(t, OperatorPeers(testOperatorNamespace)[0], from[1])
+	assert.Equal(t, peer, from[2])
+}
+
+func TestWorkloadNetworkPolicyPeers(t *testing.T) {
+	assert.Empty(t, WorkloadNetworkPolicyPeers(nil))
+	assert.Empty(t, WorkloadNetworkPolicyPeers(&otilmv1alpha1.WorkloadNetworkPolicySpec{}))
+
+	peers := []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}
+	assert.Equal(t, peers, WorkloadNetworkPolicyPeers(&otilmv1alpha1.WorkloadNetworkPolicySpec{IngressFrom: peers}))
 }

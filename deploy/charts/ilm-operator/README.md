@@ -103,6 +103,13 @@ The following values may be configured:
 | securityContext.runAsNonRoot           | `true`        | Run operator as non-root user             |
 | securityContext.readOnlyRootFilesystem | `true`        | Read-only root filesystem                 |
 
+### Connectors
+
+| Parameter                    | Default value | Description                                        |
+|------------------------------|---------------|----------------------------------------------------|
+| connectors.commonLabels      | `{}`          | Labels added to every object of every Connector      |
+| connectors.commonAnnotations | `{}`          | Annotations added to every object of every Connector |
+
 ### Pod Disruption Budget
 
 | Parameter                        | Default value | Description                 |

@@ -39,12 +39,22 @@ func WorkloadNetworkPolicyEnabled(np *otilmv1alpha1.WorkloadNetworkPolicySpec) b
 	return np == nil || np.Enabled == nil || *np.Enabled
 }
 
+// WorkloadNetworkPolicyPeers returns the further sources a Connector's or a Proxy's NetworkPolicy
+// admits.
+func WorkloadNetworkPolicyPeers(np *otilmv1alpha1.WorkloadNetworkPolicySpec) []networkingv1.NetworkPolicyPeer {
+	if np == nil {
+		return nil
+	}
+	return np.IngressFrom
+}
+
 // BuildNetworkPolicy renders the ingress NetworkPolicy of a component: its pods accept traffic on
-// the ports their Service targets, from pods in the same namespace and from the operator's pods.
-// Egress is not restricted.
-func BuildNetworkPolicy(c Component, operatorNamespace string) *networkingv1.NetworkPolicy {
+// the ports their Service targets, from pods in the same namespace, from the operator's pods and
+// from extra. Egress is not restricted.
+func BuildNetworkPolicy(c Component, operatorNamespace string, extra ...networkingv1.NetworkPolicyPeer) *networkingv1.NetworkPolicy {
 	// An empty podSelector without a namespaceSelector matches every pod in the policy's namespace.
 	from := append([]networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}, OperatorPeers(operatorNamespace)...)
+	from = append(from, extra...)
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: c.ResourceName(), Namespace: c.Namespace, Labels: c.Labels()},
 		Spec: networkingv1.NetworkPolicySpec{

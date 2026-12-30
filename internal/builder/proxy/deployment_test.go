@@ -313,3 +313,26 @@ func TestBuildDeploymentSidecarsInitAffinityAndSA(t *testing.T) {
 	assert.Equal(t, saName, sa.Name)
 	assert.Equal(t, "arn:aws:iam::1:role/egress", sa.Annotations["eks.amazonaws.com/role-arn"])
 }
+
+func TestBuildDeploymentProbeTimeout(t *testing.T) {
+	assert.Zero(t, BuildDeployment(newProxy(), "x").Spec.Template.Spec.Containers[0].LivenessProbe.TimeoutSeconds)
+
+	px := newProxy()
+	probe := &otilmv1alpha1.ProbeConfig{Path: "/health", TimeoutSeconds: 5}
+	px.Spec.Probes = &otilmv1alpha1.ProbeSpec{Liveness: probe, Readiness: probe, Startup: probe}
+
+	c := BuildDeployment(px, "x").Spec.Template.Spec.Containers[0]
+	for _, p := range []*corev1.Probe{c.LivenessProbe, c.ReadinessProbe, c.StartupProbe} {
+		require.NotNil(t, p)
+		assert.Equal(t, int32(5), p.TimeoutSeconds)
+	}
+}
+
+func TestBuildDeploymentRunAsUserAndGroup(t *testing.T) {
+	px := newProxy()
+	px.Spec.SecurityContext = &otilmv1alpha1.SecurityContextSpec{RunAsUser: ptr.To(int64(10001)), RunAsGroup: ptr.To(int64(0))}
+
+	podSC := BuildDeployment(px, "x").Spec.Template.Spec.SecurityContext
+	assert.Equal(t, ptr.To(int64(10001)), podSC.RunAsUser)
+	assert.Equal(t, ptr.To(int64(0)), podSC.RunAsGroup)
+}

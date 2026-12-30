@@ -64,6 +64,34 @@ spec:
                   schema is preserved opaquely (x-kubernetes-preserve-unknown-fields) to keep
                   the CRD compact; the apiserver/kubelet still validate it as a PodSpec field.
                 x-kubernetes-preserve-unknown-fields: true
+              commonAnnotations:
+                additionalProperties:
+                  type: string
+                description: |-
+                  CommonAnnotations are annotations added to every object the operator creates for this
+                  connector and to the pod template. Operator-managed annotations, podAnnotations and
+                  serviceAccount.annotations win. Removing one leaves it on the objects that already exist;
+                  the pod template drops it.
+                maxProperties: 32
+                type: object
+                x-kubernetes-validations:
+                - message: commonAnnotations has an invalid annotation key
+                  rule: self.all(k, size(k) <= 317 && k.indexOf('/') <= 253 && k.matches('^([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?([.][A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))
+              commonLabels:
+                additionalProperties:
+                  description: LabelValue is the value of a Kubernetes label.
+                  maxLength: 63
+                  pattern: ^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$
+                  type: string
+                description: |-
+                  CommonLabels are labels added to every object the operator creates for this connector and
+                  to the pod template. Operator-managed labels, podLabels and metrics.serviceMonitor.labels
+                  win; selectors are unchanged.
+                maxProperties: 32
+                type: object
+                x-kubernetes-validations:
+                - message: commonLabels has an invalid label key
+                  rule: self.all(k, size(k) <= 317 && k.indexOf('/') <= 253 && k.matches('^([a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))
               configMapRefs:
                 description: ConfigMapRefs defines references to Kubernetes configmaps.
                 items:
@@ -309,8 +337,8 @@ spec:
                 description: |-
                   NetworkPolicy controls the NetworkPolicy the operator renders for this connector. It admits
                   ingress to the connector's Service port only from pods in the connector's namespace and from
-                  the operator, which checks the connector's health. Egress is not restricted. Unset, the
-                  policy is rendered.
+                  the operator, which checks the connector's health, plus the sources in ingressFrom. Egress
+                  is not restricted. Unset, the policy is rendered.
                 properties:
                   enabled:
                     default: true
@@ -318,6 +346,150 @@ spec:
                       Enabled renders the NetworkPolicy. Unset counts as true. False removes the policy, for
                       example on a CNI that does not enforce NetworkPolicy or when you manage isolation yourself.
                     type: boolean
+                  ingressFrom:
+                    description: |-
+                      IngressFrom lists further sources admitted to the workload's ports, in addition to its own
+                      namespace and the operator. Each item names either an ipBlock alone, or a namespaceSelector
+                      and/or a podSelector.
+                    items:
+                      description: |-
+                        NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                        fields are allowed
+                      properties:
+                        ipBlock:
+                          description: |-
+                            ipBlock defines policy on a particular IPBlock. If this field is set then
+                            neither of the other fields can be.
+                          properties:
+                            cidr:
+                              description: |-
+                                cidr is a string representing the IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                              type: string
+                            except:
+                              description: |-
+                                except is a slice of CIDRs that should not be included within an IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                Except values will be rejected if they are outside the cidr range
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - cidr
+                          type: object
+                        namespaceSelector:
+                          description: |-
+                            namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                            standard label selector semantics; if present but empty, it selects all namespaces.
+
+                            If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the namespaces selected by namespaceSelector.
+                            Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        podSelector:
+                          description: |-
+                            podSelector is a label selector which selects pods. This field follows standard label
+                            selector semantics; if present but empty, it selects all pods.
+
+                            If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                            Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                      type: object
+                      x-kubernetes-validations:
+                      - message: an ingressFrom item needs either an ipBlock alone,
+                          or a namespaceSelector and/or podSelector
+                        rule: 'has(self.ipBlock) ? !has(self.namespaceSelector) &&
+                          !has(self.podSelector) : has(self.namespaceSelector) ||
+                          has(self.podSelector)'
+                    type: array
                 type: object
               nodeSelector:
                 additionalProperties:
@@ -364,7 +536,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   readiness:
                     description: Readiness defines the readiness probe configuration.
                     properties:
@@ -386,7 +570,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   startup:
                     description: Startup defines the startup probe configuration.
                     properties:
@@ -408,7 +604,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                 type: object
               registration:
                 description: Registration defines the platform registration configuration.
@@ -471,11 +679,46 @@ spec:
                       platform served under an additional path prefix carries that here too, e.g.
                       https://gateway.example.com/ilm/api. A trailing slash is tolerated.
                     type: string
+                  versions:
+                    description: |-
+                      Versions lists the connector interface versions to register. Unset, v2 is registered under
+                      name. A version that has a uuid in status is never registered again.
+                    items:
+                      description: RegistrationVersion is one connector interface
+                        version to register.
+                      properties:
+                        name:
+                          description: |-
+                            Name is the name this version registers under. Unset, registration.name. The platform
+                            refuses two connectors with the same name, so two versions need two names.
+                          minLength: 1
+                          type: string
+                        version:
+                          description: Version is the connector interface version.
+                          enum:
+                          - v1
+                          - v2
+                          type: string
+                      required:
+                      - version
+                      type: object
+                    maxItems: 2
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - version
+                    x-kubernetes-list-type: map
                 required:
                 - authType
                 - name
                 - platformUrl
                 type: object
+                x-kubernetes-validations:
+                - message: 'two versions need two different names: set registration.versions[].name
+                    (unset, it is registration.name)'
+                  rule: '!has(self.versions) || size(self.versions) < 2 || (has(self.versions[0].name)
+                    ? self.versions[0].name : self.name) != (has(self.versions[1].name)
+                    ? self.versions[1].name : self.name)'
               replicas:
                 default: 1
                 description: Replicas is the number of desired replicas.
@@ -605,11 +848,28 @@ spec:
                     description: ReadOnlyRootFilesystem indicates that the container
                       has a read-only root filesystem.
                     type: boolean
+                  runAsGroup:
+                    description: |-
+                      RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                      no default.
+                    format: int64
+                    maximum: 2147483647
+                    minimum: 0
+                    type: integer
                   runAsNonRoot:
                     default: true
                     description: RunAsNonRoot indicates that the container must run
                       as a non-root user.
                     type: boolean
+                  runAsUser:
+                    description: |-
+                      RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                      OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                      rejects a value outside it.
+                    format: int64
+                    maximum: 2147483647
+                    minimum: 1
+                    type: integer
                 type: object
               service:
                 description: Service defines the service configuration.
@@ -903,6 +1163,62 @@ spec:
                   uuid:
                     description: UUID is the unique identifier assigned by the platform.
                     type: string
+                  versions:
+                    description: |-
+                      Versions holds the result of each version. A registered version stays listed after it is
+                      removed from the spec: the operator never deregisters.
+                    items:
+                      description: RegistrationVersionStatus is the result of registering
+                        one connector interface version.
+                      properties:
+                        failedAttempts:
+                          description: FailedAttempts counts the attempts of this
+                            generation that failed and are to be retried.
+                          format: int32
+                          type: integer
+                        message:
+                          description: Message says why the last attempt failed.
+                          type: string
+                        name:
+                          description: Name is the name the version was registered,
+                            or last tried, under.
+                          type: string
+                        nextAttemptAt:
+                          description: NextAttemptAt is the earliest time of the next
+                            attempt.
+                          format: date-time
+                          type: string
+                        observedGeneration:
+                          description: ObservedGeneration is the generation the result
+                            belongs to.
+                          format: int64
+                          type: integer
+                        registeredAt:
+                          description: RegisteredAt is the timestamp when the version
+                            was registered.
+                          format: date-time
+                          type: string
+                        status:
+                          description: Status is the registration status. Unset while
+                            a failed attempt is still to be retried.
+                          type: string
+                        uuid:
+                          description: UUID is the unique identifier assigned by the
+                            platform.
+                          type: string
+                        version:
+                          description: Version is the connector interface version.
+                          enum:
+                          - v1
+                          - v2
+                          type: string
+                      required:
+                      - version
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - version
+                    x-kubernetes-list-type: map
                 type: object
               replicas:
                 description: Replicas is the total number of replicas.
@@ -1407,7 +1723,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -1429,7 +1757,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -1451,7 +1791,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -1596,11 +1948,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -2087,7 +2456,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -2109,7 +2490,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -2131,7 +2524,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -2276,11 +2681,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -3168,7 +3590,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -3190,7 +3624,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -3212,7 +3658,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -3357,11 +3815,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -5553,7 +6028,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -5575,7 +6062,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -5597,7 +6096,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -5742,11 +6253,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -6282,7 +6810,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -6304,7 +6844,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -6326,7 +6878,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -6471,11 +7035,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -7327,7 +7908,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -7349,7 +7942,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -7371,7 +7976,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -7516,11 +8133,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -8394,7 +9028,19 @@ spec:
                                   to perform the probe.
                                 format: int32
                                 type: integer
+                              timeoutSeconds:
+                                description: |-
+                                  TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                                  of 1 second applies.
+                                format: int32
+                                minimum: 1
+                                type: integer
                             type: object
+                            x-kubernetes-validations:
+                            - message: 'timeoutSeconds needs a path: a probe without
+                                a path is disabled'
+                              rule: '!has(self.timeoutSeconds) || (has(self.path)
+                                && size(self.path) > 0)'
                           readiness:
                             description: Readiness defines the readiness probe configuration.
                             properties:
@@ -8417,7 +9063,19 @@ spec:
                                   to perform the probe.
                                 format: int32
                                 type: integer
+                              timeoutSeconds:
+                                description: |-
+                                  TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                                  of 1 second applies.
+                                format: int32
+                                minimum: 1
+                                type: integer
                             type: object
+                            x-kubernetes-validations:
+                            - message: 'timeoutSeconds needs a path: a probe without
+                                a path is disabled'
+                              rule: '!has(self.timeoutSeconds) || (has(self.path)
+                                && size(self.path) > 0)'
                           startup:
                             description: Startup defines the startup probe configuration.
                             properties:
@@ -8440,7 +9098,19 @@ spec:
                                   to perform the probe.
                                 format: int32
                                 type: integer
+                              timeoutSeconds:
+                                description: |-
+                                  TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                                  of 1 second applies.
+                                format: int32
+                                minimum: 1
+                                type: integer
                             type: object
+                            x-kubernetes-validations:
+                            - message: 'timeoutSeconds needs a path: a probe without
+                                a path is disabled'
+                              rule: '!has(self.timeoutSeconds) || (has(self.path)
+                                && size(self.path) > 0)'
                         type: object
                       provisionerCredentials:
                         description: |-
@@ -8705,11 +9375,28 @@ spec:
                             description: ReadOnlyRootFilesystem indicates that the
                               container has a read-only root filesystem.
                             type: boolean
+                          runAsGroup:
+                            description: |-
+                              RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                              no default.
+                            format: int64
+                            maximum: 2147483647
+                            minimum: 0
+                            type: integer
                           runAsNonRoot:
                             default: true
                             description: RunAsNonRoot indicates that the container
                               must run as a non-root user.
                             type: boolean
+                          runAsUser:
+                            description: |-
+                              RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                              OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                              rejects a value outside it.
+                            format: int64
+                            maximum: 2147483647
+                            minimum: 1
+                            type: integer
                         type: object
                       service:
                         description: |-
@@ -9371,7 +10058,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -9393,7 +10092,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -9415,7 +10126,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -9560,11 +10283,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -10046,7 +10786,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       readiness:
                         description: Readiness defines the readiness probe configuration.
                         properties:
@@ -10068,7 +10820,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                       startup:
                         description: Startup defines the startup probe configuration.
                         properties:
@@ -10090,7 +10854,19 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'timeoutSeconds needs a path: a probe without a
+                            path is disabled'
+                          rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                            > 0)'
                     type: object
                   replicas:
                     description: |-
@@ -10235,11 +11011,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -11045,8 +11838,8 @@ spec:
                 description: |-
                   NetworkPolicy controls the NetworkPolicy the operator renders for this proxy. It admits
                   ingress to the proxy's http and api ports only from pods in the proxy's namespace and from
-                  the operator. Egress, including the connection to the broker, is not restricted. Unset, the
-                  policy is rendered.
+                  the operator, plus the sources in ingressFrom. Egress, including the connection to the
+                  broker, is not restricted. Unset, the policy is rendered.
                 properties:
                   enabled:
                     default: true
@@ -11054,6 +11847,150 @@ spec:
                       Enabled renders the NetworkPolicy. Unset counts as true. False removes the policy, for
                       example on a CNI that does not enforce NetworkPolicy or when you manage isolation yourself.
                     type: boolean
+                  ingressFrom:
+                    description: |-
+                      IngressFrom lists further sources admitted to the workload's ports, in addition to its own
+                      namespace and the operator. Each item names either an ipBlock alone, or a namespaceSelector
+                      and/or a podSelector.
+                    items:
+                      description: |-
+                        NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                        fields are allowed
+                      properties:
+                        ipBlock:
+                          description: |-
+                            ipBlock defines policy on a particular IPBlock. If this field is set then
+                            neither of the other fields can be.
+                          properties:
+                            cidr:
+                              description: |-
+                                cidr is a string representing the IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                              type: string
+                            except:
+                              description: |-
+                                except is a slice of CIDRs that should not be included within an IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                Except values will be rejected if they are outside the cidr range
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - cidr
+                          type: object
+                        namespaceSelector:
+                          description: |-
+                            namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                            standard label selector semantics; if present but empty, it selects all namespaces.
+
+                            If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the namespaces selected by namespaceSelector.
+                            Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        podSelector:
+                          description: |-
+                            podSelector is a label selector which selects pods. This field follows standard label
+                            selector semantics; if present but empty, it selects all pods.
+
+                            If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                            Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                      type: object
+                      x-kubernetes-validations:
+                      - message: an ingressFrom item needs either an ipBlock alone,
+                          or a namespaceSelector and/or podSelector
+                        rule: 'has(self.ipBlock) ? !has(self.namespaceSelector) &&
+                          !has(self.podSelector) : has(self.namespaceSelector) ||
+                          has(self.podSelector)'
+                    type: array
                 type: object
               nodeSelector:
                 additionalProperties:
@@ -11129,7 +12066,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   readiness:
                     description: Readiness defines the readiness probe configuration.
                     properties:
@@ -11151,7 +12100,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   startup:
                     description: Startup defines the startup probe configuration.
                     properties:
@@ -11173,7 +12134,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                 type: object
               replicas:
                 default: 1
@@ -11292,7 +12265,7 @@ spec:
               securityContext:
                 description: |-
                   SecurityContext tunes the per-workload runtime decisions of the pod and container
-                  security context (readOnlyRootFilesystem, fsGroup). The SCC-critical fields
+                  security context (readOnlyRootFilesystem, fsGroup, runAsUser, runAsGroup). The SCC-critical fields
                   (runAsNonRoot, no privilege escalation, dropped capabilities, seccomp) are
                   hardened by the shared builders and cannot be weakened from the CR.
                 properties:
@@ -11312,11 +12285,28 @@ spec:
                     description: ReadOnlyRootFilesystem indicates that the container
                       has a read-only root filesystem.
                     type: boolean
+                  runAsGroup:
+                    description: |-
+                      RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                      no default.
+                    format: int64
+                    maximum: 2147483647
+                    minimum: 0
+                    type: integer
                   runAsNonRoot:
                     default: true
                     description: RunAsNonRoot indicates that the container must run
                       as a non-root user.
                     type: boolean
+                  runAsUser:
+                    description: |-
+                      RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                      OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                      rejects a value outside it.
+                    format: int64
+                    maximum: 2147483647
+                    minimum: 1
+                    type: integer
                 type: object
               serviceAccount:
                 description: |-

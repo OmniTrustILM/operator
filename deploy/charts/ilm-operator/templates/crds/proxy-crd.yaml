@@ -255,8 +255,8 @@ spec:
                 description: |-
                   NetworkPolicy controls the NetworkPolicy the operator renders for this proxy. It admits
                   ingress to the proxy's http and api ports only from pods in the proxy's namespace and from
-                  the operator. Egress, including the connection to the broker, is not restricted. Unset, the
-                  policy is rendered.
+                  the operator, plus the sources in ingressFrom. Egress, including the connection to the
+                  broker, is not restricted. Unset, the policy is rendered.
                 properties:
                   enabled:
                     default: true
@@ -264,6 +264,150 @@ spec:
                       Enabled renders the NetworkPolicy. Unset counts as true. False removes the policy, for
                       example on a CNI that does not enforce NetworkPolicy or when you manage isolation yourself.
                     type: boolean
+                  ingressFrom:
+                    description: |-
+                      IngressFrom lists further sources admitted to the workload's ports, in addition to its own
+                      namespace and the operator. Each item names either an ipBlock alone, or a namespaceSelector
+                      and/or a podSelector.
+                    items:
+                      description: |-
+                        NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                        fields are allowed
+                      properties:
+                        ipBlock:
+                          description: |-
+                            ipBlock defines policy on a particular IPBlock. If this field is set then
+                            neither of the other fields can be.
+                          properties:
+                            cidr:
+                              description: |-
+                                cidr is a string representing the IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                              type: string
+                            except:
+                              description: |-
+                                except is a slice of CIDRs that should not be included within an IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                Except values will be rejected if they are outside the cidr range
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - cidr
+                          type: object
+                        namespaceSelector:
+                          description: |-
+                            namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                            standard label selector semantics; if present but empty, it selects all namespaces.
+
+                            If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the namespaces selected by namespaceSelector.
+                            Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        podSelector:
+                          description: |-
+                            podSelector is a label selector which selects pods. This field follows standard label
+                            selector semantics; if present but empty, it selects all pods.
+
+                            If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                            Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                      type: object
+                      x-kubernetes-validations:
+                      - message: an ingressFrom item needs either an ipBlock alone,
+                          or a namespaceSelector and/or podSelector
+                        rule: 'has(self.ipBlock) ? !has(self.namespaceSelector) &&
+                          !has(self.podSelector) : has(self.namespaceSelector) ||
+                          has(self.podSelector)'
+                    type: array
                 type: object
               nodeSelector:
                 additionalProperties:
@@ -339,7 +483,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   readiness:
                     description: Readiness defines the readiness probe configuration.
                     properties:
@@ -361,7 +517,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                   startup:
                     description: Startup defines the startup probe configuration.
                     properties:
@@ -383,7 +551,19 @@ spec:
                           the probe.
                         format: int32
                         type: integer
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                          of 1 second applies.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'timeoutSeconds needs a path: a probe without a path
+                        is disabled'
+                      rule: '!has(self.timeoutSeconds) || (has(self.path) && size(self.path)
+                        > 0)'
                 type: object
               replicas:
                 default: 1
@@ -502,7 +682,7 @@ spec:
               securityContext:
                 description: |-
                   SecurityContext tunes the per-workload runtime decisions of the pod and container
-                  security context (readOnlyRootFilesystem, fsGroup). The SCC-critical fields
+                  security context (readOnlyRootFilesystem, fsGroup, runAsUser, runAsGroup). The SCC-critical fields
                   (runAsNonRoot, no privilege escalation, dropped capabilities, seccomp) are
                   hardened by the shared builders and cannot be weakened from the CR.
                 properties:
@@ -522,11 +702,28 @@ spec:
                     description: ReadOnlyRootFilesystem indicates that the container
                       has a read-only root filesystem.
                     type: boolean
+                  runAsGroup:
+                    description: |-
+                      RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                      no default.
+                    format: int64
+                    maximum: 2147483647
+                    minimum: 0
+                    type: integer
                   runAsNonRoot:
                     default: true
                     description: RunAsNonRoot indicates that the container must run
                       as a non-root user.
                     type: boolean
+                  runAsUser:
+                    description: |-
+                      RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                      OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                      rejects a value outside it.
+                    format: int64
+                    maximum: 2147483647
+                    minimum: 1
+                    type: integer
                 type: object
               serviceAccount:
                 description: |-

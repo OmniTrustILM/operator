@@ -195,6 +195,8 @@ spec:
     authType: none                 # none, basic, certificate, apiKey, jwt
     authAttributes: []             # Required if authType != none
     customAttributes: []
+    versions:                      # v1, v2 or both; unset registers v2
+      - version: v2
 ```
 
 ### Status
@@ -288,7 +290,7 @@ Each Kubernetes resource type has a dedicated builder function in `internal/buil
    - All replicas ready → phase = `Running`, `Available` = True
    - Rolling update in progress → phase = `Updating`, `Progressing` = True
    - Pods failing → phase = `Failed`, `Degraded` = True
-7. **Registration** — if connector is healthy AND `spec.registration` is configured AND not yet registered: call `POST /v2/connector/register` on platform Core API. Store returned UUID and status.
+7. **Registration** — if connector is healthy AND `spec.registration` is configured AND not yet registered: call `POST /v2/connector/register` on platform Core API. Store returned UUID and status. Each version in `spec.registration.versions` is registered on its own.
 8. **Update CR status** (phase, conditions, endpoint, currentImage, configChecksum, registration).
 9. **Emit Kubernetes event** (Deployed, Updated, Degraded, Recovered, Registered, etc.).
 10. **Return** — no requeue unless waiting for rollout or registration retry.
@@ -312,8 +314,8 @@ Isolated in `internal/platform/` package:
 - `registration.go` — builds and sends `POST /v2/connector/register` request
 
 Registration request fields (from ILM Core API):
-- `name` — from `spec.registration.name`
-- `version` — `v2` (hardcoded, all NG connectors)
+- `name` — from `spec.registration.versions[].name`, or `spec.registration.name`
+- `version` — from `spec.registration.versions[].version`; `v2` when the list is unset
 - `url` — computed from the Service endpoint (`http://<name>.<namespace>.svc.cluster.local:<port>`)
 - `authType` — from `spec.registration.authType`
 - `authAttributes` — from `spec.registration.authAttributes`

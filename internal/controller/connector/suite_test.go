@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	connbuilder "github.com/OmniTrustILM/operator/internal/builder/connector"
 	"github.com/OmniTrustILM/operator/internal/controller/internal/testenv"
 )
 
@@ -77,8 +78,13 @@ var _ = BeforeSuite(func() {
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
 		Recorder:          mgr.GetEventRecorderFor("connector-controller"), //nolint:staticcheck
+		APIReader:         mgr.GetAPIReader(),
 		HealthClient:      connectors.client(),
 		OperatorNamespace: testOperatorNamespace,
+		CommonMetadata: connbuilder.CommonMetadata{
+			Labels:      map[string]string{testGlobalKey: testCommonValue},
+			Annotations: map[string]string{testGlobalKey: testCommonValue},
+		},
 	}).SetupWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 

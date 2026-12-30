@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
@@ -51,4 +53,15 @@ func TestBuildNetworkPolicyNilWhenDisabled(t *testing.T) {
 
 	px.Spec.NetworkPolicy = &otilmv1alpha1.WorkloadNetworkPolicySpec{}
 	assert.NotNil(t, BuildNetworkPolicy(px, testOperatorNamespace), "a block without enabled renders the policy")
+}
+
+func TestBuildNetworkPolicyIngressFrom(t *testing.T) {
+	px := newProxy()
+	defaults := BuildNetworkPolicy(px, testOperatorNamespace).Spec.Ingress[0].From
+
+	peer := networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{}}
+	px.Spec.NetworkPolicy = &otilmv1alpha1.WorkloadNetworkPolicySpec{IngressFrom: []networkingv1.NetworkPolicyPeer{peer}}
+
+	from := BuildNetworkPolicy(px, testOperatorNamespace).Spec.Ingress[0].From
+	assert.Equal(t, append(defaults, peer), from)
 }

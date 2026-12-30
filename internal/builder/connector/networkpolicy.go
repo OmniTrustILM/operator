@@ -20,5 +20,5 @@ func BuildNetworkPolicy(conn *otilmv1alpha1.Connector, operatorNamespace string)
 	if !common.WorkloadNetworkPolicyEnabled(conn.Spec.NetworkPolicy) {
 		return nil
 	}
-	return common.BuildNetworkPolicy(component(conn, ""), operatorNamespace)
+	return common.BuildNetworkPolicy(component(conn, ""), operatorNamespace, common.WorkloadNetworkPolicyPeers(conn.Spec.NetworkPolicy)...)
 }

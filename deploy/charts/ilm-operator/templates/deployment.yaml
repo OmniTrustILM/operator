@@ -1,3 +1,14 @@
+{{- range $name := list "commonLabels" "commonAnnotations" }}
+{{- $entries := index ($.Values.connectors | default dict) $name }}
+{{- if not (or (kindIs "invalid" $entries) (kindIs "map" $entries)) }}
+{{- fail (printf "connectors.%s must be a map of strings" $name) }}
+{{- end }}
+{{- range $key, $value := $entries }}
+{{- if not (kindIs "string" $value) }}
+{{- fail (printf "connectors.%s.%s must be a string: quote the value or use --set-string" $name $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -40,6 +51,18 @@ spec:
             {{- if .Values.leaderElection.enabled }}
             - --leader-elect
             {{- end }}
+          {{- if or (.Values.connectors).commonLabels (.Values.connectors).commonAnnotations }}
+          {{- /* Kubernetes expands $(NAME) in a value; $$ stands for a plain $. */}}
+          env:
+            {{- with (.Values.connectors).commonLabels }}
+            - name: CONNECTOR_COMMON_LABELS
+              value: {{ toJson . | replace "$" "$$" | quote }}
+            {{- end }}
+            {{- with (.Values.connectors).commonAnnotations }}
+            - name: CONNECTOR_COMMON_ANNOTATIONS
+              value: {{ toJson . | replace "$" "$$" | quote }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: health
               containerPort: 8081

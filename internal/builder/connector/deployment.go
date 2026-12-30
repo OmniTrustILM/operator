@@ -134,6 +134,8 @@ func component(conn *otilmv1alpha1.Connector, configChecksum string) common.Comp
 	c.Strategy = common.BuildDeploymentStrategy(conn.Spec.Strategy)
 	if conn.Spec.SecurityContext != nil {
 		c.FSGroup = conn.Spec.SecurityContext.FSGroup
+		c.RunAsUser = conn.Spec.SecurityContext.RunAsUser
+		c.RunAsGroup = conn.Spec.SecurityContext.RunAsGroup
 	}
 	c.InitContainers = conn.Spec.InitContainers
 	c.Sidecars = conn.Spec.Sidecars
@@ -189,6 +191,7 @@ func buildProbe(conn *otilmv1alpha1.Connector, pt probeType, port int32) *corev1
 		InitialDelaySeconds: cfg.InitialDelaySeconds,
 		PeriodSeconds:       cfg.PeriodSeconds,
 		FailureThreshold:    cfg.FailureThreshold,
+		TimeoutSeconds:      cfg.TimeoutSeconds,
 	}
 }
 

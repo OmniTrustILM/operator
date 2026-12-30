@@ -735,3 +735,31 @@ func TestBuildDeploymentStrategy(t *testing.T) {
 		assert.Equal(t, intstr.FromInt32(1), *dep.Spec.Strategy.RollingUpdate.MaxUnavailable)
 	})
 }
+
+func TestBuildDeploymentProbeTimeout(t *testing.T) {
+	c := connector.BuildDeployment(newTestConnector(), testChecksum).Spec.Template.Spec.Containers[0]
+	assert.Zero(t, c.LivenessProbe.TimeoutSeconds, "unset leaves the Kubernetes default")
+
+	conn := newTestConnector()
+	probe := &otilmv1alpha1.ProbeConfig{Path: "/health", TimeoutSeconds: 5}
+	conn.Spec.Probes = &otilmv1alpha1.ProbeSpec{Liveness: probe, Readiness: probe, Startup: probe}
+
+	c = connector.BuildDeployment(conn, testChecksum).Spec.Template.Spec.Containers[0]
+	for _, p := range []*corev1.Probe{c.LivenessProbe, c.ReadinessProbe, c.StartupProbe} {
+		require.NotNil(t, p)
+		assert.Equal(t, int32(5), p.TimeoutSeconds)
+	}
+}
+
+func TestBuildDeploymentRunAsUserAndGroup(t *testing.T) {
+	podSC := connector.BuildDeployment(newTestConnector(), testChecksum).Spec.Template.Spec.SecurityContext
+	assert.Nil(t, podSC.RunAsUser)
+	assert.Nil(t, podSC.RunAsGroup)
+
+	conn := newTestConnector()
+	conn.Spec.SecurityContext = &otilmv1alpha1.SecurityContextSpec{RunAsUser: ptr.To(int64(10001)), RunAsGroup: ptr.To(int64(0))}
+
+	podSC = connector.BuildDeployment(conn, testChecksum).Spec.Template.Spec.SecurityContext
+	assert.Equal(t, ptr.To(int64(10001)), podSC.RunAsUser)
+	assert.Equal(t, ptr.To(int64(0)), podSC.RunAsGroup)
+}

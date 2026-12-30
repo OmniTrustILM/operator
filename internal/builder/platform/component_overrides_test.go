@@ -644,3 +644,24 @@ func TestSchedulerFullOverrideSurface(t *testing.T) {
 	_, ok = envValue(c.Env, bom.Wiring().DatabaseURLEnv)
 	assert.True(t, ok, "operator-derived wiring is preserved under overrides")
 }
+
+func TestComponentSpecProbeTimeout(t *testing.T) {
+	p := basePlatform()
+	probe := &otilmv1alpha1.ProbeConfig{Path: "/custom", TimeoutSeconds: 5}
+	p.Spec.Scheduler.Probes = &otilmv1alpha1.ProbeSpec{Liveness: probe, Readiness: probe, Startup: probe}
+
+	c := ResolveScheduler(p)
+	for _, pr := range []*corev1.Probe{c.Probes.Liveness, c.Probes.Readiness, c.Probes.Startup} {
+		require.NotNil(t, pr)
+		assert.Equal(t, int32(5), pr.TimeoutSeconds)
+	}
+}
+
+func TestComponentSpecRunAsUserAndGroupReachThePod(t *testing.T) {
+	p := basePlatform()
+	p.Spec.Core.SecurityContext = &otilmv1alpha1.SecurityContextSpec{RunAsUser: ptr.To(int64(10001)), RunAsGroup: ptr.To(int64(0))}
+
+	podSC := common.BuildDeployment(ResolveCore(p)).Spec.Template.Spec.SecurityContext
+	assert.Equal(t, ptr.To(int64(10001)), podSC.RunAsUser)
+	assert.Equal(t, ptr.To(int64(0)), podSC.RunAsGroup)
+}

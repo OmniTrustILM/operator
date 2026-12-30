@@ -31,6 +31,7 @@ import (
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 
 	otilmcomv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	connbuilder "github.com/OmniTrustILM/operator/internal/builder/connector"
 	"github.com/OmniTrustILM/operator/internal/controller/connector"
 	"github.com/OmniTrustILM/operator/internal/controller/platform"
 	proxyctrl "github.com/OmniTrustILM/operator/internal/controller/proxy"
@@ -197,6 +198,13 @@ func main() {
 	operatorNamespace := incluster.Namespace()
 	setupLog.Info("operator namespace", "namespace", operatorNamespace)
 
+	commonMetadata, err := connbuilder.CommonMetadataFromEnv(os.Getenv)
+	if err != nil {
+		setupLog.Error(err, "invalid operator setting")
+		os.Exit(1)
+	}
+	setupLog.Info("common connector metadata", "labels", len(commonMetadata.Labels), "annotations", len(commonMetadata.Annotations))
+
 	tlsOpts := buildTLSOpts(cfg.enableHTTP2)
 
 	webhookCertWatcher, err := setupCertWatcher(cfg.webhookCertPath, cfg.webhookCertName, cfg.webhookCertKey, "webhook")
@@ -229,9 +237,11 @@ func main() {
 
 	if err := (&connector.Reconciler{
 		Client:            mgr.GetClient(),
+		APIReader:         mgr.GetAPIReader(),
 		Scheme:            mgr.GetScheme(),
 		Recorder:          mgr.GetEventRecorderFor(recorderName), //nolint:staticcheck // the controller-runtime record.EventRecorder API is intentionally retained (the newer events.EventRecorder is not adopted)
 		OperatorNamespace: operatorNamespace,
+		CommonMetadata:    commonMetadata,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, errCreateController, "controller", "Connector")
 		os.Exit(1)

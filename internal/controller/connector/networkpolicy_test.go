@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2" //nolint:revive // dot import is standard Ginkgo pattern
 	. "github.com/onsi/gomega"    //nolint:revive // dot import is standard Gomega pattern
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -182,6 +183,24 @@ var _ = Describe("Connector NetworkPolicy", func() {
 		var np networkingv1.NetworkPolicy
 		Expect(k8sClient.Get(ctx, key, &np)).To(Succeed(), "the user's policy must survive the reconcile")
 		Expect(np.OwnerReferences).To(BeEmpty())
+	})
+
+	It("creates no workload while the policy is refused", func() {
+		ns := createTestNamespace("test-netpol-refused")
+		obj := newConnector("netpol-refused", ns)
+		// The apiserver refuses an exception outside the block; admission of the resource does not see it.
+		obj.Spec.NetworkPolicy = &otilmv1alpha1.WorkloadNetworkPolicySpec{IngressFrom: []networkingv1.NetworkPolicyPeer{{
+			IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8", Except: []string{"192.168.0.0/16"}},
+		}}}
+		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+
+		key := client.ObjectKeyFromObject(obj)
+		var sa corev1.ServiceAccount
+		Eventually(func() error { return k8sClient.Get(ctx, key, &sa) }, timeout, interval).Should(Succeed())
+		var dep appsv1.Deployment
+		Consistently(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, key, &dep))
+		}, "2s", interval).Should(BeTrue())
 	})
 
 	It("stores an empty networkPolicy block as enabled", func() {

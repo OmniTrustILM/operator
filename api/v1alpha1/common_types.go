@@ -13,6 +13,7 @@ package v1alpha1
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
@@ -288,9 +289,25 @@ type SecurityContextSpec struct {
 	// +kubebuilder:validation:Maximum=2147483647
 	// +optional
 	FSGroup *int64 `json:"fsGroup,omitempty"`
+
+	// RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+	// OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+	// rejects a value outside it.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=2147483647
+	// +optional
+	RunAsUser *int64 `json:"runAsUser,omitempty"`
+
+	// RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+	// no default.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=2147483647
+	// +optional
+	RunAsGroup *int64 `json:"runAsGroup,omitempty"`
 }
 
 // ProbeConfig defines the configuration for a single probe.
+// +kubebuilder:validation:XValidation:rule="!has(self.timeoutSeconds) || (has(self.path) && size(self.path) > 0)",message="timeoutSeconds needs a path: a probe without a path is disabled"
 type ProbeConfig struct {
 	// Path is the HTTP path to probe.
 	// +optional
@@ -307,6 +324,12 @@ type ProbeConfig struct {
 	// FailureThreshold is the number of consecutive failures before the probe is considered failed.
 	// +optional
 	FailureThreshold int32 `json:"failureThreshold,omitempty"`
+
+	// TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+	// of 1 second applies.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
 }
 
 // ProbeSpec defines the probe configuration for the workload.
@@ -467,7 +490,7 @@ type ServiceAccountSpec struct {
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
-// WorkloadNetworkPolicySpec switches the NetworkPolicy the operator renders for a Connector or a
+// WorkloadNetworkPolicySpec controls the NetworkPolicy the operator renders for a Connector or a
 // Proxy.
 type WorkloadNetworkPolicySpec struct {
 	// Enabled renders the NetworkPolicy. Unset counts as true. False removes the policy, for
@@ -475,6 +498,13 @@ type WorkloadNetworkPolicySpec struct {
 	// +kubebuilder:default=true
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
+
+	// IngressFrom lists further sources admitted to the workload's ports, in addition to its own
+	// namespace and the operator. Each item names either an ipBlock alone, or a namespaceSelector
+	// and/or a podSelector.
+	// +kubebuilder:validation:items:XValidation:rule="has(self.ipBlock) ? !has(self.namespaceSelector) && !has(self.podSelector) : has(self.namespaceSelector) || has(self.podSelector)",message="an ingressFrom item needs either an ipBlock alone, or a namespaceSelector and/or podSelector"
+	// +optional
+	IngressFrom []networkingv1.NetworkPolicyPeer `json:"ingressFrom,omitempty"`
 }
 
 // WorkloadKind selects the apps/v1 workload kind the operator renders for a component.

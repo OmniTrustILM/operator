@@ -112,6 +112,8 @@ func component(px *otilmv1alpha1.Proxy, configChecksum string) common.Component 
 	}
 	if px.Spec.SecurityContext != nil {
 		c.FSGroup = px.Spec.SecurityContext.FSGroup
+		c.RunAsUser = px.Spec.SecurityContext.RunAsUser
+		c.RunAsGroup = px.Spec.SecurityContext.RunAsGroup
 	}
 	c.InitContainers = px.Spec.InitContainers
 	c.Sidecars = px.Spec.Sidecars
@@ -224,6 +226,7 @@ func buildProbe(px *otilmv1alpha1.Proxy, pt probeType) *corev1.Probe {
 		InitialDelaySeconds: cfg.InitialDelaySeconds,
 		PeriodSeconds:       cfg.PeriodSeconds,
 		FailureThreshold:    cfg.FailureThreshold,
+		TimeoutSeconds:      cfg.TimeoutSeconds,
 	}
 }
 
