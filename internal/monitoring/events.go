@@ -16,6 +16,8 @@ const (
 	ReasonRecovered          = "Recovered"
 	ReasonRegistered         = "Registered"
 	ReasonRegistrationFailed = "RegistrationFailed"
+	ReasonRemoved            = "RemovedFromPlatform"
+	ReasonRemovalFailed      = "PlatformRemovalFailed"
 	ReasonConfigChanged      = "ConfigChanged"
 	ReasonMissingSecret      = "MissingSecret"
 	ReasonMissingConfigMap   = "MissingConfigMap"

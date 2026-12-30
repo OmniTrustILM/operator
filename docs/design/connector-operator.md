@@ -37,7 +37,6 @@ installation and lifecycle management directly from the ILM platform UI.
 ### Future Work
 - Multi-cluster / remote deployment (proxy integration)
 - ILM Core changes for CR creation
-- Connector deregistration on CR deletion
 - Level IV alert rules, dashboards, and runbooks (foundation only)
 
 ## CRD Design
@@ -284,7 +283,7 @@ Each Kubernetes resource type has a dedicated builder function in `internal/buil
 ### Reconciliation Flow
 
 1. **Fetch** Connector CR. If not found, return (deleted — owner references cascade cleanup).
-2. **Finalizer** — add if missing. If CR is being deleted, run finalizer logic (emit deletion event, clean up any operator-managed state), remove finalizer, return. The finalizer ensures graceful cleanup and provides an extension point for future cleanup needs (e.g., deregistration). Child resources are cleaned up automatically via owner references.
+2. **Finalizer** — add if missing. If CR is being deleted, run finalizer logic (remove the connector from the platform when `registration.removeOnDelete` is set, emit deletion event), remove finalizer, return. A removal that fails never holds the deletion for more than two minutes. Child resources are cleaned up automatically via owner references.
 3. **Set phase** = `Deploying`, condition `Progressing` = True.
 4. **Compute checksums** of all referenced Secrets and ConfigMaps. If any referenced Secret/ConfigMap is missing, set `Degraded` condition, requeue.
 5. **Reconcile child resources** (create if missing, update if drifted from desired state):

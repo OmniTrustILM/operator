@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
@@ -111,6 +112,9 @@ type Reconciler struct {
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+//
+// The right to create tokens covers the operator's own ServiceAccount only. A marker cannot express
+// that, so config/rbac/token_request_role.yaml holds it.
 
 // Reconcile implements the 10-step reconciliation loop for Connector resources.
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -128,9 +132,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	// ---------- Step 2: Finalizer management ----------
-	done, err := r.handleFinalizer(ctx, req, conn)
-	if done || err != nil {
-		return ctrl.Result{}, err
+	result, err := r.handleFinalizer(ctx, req, conn)
+	if result != nil || err != nil {
+		return ptr.Deref(result, ctrl.Result{}), err
 	}
 
 	// ---------- Step 3: Set phase Deploying / Progressing ----------
@@ -231,40 +235,51 @@ func (r *Reconciler) fetchConnector(ctx context.Context, req ctrl.Request) (*oti
 	return &conn, nil
 }
 
-// handleFinalizer manages adding/removing the finalizer. Returns done=true when
-// the Connector is being deleted and no further reconciliation is needed.
-func (r *Reconciler) handleFinalizer(ctx context.Context, req ctrl.Request, conn *otilmv1alpha1.Connector) (bool, error) {
+// handleFinalizer manages adding/removing the finalizer. Returns a result when the Connector is
+// being deleted and no further reconciliation is needed.
+func (r *Reconciler) handleFinalizer(ctx context.Context, req ctrl.Request, conn *otilmv1alpha1.Connector) (*ctrl.Result, error) {
+	hasFinalizer := controllerutil.ContainsFinalizer(conn, finalizerName)
+	switch {
+	case conn.DeletionTimestamp != nil && hasFinalizer:
+		return r.finishDeletion(ctx, conn)
+	case conn.DeletionTimestamp != nil:
+		return &ctrl.Result{}, nil
+	case hasFinalizer:
+		return nil, nil
+	}
+
+	controllerutil.AddFinalizer(conn, finalizerName)
+	if err := r.Update(ctx, conn); err != nil {
+		log.FromContext(ctx).Error(err, "failed to add finalizer")
+		return nil, err
+	}
+	// Re-fetch after update to avoid conflicts.
+	return nil, r.Get(ctx, req.NamespacedName, conn)
+}
+
+// finishDeletion does the operator's part of a deletion and removes the finalizer, unless the
+// platform has to be asked again first.
+func (r *Reconciler) finishDeletion(ctx context.Context, conn *otilmv1alpha1.Connector) (*ctrl.Result, error) {
 	logger := log.FromContext(ctx)
-
-	if conn.DeletionTimestamp != nil {
-		if controllerutil.ContainsFinalizer(conn, finalizerName) {
-			r.Recorder.Event(conn, corev1.EventTypeNormal, monitoring.ReasonDeleting, "Connector is being deleted")
-			if err := client.IgnoreNotFound(r.releaseExistingServiceAccount(ctx, conn)); err != nil {
-				logger.Error(err, "failed to release the ServiceAccount")
-				return false, err
-			}
-			controllerutil.RemoveFinalizer(conn, finalizerName)
-			if err := r.Update(ctx, conn); err != nil {
-				logger.Error(err, "failed to remove finalizer")
-				return false, err
-			}
-		}
-		return true, nil
+	if err := client.IgnoreNotFound(r.releaseExistingServiceAccount(ctx, conn)); err != nil {
+		logger.Error(err, "failed to release the ServiceAccount")
+		return nil, err
 	}
-
-	if !controllerutil.ContainsFinalizer(conn, finalizerName) {
-		controllerutil.AddFinalizer(conn, finalizerName)
-		if err := r.Update(ctx, conn); err != nil {
-			logger.Error(err, "failed to add finalizer")
-			return false, err
-		}
-		// Re-fetch after update to avoid conflicts.
-		if err := r.Get(ctx, req.NamespacedName, conn); err != nil {
-			return false, err
-		}
+	wait, err := r.removeFromPlatform(ctx, conn)
+	if err != nil {
+		logger.Error(err, "failed to read the registration status")
+		return nil, err
 	}
-
-	return false, nil
+	if wait > 0 {
+		return &ctrl.Result{RequeueAfter: wait}, nil
+	}
+	r.Recorder.Event(conn, corev1.EventTypeNormal, monitoring.ReasonDeleting, "Connector is being deleted")
+	controllerutil.RemoveFinalizer(conn, finalizerName)
+	if err := r.Update(ctx, conn); err != nil {
+		logger.Error(err, "failed to remove finalizer")
+		return nil, err
+	}
+	return &ctrl.Result{}, nil
 }
 
 // setInitialPhase sets the Deploying phase and Progressing condition when the

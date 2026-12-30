@@ -977,6 +977,13 @@ spec:
                       platform served under an additional path prefix carries that here too, e.g.
                       https://gateway.example.com/ilm/api. A trailing slash is tolerated.
                     type: string
+                  removeOnDelete:
+                    description: |-
+                      RemoveOnDelete removes the versions that have a uuid in status from the platform they were
+                      registered with when the Connector is deleted. The platform must accept tokens of the
+                      operator's ServiceAccount with platformUrl as their audience. A version the platform refuses to remove, for example because
+                      it is in use, stays there, and the deletion continues.
+                    type: boolean
                   versions:
                     description: |-
                       Versions lists the connector interface versions to register. Unset, v2 is registered under
@@ -1482,7 +1489,7 @@ spec:
                   versions:
                     description: |-
                       Versions holds the result of each version. A registered version stays listed after it is
-                      removed from the spec: the operator never deregisters.
+                      removed from the spec: the operator does not remove it from the platform then.
                     items:
                       description: RegistrationVersionStatus is the result of registering
                         one connector interface version.
@@ -1509,6 +1516,10 @@ spec:
                             belongs to.
                           format: int64
                           type: integer
+                        platformUrl:
+                          description: PlatformURL is the platformUrl the version
+                            was registered with. The uuid is valid only there.
+                          type: string
                         registeredAt:
                           description: RegisteredAt is the timestamp when the version
                             was registered.
@@ -12907,6 +12918,24 @@ rules:
   - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: ilm-operator
+  name: ilm-operator-token-request-role
+  namespace: ilm-operator-system
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - ilm-operator-controller-manager
+  resources:
+  - serviceaccounts/token
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   labels:
@@ -13219,6 +13248,23 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: ilm-operator-leader-election-role
+subjects:
+- kind: ServiceAccount
+  name: ilm-operator-controller-manager
+  namespace: ilm-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: ilm-operator
+  name: ilm-operator-token-request-rolebinding
+  namespace: ilm-operator-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ilm-operator-token-request-role
 subjects:
 - kind: ServiceAccount
   name: ilm-operator-controller-manager

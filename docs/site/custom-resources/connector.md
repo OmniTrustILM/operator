@@ -501,6 +501,7 @@ status:
       - version: v2
         name: My Connector
         uuid: 3f0b…                 # the identifier the platform assigned
+        platformUrl: https://ilm.example.com/api
         status: waitingForApproval  # or connected, failed, offline
         registeredAt: "2026-08-17T09:14:22Z"
         observedGeneration: 1
@@ -519,13 +520,73 @@ status:
 kubectl delete connector <name> -n <namespace>
 ```
 
-The operator adds the `otilm.com/finalizer` finalizer before it does any work, so deletion is orderly rather than abrupt: the finalizer holds the object while the operator emits a deletion event and releases it. The Deployment, Service, ServiceAccount, NetworkPolicy, PodDisruptionBudget, and ServiceMonitor all carry owner references to the `Connector`, so Kubernetes garbage-collects them once the object is gone.
+The operator adds the `otilm.com/finalizer` finalizer before it does any work, so deletion is orderly rather than abrupt: the finalizer holds the object while the operator finishes its work and emits a deletion event. The Deployment, Service, ServiceAccount, NetworkPolicy, PodDisruptionBudget, and ServiceMonitor all carry owner references to the `Connector`, so Kubernetes garbage-collects them once the object is gone.
 
-:::note[Deleting a Connector does not de-register it]
-The operator never calls the platform on delete, so a connector that was registered stays in the platform's connector inventory. Remove it there as a separate step.
-:::
+By default the operator does not call the platform, so a registered connector stays in the platform's inventory and its name stays taken. Remove it there yourself, or let the operator do it as described in [Removing it from the platform too](#removing-it-from-the-platform-too).
 
 Secrets and ConfigMaps the connector referenced are yours, not the operator's — they were only read, never owned, so they survive the deletion. So does a ServiceAccount used with `serviceAccount.create: false`.
+
+### Removing it from the platform too
+
+Set `removeOnDelete` to remove the connector from the platform when you delete the `Connector`:
+
+```yaml
+spec:
+  registration:
+    platformUrl: "https://ilm.example.com/api"
+    name: "My Connector"
+    authType: none
+    removeOnDelete: true
+```
+
+The operator then removes every version that has a `uuid` in `status.registration`, and nothing else. It asks the platform the version was registered with, which it records as `platformUrl` in the same place, even if you changed `spec.registration.platformUrl` later.
+
+Operator 1.2.0 and earlier did not record the platform, so a connector they registered stays in the platform when you delete it. Remove it there yourself once.
+
+| Answer of the platform | What the operator does |
+|---|---|
+| Removed, or not known to the platform | The deletion continues. |
+| Refused, for example because the connector is in use or the operator has no permission | The deletion continues and the connector stays in the platform. |
+| Not reachable, or a server error | The operator tries again every 10 seconds. About two minutes after the deletion it stops, and the connector stays in the platform. |
+
+When a connector stays, a `PlatformRemovalFailed` event and the operator's log name its UUID and the reason. Remove it in the platform yourself. The operator never forces the removal of a connector that is in use.
+
+#### Allowing the operator to remove connectors
+
+Removing a connector needs a login. The operator logs in with a token of its own Kubernetes ServiceAccount, which it requests for each attempt. The token is valid for 10 minutes and is not stored. Set the platform up once for each cluster:
+
+1. Read the cluster's token issuer and its public keys:
+
+   ```bash
+   kubectl get --raw /.well-known/openid-configuration      # the value of "issuer"
+   kubectl get --raw /openid/v1/jwks | base64 | tr -d '\n'   # the keys, Base64-encoded
+   ```
+
+2. In the authentication settings of the platform, add an OAuth2 provider with these values:
+
+   | Setting | Value |
+   |---|---|
+   | Issuer URL | The issuer |
+   | JWK Set | The Base64-encoded keys |
+   | Username claim | `sub` |
+   | Audiences | The `platformUrl`, written exactly as in the `Connector` |
+
+   Leave the client ID and the login URLs empty, so that nobody can sign in through this provider.
+
+3. Add a role that has only the permission to delete connectors.
+4. Add a user named `system:serviceaccount:<operator namespace>:<operator ServiceAccount>` and give it that role. For the Helm chart and OLM, `kubectl get serviceaccount -n <operator namespace>` shows the name.
+
+:::warning[Always set the audience]
+Without an audience the platform accepts a token the cluster issued for any other receiver.
+:::
+
+Things to know:
+
+- When the cluster changes its signing key, copy the keys again. If the platform can reach the cluster's key URL, set it as the JWK Set URL instead.
+- The platform accepts one provider for each issuer. Many clusters use the issuer `https://kubernetes.default.svc.cluster.local`, and two of them cannot use the same platform this way. Give one its own issuer with the API server option `--service-account-issuer`.
+- The cluster must sign its tokens with RS256, which is the usual setting.
+- Use an `https` address for a platform outside the cluster, because the token travels with the request.
+- Whoever can write the status of a `Connector` can choose which connector the operator removes. Do not give that permission to users.
 
 ## Where to look next
 

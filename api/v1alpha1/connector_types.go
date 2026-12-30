@@ -145,6 +145,13 @@ type RegistrationSpec struct {
 	// +kubebuilder:validation:MaxItems=2
 	// +optional
 	Versions []RegistrationVersion `json:"versions,omitempty"`
+
+	// RemoveOnDelete removes the versions that have a uuid in status from the platform they were
+	// registered with when the Connector is deleted. The platform must accept tokens of the
+	// operator's ServiceAccount with platformUrl as their audience. A version the platform refuses to remove, for example because
+	// it is in use, stays there, and the deletion continues.
+	// +optional
+	RemoveOnDelete bool `json:"removeOnDelete,omitempty"`
 }
 
 // HealthCheckSpec configures the Healthy condition, which covers the connector's dependencies
@@ -203,6 +210,10 @@ type RegistrationVersionStatus struct {
 	// +optional
 	UUID string `json:"uuid,omitempty"`
 
+	// PlatformURL is the platformUrl the version was registered with. The uuid is valid only there.
+	// +optional
+	PlatformURL string `json:"platformUrl,omitempty"`
+
 	// Status is the registration status. Unset while a failed attempt is still to be retried.
 	// +optional
 	Status RegistrationStatusValue `json:"status,omitempty"`
@@ -244,7 +255,7 @@ type RegistrationStatus struct {
 	RegisteredAt *metav1.Time `json:"registeredAt,omitempty"`
 
 	// Versions holds the result of each version. A registered version stays listed after it is
-	// removed from the spec: the operator never deregisters.
+	// removed from the spec: the operator does not remove it from the platform then.
 	// +listType=map
 	// +listMapKey=version
 	// +optional
