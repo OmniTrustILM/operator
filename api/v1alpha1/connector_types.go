@@ -405,8 +405,7 @@ type ConnectorSpec struct {
 
 	// CommonAnnotations are annotations added to every object the operator creates for this
 	// connector and to the pod template. Operator-managed annotations, podAnnotations and
-	// serviceAccount.annotations win. Removing one leaves it on the objects that already exist;
-	// the pod template drops it.
+	// serviceAccount.annotations win. Removing one removes it from the objects that already exist.
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) <= 317 && k.indexOf('/') <= 253 && k.matches('^([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?([.][A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$'))",message="commonAnnotations has an invalid annotation key"
 	// +optional

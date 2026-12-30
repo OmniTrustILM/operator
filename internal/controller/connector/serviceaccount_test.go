@@ -133,6 +133,7 @@ var _ = Describe("Connector with an existing ServiceAccount", func() {
 			g.Expect(k8sClient.Get(ctx, key, &released)).To(Succeed())
 			g.Expect(released.OwnerReferences).To(Equal([]metav1.OwnerReference{other}))
 			g.Expect(released.Labels).To(Equal(labels))
+			g.Expect(released.Annotations).To(Equal(map[string]string{testGlobalKey: testCommonValue}))
 		}, timeout, interval).Should(Succeed())
 	})
 

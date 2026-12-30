@@ -323,7 +323,11 @@ To set them for all connectors, use the operator's chart values `connectors.comm
 
 When a key is set in more than one place, the first of these wins: the operator's own labels and annotations; `podLabels`, `podAnnotations` and `serviceAccount.annotations`; the connector's common ones; the ones for all connectors. On the ServiceMonitor, `metrics.serviceMonitor.labels` wins over all of them. The selectors of the Deployment and the Service never change.
 
-A change restarts the connector's pods, because it changes the pod template. A label you remove disappears from every object. An annotation you remove disappears from the pods but stays on the other objects, because the operator does not remove annotations it finds there.
+A change restarts the connector's pods, because it changes the pod template. A label or an annotation you remove from the configuration disappears from every object.
+
+The operator lists the annotations it set on an object in the annotation `otilm.com/applied-annotations`, and removes only those. Annotations from other tools stay. If you configure an annotation that is already on an object, the operator overwrites its value and takes it over, so it is deleted when you remove it from the configuration. Do not edit `otilm.com/applied-annotations`.
+
+Operator 1.2.0 and earlier did not keep this list. If you remove an entry from `serviceAccount.annotations` before the first start of a newer operator, or together with the upgrade, it stays on the ServiceAccount. Delete it by hand once.
 
 ## Giving every container a shared group
 
