@@ -55,7 +55,6 @@ var _ = Describe("OIDC provider reconcile action", func() {
 		It("never calls the registrar and sets no OIDCConfigured condition", func() {
 			const ns = "ilm-oidc-external"
 			fakeOIDC.setOutcome(nil)
-			before := fakeOIDC.callCount()
 
 			p := oidcPlatform(ns, &otilmv1alpha1.KeycloakSpec{Mode: "external", Realm: "ilm"})
 			Expect(k8sClient.Create(ctx, p)).To(Succeed())
@@ -75,8 +74,8 @@ var _ = Describe("OIDC provider reconcile action", func() {
 			Expect(meta.FindStatusCondition(got.Status.Conditions, "OIDCConfigured")).To(BeNil())
 
 			By("verifying the registrar was never called")
-			Consistently(func() int { return fakeOIDC.callCount() }, 2*time.Second, 250*time.Millisecond).
-				Should(Equal(before))
+			Consistently(func() int { return fakeOIDC.callCount(p) }, 2*time.Second, 250*time.Millisecond).
+				Should(BeZero())
 		})
 	})
 
@@ -89,7 +88,6 @@ var _ = Describe("OIDC provider reconcile action", func() {
 		It("defers to WaitingForKeycloak and does NOT call the registrar", func() {
 			const ns = "ilm-oidc-kc-notready"
 			fakeOIDC.setOutcome(nil)
-			before := fakeOIDC.callCount()
 			// The Keycloak Operator group is absent (the suite's fakeCaps reports nothing served).
 			fakeCaps.setGroup(keycloakGroup, false)
 
@@ -116,8 +114,8 @@ var _ = Describe("OIDC provider reconcile action", func() {
 			Expect(meta.IsStatusConditionTrue(got.Status.Conditions, "Degraded")).To(BeFalse())
 
 			By("verifying the registrar was never called (Keycloak not ready)")
-			Consistently(func() int { return fakeOIDC.callCount() }, 2*time.Second, 250*time.Millisecond).
-				Should(Equal(before))
+			Consistently(func() int { return fakeOIDC.callCount(p) }, 2*time.Second, 250*time.Millisecond).
+				Should(BeZero())
 		})
 	})
 })
