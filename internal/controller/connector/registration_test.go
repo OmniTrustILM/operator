@@ -323,6 +323,24 @@ var _ = Describe("Connector registration versions", func() {
 		}))
 	})
 
+	It("sends the next version with the settings of a change made in between", func() {
+		const renamed = "renamed-connector"
+		var key types.NamespacedName
+		platform := newFakePlatform(func(version string, _ int) int {
+			if version == "v1" {
+				defer GinkgoRecover()
+				setVersions(key, otilmv1alpha1.RegistrationVersion{Version: v1, Name: legacyName},
+					otilmv1alpha1.RegistrationVersion{Version: v2, Name: renamed})
+			}
+			return http.StatusOK
+		})
+		key = create("reg-edited", spec(platform.server.URL, both...))
+		makeReady(key)
+
+		expectResults(key, registeredBoth)
+		Expect(platform.received()).To(Equal([]string{"v1:" + legacyName, "v2:" + renamed}))
+	})
+
 	It("does not repeat a rejection an older operator recorded", func() {
 		platform := newFakePlatform(alwaysOK)
 		key := create("reg-legacy-failed", spec(platform.server.URL))

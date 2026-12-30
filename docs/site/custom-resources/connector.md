@@ -83,6 +83,8 @@ spec:
 
 `name`, `platformUrl`, and `authType` are all required. The operator supplies the connector's URL itself — the in-cluster Service address, `http://<name>.<namespace>.svc.cluster.local:<service.port>` — so the platform reaches the connector over the cluster network and you never write that address down. That holds when the connector runs in the platform's namespace: the connector's NetworkPolicy admits only its own namespace and the operator, so a platform in another namespace has to be admitted as described in [Network isolation](#network-isolation).
 
+A version that is registered keeps its name in the platform, also when you rename or remove it in the spec. Give a version you add later a name that no connector in the platform uses.
+
 Each version is registered once. The operator skips registration while the connector is any phase other than `Running`, and skips a version on every later reconcile once its `uuid` is in the status, so a rolling update or a spec change never re-registers an already-known connector.
 
 A failed registration is retried only when retrying can help. A 5xx, 408 or 429 response, a network error, or a success answer without a connector UUID is retryable, so the operator retries after 5 seconds and doubles the delay after each failure, up to 5 minutes. `nextAttemptAt` in the status shows when the next attempt is due; a spec change is tried at once. Any other 4xx response is a rejection: the request itself is wrong, the operator stops retrying, and `Degraded` stays `True` with reason `RegistrationFailed` until you fix the spec.

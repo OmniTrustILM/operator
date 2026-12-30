@@ -48,26 +48,35 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 	}
 
 	targets := registration.Targets(conn.Spec.Registration)
-	prior := priorResults(conn.Status.Registration, previous)
-	if anyDue(targets, prior, conn.Generation) {
-		if err := r.readRegistration(ctx, conn); err != nil {
+	results := priorResults(conn.Status.Registration, previous)
+	for _, target := range targets {
+		if result, _ := findResult(results, target.Version); !isDue(result, conn.Generation, time.Now()) {
+			continue
+		}
+		unchanged, err := r.readRegistration(ctx, conn)
+		if err != nil {
 			return 0, err
 		}
-		prior = priorResults(conn.Status.Registration, previous)
+		if !unchanged {
+			break
+		}
+		results = priorResults(conn.Status.Registration, previous)
+		result, _ := findResult(results, target.Version)
+		if !isDue(result, conn.Generation, time.Now()) {
+			continue
+		}
+		results = replaceResult(results, r.registerVersion(ctx, conn, target, result))
+		if err := r.saveRegistration(ctx, conn, registrationStatus(targets, results)); err != nil {
+			log.FromContext(ctx).Error(err, "failed to save the registration result")
+			break
+		}
 	}
-	results := make([]otilmv1alpha1.RegistrationVersionStatus, 0, len(targets))
+	conn.Status.Registration = registrationStatus(targets, results)
+
 	var failures []string
 	var retryAfter time.Duration
 	for _, target := range targets {
-		result, _ := findResult(prior, target.Version)
-		attempt := isDue(result, conn.Generation, time.Now())
-		if attempt {
-			result = r.registerVersion(ctx, conn, target, result)
-		}
-		results = append(results, result)
-		if attempt {
-			r.saveRegistration(ctx, conn, registrationStatus(slices.Clone(results), prior))
-		}
+		result, _ := findResult(results, target.Version)
 		if result.Message != "" {
 			failures = append(failures, failureText(result, len(targets)))
 		}
@@ -75,31 +84,26 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 			retryAfter = earliest(retryAfter, max(time.Until(result.NextAttemptAt.Time), time.Second))
 		}
 	}
-	conn.Status.Registration = registrationStatus(results, prior)
-
 	if len(failures) > 0 {
 		setRegistrationFailed(conn, previous, failurePrefix+strings.Join(failures, "; "))
 	}
 	return retryAfter, nil
 }
 
-func anyDue(targets []registration.Target, prior []otilmv1alpha1.RegistrationVersionStatus, generation int64) bool {
-	return slices.ContainsFunc(targets, func(target registration.Target) bool {
-		result, _ := findResult(prior, target.Version)
-		return isDue(result, generation, time.Now())
-	})
-}
-
 // readRegistration takes over the registration status the apiserver holds. The cache can lag behind
-// this operator's own last write, and a version sent twice is refused.
-func (r *Reconciler) readRegistration(ctx context.Context, conn *otilmv1alpha1.Connector) error {
+// this operator's own last write, and a version sent twice is refused. It reports false, and takes
+// over nothing, when the spec changed since conn was read.
+func (r *Reconciler) readRegistration(ctx context.Context, conn *otilmv1alpha1.Connector) (bool, error) {
 	var live otilmv1alpha1.Connector
 	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(conn), &live); err != nil {
-		return err
+		return false, err
+	}
+	if live.Generation != conn.Generation {
+		return false, nil
 	}
 	conn.Status.Registration = live.Status.Registration
 	conn.ResourceVersion = live.ResourceVersion
-	return nil
+	return true, nil
 }
 
 // earliest is the shorter of two delays, where zero means none.
@@ -113,16 +117,16 @@ func earliest(a, b time.Duration) time.Duration {
 // saveRegistration stores the results of an attempt at once and without a version check. The final
 // status write fails when the Connector changed in the meantime, and a UUID lost there cannot be had
 // again: the platform refuses a second registration.
-func (r *Reconciler) saveRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, status *otilmv1alpha1.RegistrationStatus) {
+func (r *Reconciler) saveRegistration(ctx context.Context, conn *otilmv1alpha1.Connector, status *otilmv1alpha1.RegistrationStatus) error {
 	saved := conn.DeepCopy()
 	saved.Status.Registration = status
 	patch := func() error { return r.Status().Patch(ctx, saved, client.MergeFrom(conn)) }
 	if err := retry.OnError(retry.DefaultBackoff, isTransient, patch); err != nil {
-		log.FromContext(ctx).Error(err, "failed to save the registration result")
-		return
+		return err
 	}
 	conn.Status.Registration = status
 	conn.ResourceVersion = saved.ResourceVersion
+	return nil
 }
 
 // isTransient reports a failed write worth repeating: all but one for a Connector that is gone.
@@ -161,6 +165,14 @@ func findResult(results []otilmv1alpha1.RegistrationVersionStatus, version otilm
 		return otilmv1alpha1.RegistrationVersionStatus{}, false
 	}
 	return results[i], true
+}
+
+// replaceResult returns results with result in place of the one of the same version.
+func replaceResult(results []otilmv1alpha1.RegistrationVersionStatus, result otilmv1alpha1.RegistrationVersionStatus) []otilmv1alpha1.RegistrationVersionStatus {
+	others := slices.DeleteFunc(slices.Clone(results), func(s otilmv1alpha1.RegistrationVersionStatus) bool {
+		return s.Version == result.Version
+	})
+	return append(others, result)
 }
 
 // isDue reports a version to send now: it is not registered, and for this generation the platform
@@ -231,20 +243,26 @@ func failureText(result otilmv1alpha1.RegistrationVersionStatus, listed int) str
 	return string(result.Version) + ": " + result.Message
 }
 
-// registrationStatus puts the listed results first, then the registered versions no longer listed.
-// The top-level fields show the first one.
-func registrationStatus(listed, prior []otilmv1alpha1.RegistrationVersionStatus) *otilmv1alpha1.RegistrationStatus {
-	versions := listed
-	for _, p := range prior {
-		if _, found := findResult(listed, p.Version); !found && p.UUID != "" {
-			versions = append(versions, p)
+// registrationStatus puts the results of the listed versions first, then those of registered versions
+// no longer listed. The top-level fields show the first listed version.
+func registrationStatus(targets []registration.Target, results []otilmv1alpha1.RegistrationVersionStatus) *otilmv1alpha1.RegistrationStatus {
+	var listed, removed []otilmv1alpha1.RegistrationVersionStatus
+	for _, target := range targets {
+		if result, found := findResult(results, target.Version); found {
+			listed = append(listed, result)
 		}
 	}
+	for _, result := range results {
+		if _, found := findResult(listed, result.Version); !found && result.UUID != "" {
+			removed = append(removed, result)
+		}
+	}
+	first, _ := findResult(listed, targets[0].Version)
 	return &otilmv1alpha1.RegistrationStatus{
-		UUID:         listed[0].UUID,
-		Status:       listed[0].Status,
-		RegisteredAt: listed[0].RegisteredAt,
-		Versions:     versions,
+		UUID:         first.UUID,
+		Status:       first.Status,
+		RegisteredAt: first.RegisteredAt,
+		Versions:     append(listed, removed...),
 	}
 }
 

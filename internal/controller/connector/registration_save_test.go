@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	"github.com/OmniTrustILM/operator/internal/registration"
 )
 
 func TestSaveRegistrationRepeatsAFailedWrite(t *testing.T) {
@@ -39,7 +40,7 @@ func TestSaveRegistrationRepeatsAFailedWrite(t *testing.T) {
 	key := client.ObjectKeyFromObject(conn)
 	require.NoError(t, c.Get(ctx, key, conn))
 
-	(&Reconciler{Client: c}).saveRegistration(ctx, conn, &otilmv1alpha1.RegistrationStatus{UUID: "uuid"})
+	require.NoError(t, (&Reconciler{Client: c}).saveRegistration(ctx, conn, &otilmv1alpha1.RegistrationStatus{UUID: "uuid"}))
 
 	var stored otilmv1alpha1.Connector
 	require.NoError(t, c.Get(ctx, key, &stored))
@@ -47,4 +48,15 @@ func TestSaveRegistrationRepeatsAFailedWrite(t *testing.T) {
 	assert.Equal(t, "uuid", stored.Status.Registration.UUID)
 	assert.Equal(t, stored.ResourceVersion, conn.ResourceVersion)
 	assert.Equal(t, 2, writes)
+}
+
+func TestRegistrationStatusKeepsAVersionNotSentYet(t *testing.T) {
+	waiting := otilmv1alpha1.RegistrationVersionStatus{Version: v2, Message: "later", FailedAttempts: 3}
+	registered := otilmv1alpha1.RegistrationVersionStatus{Version: v1, UUID: "uuid"}
+	targets := []registration.Target{{Version: v1}, {Version: v2}}
+
+	status := registrationStatus(targets, replaceResult([]otilmv1alpha1.RegistrationVersionStatus{waiting}, registered))
+
+	assert.Equal(t, "uuid", status.UUID)
+	assert.Equal(t, []otilmv1alpha1.RegistrationVersionStatus{registered, waiting}, status.Versions)
 }
