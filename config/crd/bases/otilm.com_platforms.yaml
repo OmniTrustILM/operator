@@ -491,6 +491,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -513,6 +520,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -534,6 +548,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -680,11 +701,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -1171,6 +1209,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -1193,6 +1238,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -1214,6 +1266,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -1360,11 +1419,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -2252,6 +2328,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -2274,6 +2357,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -2295,6 +2385,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -2441,11 +2538,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -4637,6 +4751,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -4659,6 +4780,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -4680,6 +4808,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -4826,11 +4961,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -5366,6 +5518,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -5388,6 +5547,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -5409,6 +5575,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -5555,11 +5728,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -6411,6 +6601,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -6433,6 +6630,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -6454,6 +6658,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -6600,11 +6811,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -7478,6 +7706,13 @@ spec:
                                   to perform the probe.
                                 format: int32
                                 type: integer
+                              timeoutSeconds:
+                                description: |-
+                                  TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                                  of 1 second applies.
+                                format: int32
+                                minimum: 1
+                                type: integer
                             type: object
                           readiness:
                             description: Readiness defines the readiness probe configuration.
@@ -7501,6 +7736,13 @@ spec:
                                   to perform the probe.
                                 format: int32
                                 type: integer
+                              timeoutSeconds:
+                                description: |-
+                                  TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                                  of 1 second applies.
+                                format: int32
+                                minimum: 1
+                                type: integer
                             type: object
                           startup:
                             description: Startup defines the startup probe configuration.
@@ -7523,6 +7765,13 @@ spec:
                                 description: PeriodSeconds is how often (in seconds)
                                   to perform the probe.
                                 format: int32
+                                type: integer
+                              timeoutSeconds:
+                                description: |-
+                                  TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                                  of 1 second applies.
+                                format: int32
+                                minimum: 1
                                 type: integer
                             type: object
                         type: object
@@ -7789,11 +8038,28 @@ spec:
                             description: ReadOnlyRootFilesystem indicates that the
                               container has a read-only root filesystem.
                             type: boolean
+                          runAsGroup:
+                            description: |-
+                              RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                              no default.
+                            format: int64
+                            maximum: 2147483647
+                            minimum: 0
+                            type: integer
                           runAsNonRoot:
                             default: true
                             description: RunAsNonRoot indicates that the container
                               must run as a non-root user.
                             type: boolean
+                          runAsUser:
+                            description: |-
+                              RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                              OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                              rejects a value outside it.
+                            format: int64
+                            maximum: 2147483647
+                            minimum: 1
+                            type: integer
                         type: object
                       service:
                         description: |-
@@ -8455,6 +8721,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -8477,6 +8750,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -8498,6 +8778,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -8644,11 +8931,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-
@@ -9130,6 +9434,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       readiness:
                         description: Readiness defines the readiness probe configuration.
@@ -9152,6 +9463,13 @@ spec:
                               perform the probe.
                             format: int32
                             type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
+                            type: integer
                         type: object
                       startup:
                         description: Startup defines the startup probe configuration.
@@ -9173,6 +9491,13 @@ spec:
                             description: PeriodSeconds is how often (in seconds) to
                               perform the probe.
                             format: int32
+                            type: integer
+                          timeoutSeconds:
+                            description: |-
+                              TimeoutSeconds is how long (in seconds) one probe may take. Unset, the Kubernetes default
+                              of 1 second applies.
+                            format: int32
+                            minimum: 1
                             type: integer
                         type: object
                     type: object
@@ -9319,11 +9644,28 @@ spec:
                         description: ReadOnlyRootFilesystem indicates that the container
                           has a read-only root filesystem.
                         type: boolean
+                      runAsGroup:
+                        description: |-
+                          RunAsGroup is the primary gid of the pod's containers that name none of their own. It carries
+                          no default.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 0
+                        type: integer
                       runAsNonRoot:
                         default: true
                         description: RunAsNonRoot indicates that the container must
                           run as a non-root user.
                         type: boolean
+                      runAsUser:
+                        description: |-
+                          RunAsUser is the uid of the pod's containers that name none of their own. It carries no default:
+                          OpenShift's restricted-v2 SCC assigns the uid from the namespace's allocated range and
+                          rejects a value outside it.
+                        format: int64
+                        maximum: 2147483647
+                        minimum: 1
+                        type: integer
                     type: object
                   service:
                     description: |-

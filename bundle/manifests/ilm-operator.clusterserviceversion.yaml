@@ -64,6 +64,12 @@ metadata:
             "namespace": "ilm-system"
           },
           "spec": {
+            "commonAnnotations": {
+              "example.com/contact": "pki-team"
+            },
+            "commonLabels": {
+              "team": "pki"
+            },
             "configMapRefs": [
               {
                 "keys": [
@@ -139,7 +145,16 @@ metadata:
               }
             },
             "networkPolicy": {
-              "enabled": true
+              "enabled": true,
+              "ingressFrom": [
+                {
+                  "namespaceSelector": {
+                    "matchLabels": {
+                      "kubernetes.io/metadata.name": "monitoring"
+                    }
+                  }
+                }
+              ]
             },
             "nodeSelector": {
               "hsm-zone": "a"
@@ -153,13 +168,15 @@ metadata:
                 "failureThreshold": 3,
                 "initialDelaySeconds": 30,
                 "path": "/health/liveness",
-                "periodSeconds": 15
+                "periodSeconds": 15,
+                "timeoutSeconds": 5
               },
               "readiness": {
                 "failureThreshold": 3,
                 "initialDelaySeconds": 10,
                 "path": "/health/readiness",
-                "periodSeconds": 10
+                "periodSeconds": 10,
+                "timeoutSeconds": 5
               },
               "startup": {
                 "failureThreshold": 30,
@@ -498,22 +515,36 @@ metadata:
             ],
             "image": {
               "repository": "hub.omnitrustregistry.com/ilm/x509-compliance-provider",
-              "tag": "2.13.0"
+              "tag": "1.3.1"
+            },
+            "probes": {
+              "liveness": {
+                "failureThreshold": 3,
+                "initialDelaySeconds": 15,
+                "path": "/v1/health",
+                "periodSeconds": 10
+              },
+              "readiness": {
+                "failureThreshold": 3,
+                "initialDelaySeconds": 5,
+                "path": "/v1/health",
+                "periodSeconds": 10
+              },
+              "startup": {
+                "failureThreshold": 45,
+                "path": "/v1/health",
+                "periodSeconds": 10
+              }
             },
             "registration": {
               "authType": "none",
-              "customAttributes": [
-                {
-                  "content": "X.509 certificate compliance provider for policy validation",
-                  "name": "description"
-                },
-                {
-                  "content": "complianceProvider",
-                  "name": "connectorType"
-                }
-              ],
               "name": "X.509 Compliance Provider",
-              "platformUrl": "http://core.ilm.svc.cluster.local:8080/api"
+              "platformUrl": "http://core.ilm.svc.cluster.local:8080/api",
+              "versions": [
+                {
+                  "version": "v1"
+                }
+              ]
             },
             "service": {
               "port": 8080

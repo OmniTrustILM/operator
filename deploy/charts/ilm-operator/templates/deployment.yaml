@@ -40,6 +40,17 @@ spec:
             {{- if .Values.leaderElection.enabled }}
             - --leader-elect
             {{- end }}
+          {{- if or (.Values.connectors).commonLabels (.Values.connectors).commonAnnotations }}
+          env:
+            {{- with (.Values.connectors).commonLabels }}
+            - name: CONNECTOR_COMMON_LABELS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- with (.Values.connectors).commonAnnotations }}
+            - name: CONNECTOR_COMMON_ANNOTATIONS
+              value: {{ toJson . | quote }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: health
               containerPort: 8081

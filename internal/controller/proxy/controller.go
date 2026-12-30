@@ -329,13 +329,14 @@ func (r *Reconciler) reconcileChildResources(ctx context.Context, px *otilmv1alp
 	if err := r.reconcileServiceAccount(ctx, px); err != nil {
 		return false, err
 	}
+	// The policy comes before the workload, so a policy the apiserver refuses leaves no open port.
+	if err := r.reconcileNetworkPolicy(ctx, px); err != nil {
+		return false, err
+	}
 	if err := r.reconcileDeployment(ctx, px, combinedChecksum); err != nil {
 		return false, err
 	}
 	if err := r.reconcileService(ctx, px); err != nil {
-		return false, err
-	}
-	if err := r.reconcileNetworkPolicy(ctx, px); err != nil {
 		return false, err
 	}
 	if err := r.reconcilePDB(ctx, px); err != nil {

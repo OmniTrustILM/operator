@@ -20,5 +20,5 @@ func BuildNetworkPolicy(px *otilmv1alpha1.Proxy, operatorNamespace string) *netw
 	if !common.WorkloadNetworkPolicyEnabled(px.Spec.NetworkPolicy) {
 		return nil
 	}
-	return common.BuildNetworkPolicy(component(px, ""), operatorNamespace)
+	return common.BuildNetworkPolicy(component(px, ""), operatorNamespace, common.WorkloadNetworkPolicyPeers(px.Spec.NetworkPolicy)...)
 }

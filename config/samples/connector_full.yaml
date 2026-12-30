@@ -32,6 +32,12 @@ spec:
       cpu: "1"
       memory: 512Mi
 
+  # On every object the operator creates for this connector, and on its pods.
+  commonLabels:
+    team: pki
+  commonAnnotations:
+    example.com/contact: pki-team
+
   podAnnotations:
     vault.hashicorp.com/agent-inject: "true"
     vault.hashicorp.com/role: "connector"
@@ -43,17 +49,22 @@ spec:
     # CSI driver supports it. No default: on OpenShift the namespace range must admit
     # the value, so it is not safe to apply unedited.
     # fsGroup: 10001
+    # The user and group of the containers that name none. The same limit applies on OpenShift.
+    # runAsUser: 10001
+    # runAsGroup: 10001
 
   probes:
     liveness:
       path: /health/liveness
       initialDelaySeconds: 30
       periodSeconds: 15
+      timeoutSeconds: 5
       failureThreshold: 3
     readiness:
       path: /health/readiness
       initialDelaySeconds: 10
       periodSeconds: 10
+      timeoutSeconds: 5
       failureThreshold: 3
     startup:
       path: /health/liveness
@@ -68,9 +79,14 @@ spec:
     periodSeconds: 30
     timeoutSeconds: 10
 
-  # Admits the connector's port only from this namespace and the operator (on by default).
+  # Admits the connector's port only from this namespace, the operator and the sources in
+  # ingressFrom (on by default).
   networkPolicy:
     enabled: true
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
 
   env:
     - name: SERVER_PORT

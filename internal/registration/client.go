@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,7 +86,8 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.requestURL(path), bytes.NewReader(jsonBody))
 	if err != nil {
-		return fmt.Errorf("creating request: %w", err)
+		// The cause quotes the URL, so it is not wrapped.
+		return errors.New("creating request: invalid platform URL")
 	}
 	req.Header.Set("Content-Type", "application/json")
 

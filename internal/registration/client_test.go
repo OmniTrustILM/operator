@@ -197,6 +197,8 @@ func TestPostInvalidURL(t *testing.T) {
 	err := client.Post(context.Background(), testEndpoint, map[string]string{}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "creating request")
+	// The error reaches status and logs, where the platform URL must not appear.
+	assert.NotContains(t, err.Error(), "invalid-url")
 }
 
 // TestPostComposesTheRequestURL pins the EXACT path that leaves the process, for every shape of

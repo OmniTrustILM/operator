@@ -195,6 +195,8 @@ spec:
     authType: none                 # none, basic, certificate, apiKey, jwt
     authAttributes: []             # Required if authType != none
     customAttributes: []
+    versions:                      # v1, v2 or both; unset registers v2
+      - version: v2
 ```
 
 ### Status
@@ -288,7 +290,7 @@ Each Kubernetes resource type has a dedicated builder function in `internal/buil
    - All replicas ready → phase = `Running`, `Available` = True
    - Rolling update in progress → phase = `Updating`, `Progressing` = True
    - Pods failing → phase = `Failed`, `Degraded` = True
-7. **Registration** — if connector is healthy AND `spec.registration` is configured AND not yet registered: call `POST /v2/connector/register` on platform Core API. Store returned UUID and status.
+7. **Registration** — if connector is healthy AND `spec.registration` is configured AND not yet registered: call `POST /v2/connector/register` on platform Core API. Store returned UUID and status. Each version in `spec.registration.versions` is registered on its own.
 8. **Update CR status** (phase, conditions, endpoint, currentImage, configChecksum, registration).
 9. **Emit Kubernetes event** (Deployed, Updated, Degraded, Recovered, Registered, etc.).
 10. **Return** — no requeue unless waiting for rollout or registration retry.
@@ -312,8 +314,8 @@ Isolated in `internal/platform/` package:
 - `registration.go` — builds and sends `POST /v2/connector/register` request
 
 Registration request fields (from ILM Core API):
-- `name` — from `spec.registration.name`
-- `version` — `v2` (hardcoded, all NG connectors)
+- `name` — from `spec.registration.versions[].name`, or `spec.registration.name`
+- `version` — from `spec.registration.versions[].version`; `v2` when the list is unset
 - `url` — computed from the Service endpoint (`http://<name>.<namespace>.svc.cluster.local:<port>`)
 - `authType` — from `spec.registration.authType`
 - `authAttributes` — from `spec.registration.authAttributes`
@@ -321,7 +323,7 @@ Registration request fields (from ILM Core API):
 
 Registration is optional. If `spec.registration` is omitted, the operator does not call the platform API. The platform can register the connector manually via UI or other means.
 
-**Registration retry behavior:** If the registration call fails (platform unreachable, 5xx, 408 or 429), the operator sets the `Degraded` condition with a registration failure reason and requeues with exponential backoff (starting at 5s, max 5m). Registration is only attempted when the connector Deployment is healthy (all replicas ready). If registration returns any other 4xx error (e.g., connector already registered, validation error), the operator sets the `Degraded` condition and does not retry — manual intervention is required.
+**Registration retry behavior:** If the registration call fails (platform unreachable, 5xx, 408 or 429), the operator sets the `Degraded` condition with a registration failure reason and requeues with exponential backoff (starting at 5s, at most 5m or the health check period). Registration is only attempted when the connector Deployment is healthy (all replicas ready). If registration returns any other 4xx error (e.g., connector already registered, validation error), the operator sets the `Degraded` condition and does not retry — manual intervention is required.
 
 ## Connector Common Interfaces Coverage
 

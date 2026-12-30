@@ -95,6 +95,14 @@ func buildPodTemplateSpec(c Component) corev1.PodTemplateSpec {
 		fsGroup := *c.FSGroup
 		podSpec.SecurityContext.FSGroup = &fsGroup
 	}
+	if c.RunAsUser != nil {
+		runAsUser := *c.RunAsUser
+		podSpec.SecurityContext.RunAsUser = &runAsUser
+	}
+	if c.RunAsGroup != nil {
+		runAsGroup := *c.RunAsGroup
+		podSpec.SecurityContext.RunAsGroup = &runAsGroup
+	}
 	if len(initContainers) > 0 {
 		podSpec.InitContainers = initContainers
 	}

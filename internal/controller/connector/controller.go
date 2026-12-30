@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -42,7 +43,6 @@ import (
 	"github.com/OmniTrustILM/operator/internal/checksum"
 	"github.com/OmniTrustILM/operator/internal/connectorhealth"
 	"github.com/OmniTrustILM/operator/internal/monitoring"
-	"github.com/OmniTrustILM/operator/internal/registration"
 	"github.com/OmniTrustILM/operator/pkg/capabilities"
 )
 
@@ -81,6 +81,10 @@ type Reconciler struct {
 	// admits the operator's pods from it, so the health check reaches the connector. Empty admits
 	// no operator.
 	OperatorNamespace string
+
+	// CommonMetadata is added to every object of every connector; a connector's own
+	// commonLabels and commonAnnotations win.
+	CommonMetadata connbuilder.CommonMetadata
 }
 
 // The Connector reconciler creates Deployments/Services/ServiceAccounts via
@@ -122,7 +126,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	// ---------- Step 3: Set phase Deploying / Progressing ----------
-	rejected := rejectedRegistration(conn)
+	previousFailure := previousRegistrationFailure(conn)
 	previousPhase := r.setInitialPhase(conn)
 
 	// ---------- Step 4: Compute checksums ----------
@@ -147,9 +151,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	r.reconcileHealthCondition(ctx, conn)
 
 	// ---------- Step 7: Platform registration ----------
-	if result, err := r.handleRegistration(ctx, req, conn, rejected); err != nil || result.RequeueAfter > 0 {
-		return result, err
-	}
+	retryAfter := r.handleRegistration(ctx, conn, previousFailure)
 
 	// ---------- Step 8: Update CR status ----------
 	conn.Status.ObservedGeneration = conn.Generation
@@ -169,6 +171,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	r.emitPhaseTransitionEvents(conn, previousPhase)
 
 	// ---------- Step 10: Determine requeue ----------
+	if retryAfter > 0 {
+		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "requeue").Inc()
+		return ctrl.Result{RequeueAfter: retryAfter}, nil
+	}
 	monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "success").Inc()
 
 	if conn.Status.Phase != otilmv1alpha1.ConnectorPhaseRunning {
@@ -301,15 +307,16 @@ func (r *Reconciler) reconcileChildResources(ctx context.Context, req ctrl.Reque
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
 		return err
 	}
+	// The policy comes before the workload, so a policy the apiserver refuses leaves no open port.
+	if err := r.reconcileNetworkPolicy(ctx, conn); err != nil {
+		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
+		return err
+	}
 	if err := r.reconcileDeployment(ctx, conn, combinedChecksum); err != nil {
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
 		return err
 	}
 	if err := r.reconcileService(ctx, conn); err != nil {
-		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
-		return err
-	}
-	if err := r.reconcileNetworkPolicy(ctx, conn); err != nil {
 		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "error").Inc()
 		return err
 	}
@@ -328,20 +335,11 @@ func (r *Reconciler) reconcileChildResources(ctx context.Context, req ctrl.Reque
 func (r *Reconciler) reconcileServiceAccount(ctx context.Context, conn *otilmv1alpha1.Connector) error {
 	logger := log.FromContext(ctx)
 	desiredSA := connbuilder.BuildServiceAccount(conn)
+	connbuilder.ApplyCommonMetadata(desiredSA, conn, r.CommonMetadata)
 	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: desiredSA.Name, Namespace: desiredSA.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
 		sa.Labels = desiredSA.Labels
-		// Merge (never replace) the builder's annotations — e.g. a workload-identity
-		// binding from spec.serviceAccount.annotations — so apiserver- or
-		// third-party-managed annotations on the live object survive.
-		if len(desiredSA.Annotations) > 0 {
-			if sa.Annotations == nil {
-				sa.Annotations = make(map[string]string, len(desiredSA.Annotations))
-			}
-			for k, v := range desiredSA.Annotations {
-				sa.Annotations[k] = v
-			}
-		}
+		mergeAnnotations(sa, desiredSA)
 		return ctrl.SetControllerReference(conn, sa, r.Scheme)
 	}); err != nil {
 		logger.Error(err, "failed to reconcile ServiceAccount")
@@ -350,13 +348,29 @@ func (r *Reconciler) reconcileServiceAccount(ctx context.Context, conn *otilmv1a
 	return nil
 }
 
+// mergeAnnotations writes desired's annotations onto live without removing any, so annotations
+// that the apiserver or a third party manages survive.
+func mergeAnnotations(live, desired client.Object) {
+	if len(desired.GetAnnotations()) == 0 {
+		return
+	}
+	annotations := live.GetAnnotations()
+	if annotations == nil {
+		annotations = make(map[string]string, len(desired.GetAnnotations()))
+	}
+	maps.Copy(annotations, desired.GetAnnotations())
+	live.SetAnnotations(annotations)
+}
+
 // reconcileDeployment creates or updates the Deployment for the Connector.
 func (r *Reconciler) reconcileDeployment(ctx context.Context, conn *otilmv1alpha1.Connector, combinedChecksum string) error {
 	logger := log.FromContext(ctx)
 	desiredDeploy := connbuilder.BuildDeployment(conn, combinedChecksum)
+	connbuilder.ApplyCommonMetadata(desiredDeploy, conn, r.CommonMetadata)
 	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: desiredDeploy.Name, Namespace: desiredDeploy.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, deploy, func() error {
 		deploy.Labels = desiredDeploy.Labels
+		mergeAnnotations(deploy, desiredDeploy)
 		deploy.Spec.Replicas = desiredDeploy.Spec.Replicas
 		deploy.Spec.Template = desiredDeploy.Spec.Template
 		// Strategy is written only when the CR names one. Writing the empty value back over
@@ -381,9 +395,11 @@ func (r *Reconciler) reconcileDeployment(ctx context.Context, conn *otilmv1alpha
 func (r *Reconciler) reconcileService(ctx context.Context, conn *otilmv1alpha1.Connector) error {
 	logger := log.FromContext(ctx)
 	desiredSvc := connbuilder.BuildService(conn)
+	connbuilder.ApplyCommonMetadata(desiredSvc, conn, r.CommonMetadata)
 	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: desiredSvc.Name, Namespace: desiredSvc.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
 		svc.Labels = desiredSvc.Labels
+		mergeAnnotations(svc, desiredSvc)
 		svc.Spec.Type = desiredSvc.Spec.Type
 		svc.Spec.Selector = desiredSvc.Spec.Selector
 		svc.Spec.Ports = desiredSvc.Spec.Ports
@@ -414,6 +430,7 @@ func (r *Reconciler) reconcileNetworkPolicy(ctx context.Context, conn *otilmv1al
 		}
 		return client.IgnoreNotFound(r.Delete(ctx, np))
 	}
+	connbuilder.ApplyCommonMetadata(desired, conn, r.CommonMetadata)
 
 	np := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: desired.Name, Namespace: desired.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, np, func() error {
@@ -421,6 +438,7 @@ func (r *Reconciler) reconcileNetworkPolicy(ctx context.Context, conn *otilmv1al
 			return errNetworkPolicyNotOwned
 		}
 		np.Labels = desired.Labels
+		mergeAnnotations(np, desired)
 		np.Spec = desired.Spec
 		return ctrl.SetControllerReference(conn, np, r.Scheme)
 	})
@@ -441,9 +459,11 @@ func (r *Reconciler) reconcilePDB(ctx context.Context, conn *otilmv1alpha1.Conne
 	logger := log.FromContext(ctx)
 	desiredPDB := connbuilder.BuildPDB(conn)
 	if desiredPDB != nil {
+		connbuilder.ApplyCommonMetadata(desiredPDB, conn, r.CommonMetadata)
 		pdb := &policyv1.PodDisruptionBudget{ObjectMeta: metav1.ObjectMeta{Name: desiredPDB.Name, Namespace: desiredPDB.Namespace}}
 		if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, pdb, func() error {
 			pdb.Labels = desiredPDB.Labels
+			mergeAnnotations(pdb, desiredPDB)
 			pdb.Spec.MinAvailable = desiredPDB.Spec.MinAvailable
 			pdb.Spec.MaxUnavailable = desiredPDB.Spec.MaxUnavailable
 			pdb.Spec.Selector = desiredPDB.Spec.Selector
@@ -485,9 +505,11 @@ func (r *Reconciler) reconcileServiceMonitor(ctx context.Context, conn *otilmv1a
 		return nil
 	}
 	if desiredSM != nil {
+		connbuilder.ApplyCommonMetadata(desiredSM, conn, r.CommonMetadata)
 		sm := &monitoringv1.ServiceMonitor{ObjectMeta: metav1.ObjectMeta{Name: desiredSM.Name, Namespace: desiredSM.Namespace}}
 		if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, sm, func() error {
 			sm.Labels = desiredSM.Labels
+			mergeAnnotations(sm, desiredSM)
 			sm.Spec = desiredSM.Spec
 			return ctrl.SetControllerReference(conn, sm, r.Scheme)
 		}); err != nil {
@@ -638,103 +660,6 @@ func (r *Reconciler) setPhaseForZeroReady(conn *otilmv1alpha1.Connector, desired
 	}
 }
 
-// handleRegistration performs platform registration when the Connector is
-// Running and has a registration spec. A rejection of the current spec stands until the spec changes.
-func (r *Reconciler) handleRegistration(ctx context.Context, req ctrl.Request, conn *otilmv1alpha1.Connector, rejected *metav1.Condition) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
-
-	if conn.Status.Phase != otilmv1alpha1.ConnectorPhaseRunning || conn.Spec.Registration == nil {
-		return ctrl.Result{}, nil
-	}
-
-	needsRegistration := conn.Status.Registration == nil || conn.Status.Registration.UUID == ""
-	if !needsRegistration {
-		return ctrl.Result{}, nil
-	}
-	if rejected != nil {
-		meta.SetStatusCondition(&conn.Status.Conditions, *rejected)
-		return ctrl.Result{}, nil
-	}
-
-	regReq := registration.BuildRequest(connbuilder.ServiceEndpoint(conn), conn.Spec.Registration)
-	platformClient := registration.NewClient(conn.Spec.Registration.PlatformURL)
-
-	regResp, err := registration.Register(ctx, platformClient, regReq)
-	if err != nil {
-		return r.handleRegistrationError(ctx, req, conn, err)
-	}
-
-	now := metav1.Now()
-	conn.Status.Registration = &otilmv1alpha1.RegistrationStatus{
-		UUID:         regResp.UUID,
-		Status:       otilmv1alpha1.RegistrationStatusValue(regResp.Status),
-		RegisteredAt: &now,
-	}
-	r.Recorder.Eventf(conn, corev1.EventTypeNormal, monitoring.ReasonRegistered,
-		"Connector registered with platform, UUID: %s", regResp.UUID)
-	logger.Info("connector registered with platform", "uuid", regResp.UUID)
-
-	return ctrl.Result{}, nil
-}
-
-// handleRegistrationError processes registration errors, setting conditions
-// and determining whether to requeue.
-func (r *Reconciler) handleRegistrationError(ctx context.Context, req ctrl.Request, conn *otilmv1alpha1.Connector, err error) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
-	conn.Status.Registration = nil
-
-	var platformErr *registration.Error
-	if !errors.As(err, &platformErr) {
-		logger.Error(err, "registration failed with unexpected error")
-		meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
-			Type:               condDegraded,
-			Status:             metav1.ConditionTrue,
-			ObservedGeneration: conn.Generation,
-			Reason:             monitoring.ReasonRegistrationFailed,
-			Message:            fmt.Sprintf("Registration failed: %v", err),
-		})
-		return ctrl.Result{}, nil
-	}
-
-	meta.SetStatusCondition(&conn.Status.Conditions, metav1.Condition{
-		Type:               condDegraded,
-		Status:             metav1.ConditionTrue,
-		ObservedGeneration: conn.Generation,
-		Reason:             monitoring.ReasonRegistrationFailed,
-		Message:            fmt.Sprintf("Registration failed: %s", platformErr.Message),
-	})
-	r.Recorder.Eventf(conn, corev1.EventTypeWarning, monitoring.ReasonRegistrationFailed, "Registration failed: %s", platformErr.Message)
-
-	if platformErr.Retryable {
-		// A transient failure: requeue with exponential backoff (5s -> 5m).
-		logger.Info("registration failed (retryable), will retry", "error", err)
-		if statusErr := r.Status().Update(ctx, conn); statusErr != nil {
-			logger.Error(statusErr, "failed to update status after registration failure")
-		}
-		monitoring.ReconciliationsTotal.WithLabelValues(req.Name, req.Namespace, "requeue").Inc()
-		backoff := registrationBackoff(conn)
-		return ctrl.Result{RequeueAfter: backoff}, nil
-	}
-
-	logger.Info("registration failed (non-retryable), manual intervention needed", "error", err)
-	conn.Status.Registration = &otilmv1alpha1.RegistrationStatus{Status: otilmv1alpha1.RegistrationStatusFailed}
-	return ctrl.Result{}, nil
-}
-
-// rejectedRegistration is the RegistrationFailed condition of a 4xx answer to the current
-// generation. setPhaseRunning overwrites Degraded, so the condition is read before it.
-func rejectedRegistration(conn *otilmv1alpha1.Connector) *metav1.Condition {
-	if conn.Status.Registration == nil || conn.Status.Registration.Status != otilmv1alpha1.RegistrationStatusFailed {
-		return nil
-	}
-	degraded := meta.FindStatusCondition(conn.Status.Conditions, condDegraded)
-	if degraded == nil || degraded.Status != metav1.ConditionTrue ||
-		degraded.Reason != monitoring.ReasonRegistrationFailed || degraded.ObservedGeneration != conn.Generation {
-		return nil
-	}
-	return degraded.DeepCopy()
-}
-
 // reconcileHealthCondition removes the Healthy condition for a disabled check. Otherwise it sets
 // the condition from a check of a Running connector, or to Unknown with reason NotRunning.
 func (r *Reconciler) reconcileHealthCondition(ctx context.Context, conn *otilmv1alpha1.Connector) {
@@ -853,27 +778,6 @@ func (r *Reconciler) computeRefChecksums(
 		results = append(results, checksumResult{key: strings.ToLower(refKind) + "/" + name, checksum: cs})
 	}
 	return results, nil, nil
-}
-
-// registrationBackoff computes exponential backoff for registration retries.
-// Uses the registration status to determine retry count via the Degraded condition's
-// last transition time. Backoff: 5s, 10s, 20s, 40s, 80s, 160s, 300s (capped at 5m).
-func registrationBackoff(conn *otilmv1alpha1.Connector) time.Duration {
-	for _, c := range conn.Status.Conditions {
-		if c.Type == condDegraded && c.Status == metav1.ConditionTrue && c.Reason == monitoring.ReasonRegistrationFailed {
-			elapsed := time.Since(c.LastTransitionTime.Time)
-			// Double the backoff based on how long we've been in degraded state
-			backoff := registrationInitial
-			for backoff < elapsed && backoff < registrationMax {
-				backoff *= 2
-			}
-			if backoff > registrationMax {
-				backoff = registrationMax
-			}
-			return backoff
-		}
-	}
-	return registrationInitial
 }
 
 // SetupWithManager sets up the controller with the Manager.

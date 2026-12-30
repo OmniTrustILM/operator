@@ -80,6 +80,15 @@ func TestBuildDeploymentRestrictedV2Compliant(t *testing.T) {
 		"no fsGroup by default; restricted-v2 assigns one from the namespace range")
 }
 
+func TestBuildDeploymentRunAsUserAndGroup(t *testing.T) {
+	uid, gid := int64(10001), int64(10002)
+
+	podSC := BuildDeployment(Component{Name: "core", Instance: "ilm", Image: "x", RunAsUser: &uid, RunAsGroup: &gid}).Spec.Template.Spec.SecurityContext
+
+	assert.Equal(t, &uid, podSC.RunAsUser)
+	assert.Equal(t, &gid, podSC.RunAsGroup)
+}
+
 func TestBuildDeploymentFSGroup(t *testing.T) {
 	fsGroup := int64(10001)
 	d := BuildDeployment(Component{
