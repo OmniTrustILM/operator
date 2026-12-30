@@ -14,6 +14,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -82,7 +83,7 @@ func Register(ctx context.Context, client *Client, req *Request) (*Response, err
 // reasonSuffix is reason on one line, cut to maxReasonLength. It is empty when reason is, or when
 // reason repeats a value of the authentication attributes, which can be a credential.
 func reasonSuffix(reason string, auth []Attr) string {
-	text := oneLine(reason)
+	text, unescaped := oneLine(reason), oneLine(jsonUnescaped(reason))
 	if text == "" {
 		return ""
 	}
@@ -91,7 +92,7 @@ func reasonSuffix(reason string, auth []Attr) string {
 			var value any
 			decoder := json.NewDecoder(bytes.NewReader(content.Data))
 			decoder.UseNumber()
-			if decoder.Decode(&value) != nil || repeatsValue(text, value) {
+			if decoder.Decode(&value) != nil || repeatsValue(text, value) || repeatsValue(unescaped, value) {
 				return ""
 			}
 		}
@@ -110,7 +111,7 @@ func oneLine(text string) string {
 }
 
 // repeatsValue reports that text, which is on one line, contains a string or a number of value at any
-// depth, as it is or escaped as in JSON.
+// depth.
 func repeatsValue(text string, value any) bool {
 	repeats := func(nested any) bool { return repeatsValue(text, nested) }
 	switch v := value.(type) {
@@ -122,19 +123,23 @@ func repeatsValue(text string, value any) bool {
 		return strings.Contains(text, v.String())
 	case string:
 		plain := oneLine(v)
-		return plain != "" && (strings.Contains(text, plain) || strings.Contains(text, oneLine(jsonEscaped(v))))
+		return plain != "" && strings.Contains(text, plain)
 	default:
 		return false
 	}
 }
 
-// jsonEscaped is text as it stands between the quotes of a JSON string.
-func jsonEscaped(text string) string {
-	var out strings.Builder
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(text) // a string always encodes
-	return strings.TrimSuffix(strings.TrimPrefix(out.String(), `"`), "\"\n")
+// jsonEscapes matches escapes of a JSON string. Adjacent \u escapes stay together, as two can form one
+// character.
+var jsonEscapes = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4})+|\\["\\/bfnrt]`)
+
+// jsonUnescaped is text with its JSON escapes decoded.
+func jsonUnescaped(text string) string {
+	return jsonEscapes.ReplaceAllStringFunc(text, func(escapes string) string {
+		var decoded string
+		_ = json.Unmarshal([]byte(`"`+escapes+`"`), &decoded) // the pattern matches only valid escapes
+		return decoded
+	})
 }
 
 // Target is one connector interface version to register and the name it registers under.

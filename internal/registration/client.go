@@ -23,7 +23,7 @@ import (
 const (
 	defaultTimeout = 30 * time.Second
 
-	// maxErrorBody bounds, in bytes, how much of an error answer is read.
+	// maxErrorBody bounds, in bytes, how much of an error answer is read, and how much of the rest is drained.
 	maxErrorBody = 64 << 10
 )
 
@@ -114,10 +114,10 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 
 	if resp.StatusCode >= 400 {
 		// SECURITY: the body may echo request material, so it goes only into reason, which stays
-		// out of Error(). An unreadable body leaves reason empty. The rest is drained so the
+		// out of Error(). An unreadable body leaves reason empty. A limited rest is drained so the
 		// connection can be reused.
 		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 		return &Error{
 			StatusCode: resp.StatusCode,
 			Message:    fmt.Sprintf("registration failed with status %d", resp.StatusCode),

@@ -274,10 +274,13 @@ var _ = Describe("Connector registration versions", func() {
 		makeReady(key)
 
 		expectResults(key, registeredV2)
-		Expect(platform.requests[0].AuthAttributes).To(Equal([]registration.Attr{
+		platform.mu.Lock()
+		request := platform.requests[0]
+		platform.mu.Unlock()
+		Expect(request.AuthAttributes).To(Equal([]registration.Attr{
 			{Name: "password", Content: []registration.AttrContent{{Data: json.RawMessage(`{"secret":"s3cret"}`)}}},
 		}))
-		Expect(platform.requests[0].CustomAttributes).To(Equal([]registration.Attr{
+		Expect(request.CustomAttributes).To(Equal([]registration.Attr{
 			{Name: "since", Version: "v3", Content: []registration.AttrContent{
 				{ContentType: "date", Data: json.RawMessage(`"2027-03-01"`)},
 			}},
