@@ -1,0 +1,5 @@
+global:
+  database: { host: db, name: d, username: u, password: p }
+  provisioning:
+    apiUrl: https://prov.example.com
+javaOpts: "-Xmx2g"

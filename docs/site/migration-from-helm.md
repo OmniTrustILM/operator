@@ -62,6 +62,22 @@ Not user-visible but worth knowing: on the managed path the broker is recreated 
 - **CONNECTOR CRD** — not part of `Platform`; becomes a separate `Connector` resource.
 - **UNMAPPED** — no CR equivalent; flagged `# UNMAPPED`.
 
+### Two layouts of Core's values
+
+From ILM 2.22.0 the chart keeps Core's values under the key `core`. The converter reads both layouts and gives the same `Platform` for both, so you can convert the `values.yaml` you have. The tables below name the keys as charts before 2.22.0 have them; read them for the layout from 2.22.0 like this:
+
+| Charts before 2.22.0 | Chart 2.22.0 and later |
+|---|---|
+| `image`, `logging`, `additionalEnv`, `javaOpts`, `registerAdmin`, `workloadType`, `platformInstanceId`, `timeQualityMonitor`, `database`, `messaging`, `opa` and Core's other top-level keys | the same key under `core`: `core.image`, `core.logging`, `core.additionalEnv`, … |
+| `auth.header.certificate` | `global.auth.header.certificate` |
+| `provisioningRabbitMq.enabled` | `global.provisioning.rabbitMq.enabled` |
+
+Everything else, `global` and the block of every other service included, is the same in both layouts. Three more rules apply to a file in the layout from 2.22.0:
+
+- The notes after the CR name a value by its path in the layout before 2.22.0, whichever layout the file has: `# UNMAPPED: logging.audit` also stands for `core.logging.audit`.
+- A value set in both places with different values, for example `image.tag` and `core.image.tag`, is reported with a `# TODO(customization)` note, and the value under `core` (or under `global`) is used. The same value in both places is not reported.
+- A key under `core` that is not one of Core's values is reported as `# UNMAPPED: core.<key>`. `core.platform` and `global.provisioning.rabbitMq.security.enabled` are skipped without a note: they only repeat values of other blocks.
+
 ### Common and shared (spec.common)
 
 Everything shared across components now lives under one consolidated `spec.common` (the former root `image`/`proxy`/`logging`/`trustedCertificates` scalars and the old `spec.global` passthrough), plus the new canonical `spec.common.hostName`.
@@ -158,11 +174,11 @@ The chart fronts even an *external* database with a bundled PgBouncer (`pg-bounc
 
 ### Per-component overrides
 
-The chart's per-service blocks map to each component's shared override surface. Core's image is the chart's top-level `image` block; every other component reads its own block.
+The chart's per-service blocks map to each component's shared override surface. Core's image is the chart's top-level `image` block (`core.image` from ILM 2.22.0); every other component reads its own block.
 
 | Helm value (per service) | Platform CR field | Status |
 |---|---|---|
-| `image` (top-level) | `spec.core.image` | COVERED |
+| `image` (top-level) or `core.image` | `spec.core.image` | COVERED |
 | `authService.*` | `spec.auth.*` | COVERED |
 | `authOpaPolicies.*` | `spec.authOpaPolicies.*` | COVERED |
 | `schedulerService.*` | `spec.scheduler.*` | COVERED |

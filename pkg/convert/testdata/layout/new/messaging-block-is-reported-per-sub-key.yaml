@@ -1,0 +1,6 @@
+core:
+  messaging:
+    timeQuality:
+      enabled: true
+    host: rabbit.local
+    port: 5672

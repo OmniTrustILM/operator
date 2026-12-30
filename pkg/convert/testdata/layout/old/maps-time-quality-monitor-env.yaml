@@ -1,0 +1,17 @@
+timeQualityMonitor:
+  enabled: true
+  additionalEnv:
+    variables:
+      - name: BROKER_AZURE_CREDENTIAL_TYPE
+        value: client-secret
+      - name: BROKER_AZURE_CLIENT_SECRET
+        valueFrom:
+          secretKeyRef: { name: tq-entra, key: client-secret }
+      - name: BROKER_AZURE_TENANT_ID
+        valueFrom:
+          configMapKeyRef: { name: tq-ids, key: tenant-id }
+      - name: POD_NAME
+        valueFrom:
+          fieldRef: { fieldPath: metadata.name }
+    secrets: [tq-extra-secret]
+    configMaps: [tq-extra-config]

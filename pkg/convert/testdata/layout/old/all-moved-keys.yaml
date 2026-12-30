@@ -1,0 +1,111 @@
+global:
+  hostName: ilm.example.com
+  database:
+    host: db.example.com
+    name: ilmdb
+  messaging:
+    host: mq.example.com
+    virtualHost: ilm
+  provisioning:
+    apiUrl: https://prov.example.com
+nameOverride: platform
+fullnameOverride: my-platform
+image:
+  registry: harbor.example.com
+  repository: ilm
+  name: core
+  tag: "2.21.0"
+  pullPolicy: Always
+  probes:
+    liveness:
+      enabled: false
+replicaCount: 2
+autoscaling:
+  enabled: true
+workloadType: StatefulSet
+service:
+  type: ClusterIP
+  port: 8080
+volumes:
+  ephemeral:
+    type: memory
+opa:
+  image:
+    tag: "1.0.0"
+timeQualityMonitor:
+  enabled: true
+  image:
+    name: time-quality-monitor
+    tag: "1.0.0"
+    command: [monitor]
+  logging:
+    level: DEBUG
+initContainers:
+  - name: wait
+    image: busybox
+sidecarContainers:
+  - name: sidecar
+    image: busybox
+additionalVolumes:
+  - name: extra
+    emptyDir: {}
+additionalVolumeMounts:
+  - name: extra
+    mountPath: /extra
+additionalPorts:
+  - name: debug
+    containerPort: 5005
+additionalEnv:
+  variables:
+    - name: OTEL_SDK_DISABLED
+      value: "true"
+logging:
+  level: DEBUG
+  format: ecs
+  audit:
+    enabled: true
+platformInstanceId: 7
+javaOpts: "-Xmx2g"
+serviceAccount:
+  create: true
+podLabels:
+  team: pki
+podAnnotations:
+  example.com/scrape: "true"
+podSecurityContext:
+  runAsNonRoot: true
+database:
+  socketTimeoutSeconds: 40
+  existingSecret: core-db
+registerInternalKeycloak: false
+clustering:
+  enabled: true
+curl:
+  image:
+    tag: "8.0.0"
+messaging:
+  timeQuality:
+    enabled: true
+  host: rabbit.local
+trusted:
+  certificates: core-trusted-placeholder
+registerAdmin:
+  enabled: true
+  admin:
+    username: admin
+    name: Admin
+    email: admin@example.com
+    certificate: admin-certificate-placeholder
+auth:
+  header:
+    certificate: X-APP-CERTIFICATE
+provisioningRabbitMq:
+  enabled: true
+  service:
+    port: 8090
+authService:
+  replicaCount: 3
+  service:
+    port: 8081
+somethingTotallyUnknown:
+  foo: bar

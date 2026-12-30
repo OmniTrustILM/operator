@@ -1,0 +1,36 @@
+global:
+  image:
+    pullSecrets: [regcred]
+  database:
+    host: db.example.com
+    port: 5432
+    name: ilmdb
+    username: ilmuser
+    password: 54R0dFPL5Iwo2BS
+  messaging:
+    host: mq.example.com
+    port: 5672
+    virtualHost: ilm
+    username: mquser
+    password: super-mq-pass
+  httpProxy: http://proxy:3128
+image:
+  registry: harbor.example.com
+  repository: ilm
+  name: core
+  tag: "1.2.3"
+  pullPolicy: Always
+additionalEnv:
+  variables:
+    - name: OTEL_SDK_DISABLED
+      value: "false"
+logging:
+  level: DEBUG
+ingress:
+  enabled: true
+  class: nginx
+  certificate:
+    source: letsencrypt
+letsEncrypt:
+  email: ops@example.com
+  environment: staging

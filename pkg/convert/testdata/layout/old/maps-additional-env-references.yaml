@@ -1,0 +1,26 @@
+additionalEnv:
+  variables:
+    - name: BROKER_AZURE_TENANT_ID
+      valueFrom:
+        secretKeyRef: { name: entra-id, key: tenant }
+schedulerService:
+  additionalEnv:
+    variables:
+      - name: BROKER_AZURE_CLIENT_SECRET
+        valueFrom:
+          secretKeyRef: { name: entra-id, key: client-secret }
+      - name: BROKER_AZURE_CLIENT_ID
+        valueFrom:
+          configMapKeyRef: { name: entra-ids, key: client-id }
+      - name: POD_NAME
+        valueFrom:
+          fieldRef: { fieldPath: metadata.name }
+timeQualityMonitor:
+  enabled: true
+  additionalEnv:
+    variables:
+      - name: BROKER_AZURE_CREDENTIAL_TYPE
+        value: client-secret
+      - name: RETRIES
+        valueFrom:
+          secretKeyRef: { name: monitor-tuning, key: retries, optional: true }
