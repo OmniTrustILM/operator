@@ -57,18 +57,15 @@ var layoutMoves = []keyMove{
 	{"fullnameOverride", "core.fullnameOverride"},
 }
 
-// layoutCopies lists the paths of the new layout that only repeat values of other blocks, which the converter reads or
-// reports there.
-var layoutCopies = []string{"core.platform", "global.provisioning.rabbitMq.security.enabled"}
+// layoutLeftovers lists the blocks of the new layout that the converter drops once the moved keys are out of them:
+// what is left only repeats values of other blocks, which the converter reads or reports there.
+var layoutLeftovers = []string{"core.platform", "global.provisioning.rabbitMq"}
 
 // normalizeLayout returns values in the old layout, the one the converter reads, and a finding for each key that both
 // layouts set to different values. The value of the new layout wins. Keys under core that it does not know stay there.
 // The caller's values are not changed: every map on a changed path is copied.
 func normalizeLayout(values vals) (vals, []string) {
 	var findings []string
-	for _, path := range layoutCopies {
-		_, values, _ = takePath(values, strings.Split(path, "."))
-	}
 	for _, move := range layoutMoves {
 		value, rest, found := takePath(values, strings.Split(move.to, "."))
 		if !found {
@@ -85,6 +82,9 @@ func normalizeLayout(values vals) (vals, []string) {
 				"%s is set at the top level to a value that is not a block; %s replaces it", scalar, move.to))
 		}
 		values = withPath(rest, from, value)
+	}
+	for _, path := range layoutLeftovers {
+		_, values, _ = takePath(values, strings.Split(path, "."))
 	}
 	return values, findings
 }

@@ -151,6 +151,8 @@ func TestNormalizeLayout(t *testing.T) {
 			want: `{global: {hostName: h}, provisioningRabbitMq: {enabled: true}}`},
 		{name: "the other provisioning keys survive", values: `{global: {provisioning: {apiUrl: u, rabbitMq: {enabled: true}}}}`,
 			want: `{global: {provisioning: {apiUrl: u}}, provisioningRabbitMq: {enabled: true}}`},
+		{name: "an empty RabbitMQ security block is dropped", values: `{global: {provisioning: {rabbitMq: {enabled: true, security: {}}}}}`,
+			want: `{provisioningRabbitMq: {enabled: true}}`},
 		{name: "the copy of the RabbitMQ security toggle is dropped", values: `{global: {provisioning: {rabbitMq: {security: {enabled: true}}}}}`,
 			want: `{}`},
 	}
@@ -166,8 +168,14 @@ func TestNormalizeLayout(t *testing.T) {
 // TestConvert_ProvisioningRabbitMqAloneCreatesNoProvisioning proves that the RabbitMQ toggle under global.provisioning
 // does not turn on spec.provisioning, which the chart's remote-proxy provisioning values do.
 func TestConvert_ProvisioningRabbitMqAloneCreatesNoProvisioning(t *testing.T) {
-	r := Convert(decode(t, `global: {provisioning: {rabbitMq: {enabled: true}}}`), "ilm", testNamespace)
-	assert.Nil(t, r.Platform.Spec.Provisioning)
+	for _, doc := range []string{
+		`global: {provisioning: {rabbitMq: {enabled: true}}}`,
+		`global: {provisioning: {rabbitMq: {enabled: true, security: {}}}}`,
+		`global: {provisioning: {rabbitMq: {}}}`,
+	} {
+		r := Convert(decode(t, doc), "ilm", testNamespace)
+		assert.Nil(t, r.Platform.Spec.Provisioning, doc)
+	}
 }
 
 // TestConvert_DoesNotChangeItsInput proves that the conversion leaves the caller's values as they were, also where it

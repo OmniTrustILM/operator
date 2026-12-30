@@ -76,7 +76,7 @@ Everything else, `global` and the block of every other service included, is the 
 
 - The notes after the CR name a value by its path in the layout before 2.22.0, whichever layout the file has: `# UNMAPPED: logging.audit` also stands for `core.logging.audit`.
 - A value set in both places with different values, for example `image.tag` and `core.image.tag`, is reported with a `# TODO(customization)` note, and the value under `core` (or under `global`) is used. The same value in both places is not reported.
-- A key under `core` that is not one of Core's values is reported as `# UNMAPPED: core.<key>`. `core.platform` and `global.provisioning.rabbitMq.security.enabled` are skipped without a note: they only repeat values of other blocks.
+- A key under `core` that is not one of Core's values is reported as `# UNMAPPED: core.<key>`. `core.platform` and what is left under `global.provisioning.rabbitMq` are skipped without a note: they only repeat values of other blocks.
 
 ### Common and shared (spec.common)
 
