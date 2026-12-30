@@ -80,6 +80,9 @@ func normalizeLayout(values vals) (vals, []string) {
 			value, differing = mergeLayouts(previous, value, move)
 			findings = append(findings, differing...)
 			rest = others
+		} else if scalar := scalarOnPath(rest, from); scalar != "" {
+			findings = append(findings, fmt.Sprintf(
+				"%s is set at the top level to a value that is not a block; %s replaces it", scalar, move.to))
 		}
 		values = withPath(rest, from, value)
 	}
@@ -104,6 +107,20 @@ func takePath(node vals, path []string) (interface{}, vals, bool) {
 		delete(rest, path[0])
 	}
 	return value, rest, true
+}
+
+// scalarOnPath returns the path of the first value above the end of path that is set and is not a map, which withPath
+// replaces by a map. It returns "" when there is none.
+func scalarOnPath(node vals, path []string) string {
+	for i, key := range path[:len(path)-1] {
+		value, set := node[key]
+		child, isMap := value.(vals)
+		if set && !isMap && !isEmpty(value) {
+			return strings.Join(path[:i+1], ".")
+		}
+		node = child
+	}
+	return ""
 }
 
 // withPath returns a copy of node with value set at path.

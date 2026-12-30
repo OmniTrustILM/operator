@@ -100,6 +100,12 @@ func TestConvert_KeySetInBothLayouts(t *testing.T) {
 			findings: []string{"auth.header.certificate is set both at the top level and as global.auth.header.certificate with different values; global.auth.header.certificate is used"},
 		},
 		{
+			name:     "a scalar where the old layout has a block",
+			values:   `{auth: legacy, global: {auth: {header: {certificate: X-NEW}}}}`,
+			want:     `{auth: {header: {certificate: X-NEW}}}`,
+			findings: []string{"auth is set at the top level to a value that is not a block; global.auth.header.certificate replaces it"},
+		},
+		{
 			name:   "an equal paired name",
 			values: `{nameOverride: ilm, core: {nameOverride: ilm}}`,
 			want:   `{nameOverride: ilm}`,
