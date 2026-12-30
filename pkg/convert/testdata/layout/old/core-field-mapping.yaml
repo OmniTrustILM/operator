@@ -6,7 +6,7 @@ global:
     port: 5432
     name: ilmdb
     username: ilmuser
-    password: 54R0dFPL5Iwo2BS
+    password: db-placeholder
   messaging:
     host: mq.example.com
     port: 5672
