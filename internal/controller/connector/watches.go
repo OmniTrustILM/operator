@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	connbuilder "github.com/OmniTrustILM/operator/internal/builder/connector"
 )
 
 // refNamesFunc extracts the reference names from a Connector that should be
@@ -72,5 +73,13 @@ func (r *Reconciler) findConnectorsForConfigMap(ctx context.Context, obj client.
 			names[i] = cmr.Name
 		}
 		return names
+	})
+}
+
+// findConnectorsForServiceAccount returns reconcile requests for all Connectors that use the given
+// ServiceAccount without managing it.
+func (r *Reconciler) findConnectorsForServiceAccount(ctx context.Context, obj client.Object) []reconcile.Request {
+	return r.findConnectorsForRef(ctx, obj, "serviceaccount", func(conn *otilmv1alpha1.Connector) []string {
+		return []string{connbuilder.ExistingServiceAccount(conn)}
 	})
 }

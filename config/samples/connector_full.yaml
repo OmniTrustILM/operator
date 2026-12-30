@@ -19,6 +19,15 @@ spec:
     port: 8443
     type: ClusterIP
 
+  # Further TCP ports, added to the container, the Service and the NetworkPolicy. ingressFrom
+  # opens this one port to more sources; those in networkPolicy.ingressFrom reach every port.
+  additionalPorts:
+    - name: callback
+      port: 9090
+      ingressFrom:
+        - ipBlock:
+            cidr: 203.0.113.0/24
+
   # This connector is the sole writer of an appliance-side resource, so a rollout must
   # never run two of its pods at once. Only Recreate holds that line.
   strategy:
@@ -78,7 +87,7 @@ spec:
     periodSeconds: 30
     timeoutSeconds: 10
 
-  # Admits the connector's port only from this namespace, the operator and the sources in
+  # Admits the connector's ports only from this namespace, the operator and the sources in
   # ingressFrom (on by default).
   networkPolicy:
     enabled: true
@@ -94,6 +103,16 @@ spec:
       value: "INFO"
     - name: JAVA_OPTS
       value: "-Xms128m -Xmx384m"
+    # From the pod, or from the resources of the connector's container.
+    - name: POD_IP
+      valueFrom:
+        fieldRef:
+          fieldPath: status.podIP
+    - name: MEMORY_LIMIT_MIB
+      valueFrom:
+        resourceFieldRef:
+          resource: limits.memory
+          divisor: 1Mi
 
   secretRefs:
     # Database credentials injected as environment variables
@@ -168,7 +187,9 @@ spec:
     - key: hsm
       operator: Exists
   serviceAccount:
-    name: kms-identity # bind a pre-created workload-identity ServiceAccount
+    # false uses the existing ServiceAccount in name and leaves it unchanged; annotations is then refused.
+    create: true
+    name: kms-identity
     annotations:
       iam.gke.io/gcp-service-account: connector-kms@project.iam.gserviceaccount.com
   initContainers:

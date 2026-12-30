@@ -23,6 +23,16 @@ const (
 	testCIDR        = "10.0.0.0/8"
 )
 
+// createWithField submits a minimal Connector with one spec field set to value exactly as given.
+func createWithField(name, namespace string, value any, path ...string) error {
+	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(newConnector(name, namespace))
+	Expect(err).NotTo(HaveOccurred())
+	u := &unstructured.Unstructured{Object: object}
+	u.SetGroupVersionKind(otilmv1alpha1.GroupVersion.WithKind("Connector"))
+	Expect(unstructured.SetNestedField(u.Object, value, append([]string{"spec"}, path...)...)).To(Succeed())
+	return k8sClient.Create(ctx, u)
+}
+
 var _ = Describe("Connector probe, securityContext and ingressFrom validation", Ordered, func() {
 	var ns string
 
@@ -32,13 +42,7 @@ var _ = Describe("Connector probe, securityContext and ingressFrom validation", 
 
 	// create submits the connector with one spec field set as written: the Go types drop a zero.
 	create := func(name string, value any, path ...string) error {
-		conn := newConnector(name, ns)
-		object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(conn)
-		Expect(err).NotTo(HaveOccurred())
-		u := &unstructured.Unstructured{Object: object}
-		u.SetGroupVersionKind(otilmv1alpha1.GroupVersion.WithKind("Connector"))
-		Expect(unstructured.SetNestedField(u.Object, value, append([]string{"spec"}, path...)...)).To(Succeed())
-		return k8sClient.Create(ctx, u)
+		return createWithField(name, ns, value, path...)
 	}
 
 	DescribeTable("refuses",

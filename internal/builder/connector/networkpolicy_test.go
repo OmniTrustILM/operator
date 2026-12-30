@@ -87,3 +87,27 @@ func TestBuildNetworkPolicyIngressFrom(t *testing.T) {
 	from := connector.BuildNetworkPolicy(conn, testOperatorNamespace).Spec.Ingress[0].From
 	assert.Equal(t, append(defaults, peer), from)
 }
+
+func TestBuildNetworkPolicyAdditionalPorts(t *testing.T) {
+	conn := newTestConnector()
+	peer := networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: "203.0.113.0/24"}}
+	conn.Spec.AdditionalPorts = []otilmv1alpha1.ConnectorPort{
+		{Name: "admin", Port: 9091},
+		{Name: "callback", Port: 9090, IngressFrom: []networkingv1.NetworkPolicyPeer{peer}},
+	}
+
+	ingress := connector.BuildNetworkPolicy(conn, testOperatorNamespace).Spec.Ingress
+	require.Len(t, ingress, 2)
+
+	var numbers []int32
+	for _, port := range ingress[0].Ports {
+		numbers = append(numbers, port.Port.IntVal)
+	}
+	assert.Equal(t, []int32{8080, 9091, 9090}, numbers)
+	assert.NotContains(t, ingress[0].From, peer, "the source of one port must not reach the others")
+
+	assert.Equal(t, networkingv1.NetworkPolicyIngressRule{
+		Ports: []networkingv1.NetworkPolicyPort{{Protocol: ptr.To(corev1.ProtocolTCP), Port: ptr.To(intstr.FromString("callback"))}},
+		From:  []networkingv1.NetworkPolicyPeer{peer},
+	}, ingress[1])
+}

@@ -96,7 +96,7 @@ func TestApplyCommonMetadataKeepsMoreSpecificKeys(t *testing.T) {
 	conn.Spec.PodLabels = map[string]string{testSharedKey: "pod"}
 	conn.Spec.PodAnnotations = map[string]string{testSharedKey: "pod"}
 	conn.Spec.Metrics.ServiceMonitor.Labels = map[string]string{testSharedKey: "monitor"}
-	conn.Spec.ServiceAccount = &otilmv1alpha1.ServiceAccountSpec{Annotations: map[string]string{testSharedKey: "account"}}
+	conn.Spec.ServiceAccount = &otilmv1alpha1.ConnectorServiceAccountSpec{Annotations: map[string]string{testSharedKey: "account"}}
 
 	dep := connector.BuildDeployment(conn, testChecksum)
 	connector.ApplyCommonMetadata(dep, conn, globalMetadata())
@@ -117,7 +117,7 @@ func TestApplyCommonMetadataKeepsMoreSpecificKeys(t *testing.T) {
 
 func TestApplyCommonMetadataLeavesTheSpecAlone(t *testing.T) {
 	conn := metadataConnector()
-	conn.Spec.ServiceAccount = &otilmv1alpha1.ServiceAccountSpec{Annotations: map[string]string{"example.com/role": "a"}}
+	conn.Spec.ServiceAccount = &otilmv1alpha1.ConnectorServiceAccountSpec{Annotations: map[string]string{"example.com/role": "a"}}
 	before := conn.DeepCopy()
 	global := globalMetadata()
 

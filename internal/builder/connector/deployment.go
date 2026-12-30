@@ -9,6 +9,7 @@ package connector
 import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
@@ -37,15 +38,10 @@ func component(conn *otilmv1alpha1.Connector, configChecksum string) common.Comp
 	image, pullPolicy := common.ResolveImage(nil, "", otilmv1alpha1.ImageSpec{}, conn.Spec.Image)
 	port := conn.Spec.Service.Port
 
-	inlineEnv := make([]common.EnvPair, 0, len(conn.Spec.Env))
-	for _, e := range conn.Spec.Env {
-		inlineEnv = append(inlineEnv, common.EnvPair{Name: e.Name, Value: e.Value})
-	}
-
-	// Keyed secret/configmap refs render via the shared CRD-agnostic projection and
-	// ride in ExtraEnv (appended last, so a user keyed ref wins on a duplicate name —
-	// Kubernetes container env is last-duplicate-wins).
-	var extraEnv []corev1.EnvVar
+	// Keyed secret/configmap refs render via the shared CRD-agnostic projection and follow
+	// spec.env, so a user keyed ref wins on a duplicate name — Kubernetes container env is
+	// last-duplicate-wins.
+	extraEnv := buildEnv(conn.Spec.Env)
 	var envFrom []corev1.EnvFromSource
 	var volumes []corev1.Volume
 	var volumeMounts []corev1.VolumeMount
@@ -99,15 +95,9 @@ func component(conn *otilmv1alpha1.Connector, configChecksum string) common.Comp
 		Replicas:      replicas,
 		Port:          port,
 		ServiceType:   corev1.ServiceType(conn.Spec.Service.Type),
-		ServicePorts: []corev1.ServicePort{{
-			Name:       "http",
-			Port:       port,
-			TargetPort: intstr.FromInt32(port),
-			Protocol:   corev1.ProtocolTCP,
-		}},
-		Env:      inlineEnv,
-		ExtraEnv: extraEnv,
-		EnvFrom:  envFrom,
+		ServicePorts:  []corev1.ServicePort{servicePort("http", port)},
+		ExtraEnv:      extraEnv,
+		EnvFrom:       envFrom,
 		Probes: common.Probes{
 			Liveness:  buildProbe(conn, livenessProbe, port),
 			Readiness: buildProbe(conn, readinessProbe, port),
@@ -124,6 +114,14 @@ func component(conn *otilmv1alpha1.Connector, configChecksum string) common.Comp
 		PodLabels:              conn.Spec.PodLabels,
 		LabelsOverride:         Labels(conn),
 		SelectorLabelsOverride: SelectorLabels(conn),
+	}
+	for _, p := range conn.Spec.AdditionalPorts {
+		c.ServicePorts = append(c.ServicePorts, servicePort(p.Name, p.Port))
+		c.AdditionalPorts = append(c.AdditionalPorts, corev1.ContainerPort{
+			Name:          p.Name,
+			ContainerPort: p.Port,
+			Protocol:      corev1.ProtocolTCP,
+		})
 	}
 	if conn.Spec.Resources != nil {
 		c.Resources = *conn.Spec.Resources
@@ -152,6 +150,49 @@ func component(conn *otilmv1alpha1.Connector, configChecksum string) common.Comp
 		c.ServiceAccountAnnotations = conn.Spec.ServiceAccount.Annotations
 	}
 	return c
+}
+
+func servicePort(name string, port int32) corev1.ServicePort {
+	return corev1.ServicePort{
+		Name:       name,
+		Port:       port,
+		TargetPort: intstr.FromInt32(port),
+		Protocol:   corev1.ProtocolTCP,
+	}
+}
+
+// buildEnv renders spec.env in its order, which decides what a $(VAR) reference can see. An entry
+// without a name is dropped, as the shared builder does.
+func buildEnv(entries []otilmv1alpha1.ConnectorEnvVar) []corev1.EnvVar {
+	env := make([]corev1.EnvVar, 0, len(entries))
+	for _, e := range entries {
+		if e.Name == "" {
+			continue
+		}
+		env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value, ValueFrom: buildEnvSource(e.ValueFrom)})
+	}
+	return env
+}
+
+func buildEnvSource(source *otilmv1alpha1.ConnectorEnvVarSource) *corev1.EnvVarSource {
+	switch {
+	case source == nil:
+		return nil
+	case source.FieldRef != nil:
+		return &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{
+			APIVersion: "v1",
+			FieldPath:  source.FieldRef.FieldPath,
+		}}
+	case source.ResourceFieldRef != nil:
+		selector := &corev1.ResourceFieldSelector{Resource: source.ResourceFieldRef.Resource}
+		if divisor := source.ResourceFieldRef.Divisor; divisor != "" {
+			// The CRD admits only valid quantities here.
+			selector.Divisor = resource.MustParse(divisor)
+		}
+		return &corev1.EnvVarSource{ResourceFieldRef: selector}
+	default:
+		return nil
+	}
 }
 
 type probeType int

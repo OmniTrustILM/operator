@@ -232,7 +232,7 @@ func TestBuildDeploymentProbeEmptyPath(t *testing.T) {
 
 func TestBuildDeploymentEnvVars(t *testing.T) {
 	conn := newTestConnector()
-	conn.Spec.Env = []otilmv1alpha1.EnvVar{
+	conn.Spec.Env = []otilmv1alpha1.ConnectorEnvVar{
 		{Name: "FOO", Value: "bar"},
 		{Name: "DB_HOST", Value: "localhost"},
 	}
@@ -257,7 +257,7 @@ func TestBuildDeploymentEnvVars(t *testing.T) {
 // "one" here, where dropping the first A would leave B before any A and give it the literal "$(A)".
 func TestBuildDeploymentKeepsDuplicateEnvNames(t *testing.T) {
 	conn := newTestConnector()
-	conn.Spec.Env = []otilmv1alpha1.EnvVar{
+	conn.Spec.Env = []otilmv1alpha1.ConnectorEnvVar{
 		{Name: "A", Value: "one"},
 		{Name: "B", Value: "$(A)"},
 		{Name: "A", Value: "two"},
@@ -270,6 +270,43 @@ func TestBuildDeploymentKeepsDuplicateEnvNames(t *testing.T) {
 		{Name: "B", Value: "$(A)"},
 		{Name: "A", Value: "two"},
 	}, c.Env)
+}
+
+func TestBuildDeploymentEnvValueFrom(t *testing.T) {
+	conn := newTestConnector()
+	fromSecret := "POD_IP"
+	conn.Spec.Env = []otilmv1alpha1.ConnectorEnvVar{
+		{Name: "POD_IP", ValueFrom: &otilmv1alpha1.ConnectorEnvVarSource{
+			FieldRef: &otilmv1alpha1.ConnectorFieldRef{FieldPath: "status.podIP"},
+		}},
+		{Name: "URL", Value: "http://$(POD_IP)"},
+		{Name: "", Value: "dropped"},
+		{Name: "CPU", ValueFrom: &otilmv1alpha1.ConnectorEnvVarSource{
+			ResourceFieldRef: &otilmv1alpha1.ConnectorResourceFieldRef{Resource: "limits.cpu"},
+		}},
+		{Name: "MEMORY", ValueFrom: &otilmv1alpha1.ConnectorEnvVarSource{
+			ResourceFieldRef: &otilmv1alpha1.ConnectorResourceFieldRef{Resource: "limits.memory", Divisor: "1Mi"},
+		}},
+		{Name: "NONE", ValueFrom: &otilmv1alpha1.ConnectorEnvVarSource{}},
+	}
+	conn.Spec.SecretRefs = []otilmv1alpha1.SecretRef{{
+		Name: testSecretName,
+		Type: otilmv1alpha1.RefTypeEnv,
+		Keys: []otilmv1alpha1.RefKeyMapping{{SecretKey: "ip", EnvVar: &fromSecret}},
+	}}
+
+	env := connector.BuildDeployment(conn, testChecksum).Spec.Template.Spec.Containers[0].Env
+
+	require.Len(t, env, 6)
+	assert.Equal(t, []corev1.EnvVar{
+		{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{APIVersion: "v1", FieldPath: "status.podIP"}}},
+		{Name: "URL", Value: "http://$(POD_IP)"},
+		{Name: "CPU", ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &corev1.ResourceFieldSelector{Resource: "limits.cpu"}}},
+		{Name: "MEMORY", ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &corev1.ResourceFieldSelector{Resource: "limits.memory", Divisor: resource.MustParse("1Mi")}}},
+		{Name: "NONE"},
+	}, env[:5])
+	assert.Equal(t, "POD_IP", env[5].Name, "the keyed reference comes last, so it wins")
+	assert.NotNil(t, env[5].ValueFrom.SecretKeyRef)
 }
 
 func TestBuildDeploymentSecretRefEnv(t *testing.T) {
@@ -675,7 +712,7 @@ func TestBuildDeploymentSchedulingSidecarsAndSA(t *testing.T) {
 		},
 	}}
 	saName := "kms-identity"
-	conn.Spec.ServiceAccount = &otilmv1alpha1.ServiceAccountSpec{
+	conn.Spec.ServiceAccount = &otilmv1alpha1.ConnectorServiceAccountSpec{
 		Name:        &saName,
 		Annotations: map[string]string{"iam.gke.io/gcp-service-account": "kms@proj.iam"},
 	}

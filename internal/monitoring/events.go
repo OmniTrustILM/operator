@@ -27,4 +27,7 @@ const (
 	// ReasonNetworkPolicyNotOwned reports a NetworkPolicy that carries a Connector's or Proxy's
 	// name but is not controlled by it: the operator leaves it untouched and renders none.
 	ReasonNetworkPolicyNotOwned = "NetworkPolicyNotOwned"
+	// ReasonMissingServiceAccount reports that the existing ServiceAccount a Connector names does
+	// not exist.
+	ReasonMissingServiceAccount = "MissingServiceAccount"
 )

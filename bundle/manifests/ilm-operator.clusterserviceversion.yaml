@@ -64,6 +64,19 @@ metadata:
             "namespace": "ilm-system"
           },
           "spec": {
+            "additionalPorts": [
+              {
+                "ingressFrom": [
+                  {
+                    "ipBlock": {
+                      "cidr": "203.0.113.0/24"
+                    }
+                  }
+                ],
+                "name": "callback",
+                "port": 9090
+              }
+            ],
             "commonAnnotations": {
               "example.com/contact": "pki-team"
             },
@@ -98,6 +111,23 @@ metadata:
               {
                 "name": "JAVA_OPTS",
                 "value": "-Xms128m -Xmx384m"
+              },
+              {
+                "name": "POD_IP",
+                "valueFrom": {
+                  "fieldRef": {
+                    "fieldPath": "status.podIP"
+                  }
+                }
+              },
+              {
+                "name": "MEMORY_LIMIT_MIB",
+                "valueFrom": {
+                  "resourceFieldRef": {
+                    "divisor": "1Mi",
+                    "resource": "limits.memory"
+                  }
+                }
               }
             ],
             "healthCheck": {
@@ -246,6 +276,7 @@ metadata:
               "annotations": {
                 "iam.gke.io/gcp-service-account": "connector-kms@project.iam.gserviceaccount.com"
               },
+              "create": true,
               "name": "kms-identity"
             },
             "sidecars": [
