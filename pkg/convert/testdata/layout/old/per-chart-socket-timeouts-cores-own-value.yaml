@@ -1,0 +1,5 @@
+global:
+  database:
+    host: db
+database:
+  socketTimeoutSeconds: 40

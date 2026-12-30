@@ -1,0 +1,4 @@
+global:
+  database: {host: db, name: d, username: u, password: p}
+core:
+  javaOpts: "-XX:MaxRAMPercentage=75.0"

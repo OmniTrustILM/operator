@@ -1,0 +1,6 @@
+global:
+  database:
+    host: db
+database:
+  socketTimeoutSeconds: 40
+  existingSecret: core-db

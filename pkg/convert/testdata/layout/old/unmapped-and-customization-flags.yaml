@@ -1,0 +1,18 @@
+global:
+  database: { host: db, name: d, username: u, password: p }
+  keycloak: { enabled: true }
+logging:
+  level: INFO
+  audit:
+    enabled: true
+apiGateway:
+  hostAliases:
+    resolveInternalKeycloak: true
+  logging:
+    level: debug
+ejbcaNgConnector:
+  enabled: true
+messagingService:
+  image: { tag: "4.2.0" }
+somethingTotallyUnknown:
+  foo: bar

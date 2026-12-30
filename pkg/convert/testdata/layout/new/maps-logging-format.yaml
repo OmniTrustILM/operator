@@ -1,0 +1,4 @@
+core:
+  logging:
+    level: INFO
+    format: " ECS "

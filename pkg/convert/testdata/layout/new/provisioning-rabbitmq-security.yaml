@@ -1,0 +1,10 @@
+provisioningRabbitMq:
+  bootstrap:
+    security:
+      enabled: true
+global:
+  provisioning:
+    rabbitMq:
+      enabled: true
+      security:
+        enabled: true
