@@ -45,6 +45,7 @@ func setReplicasReady(key types.NamespacedName) {
 		dep.Status.Replicas = 1
 		dep.Status.ReadyReplicas = 1
 		dep.Status.AvailableReplicas = 1
+		dep.Status.UpdatedReplicas, dep.Status.ObservedGeneration = 1, dep.Generation
 		g.Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
 	}, timeout, interval).Should(Succeed())
 }

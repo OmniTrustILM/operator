@@ -1,3 +1,10 @@
+{{- range $name := list "commonLabels" "commonAnnotations" }}
+{{- range $key, $value := index ($.Values.connectors | default dict) $name }}
+{{- if not (kindIs "string" $value) }}
+{{- fail (printf "connectors.%s.%s must be a string: quote the value or use --set-string" $name $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

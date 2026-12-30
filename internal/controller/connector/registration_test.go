@@ -118,6 +118,7 @@ var _ = Describe("Connector registration versions", func() {
 			var dep appsv1.Deployment
 			g.Expect(k8sClient.Get(ctx, key, &dep)).To(Succeed())
 			dep.Status.Replicas, dep.Status.ReadyReplicas, dep.Status.AvailableReplicas = 1, 1, 1
+			dep.Status.UpdatedReplicas, dep.Status.ObservedGeneration = 1, dep.Generation
 			g.Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
 		}, timeout, interval).Should(Succeed())
 	}
@@ -321,6 +322,27 @@ var _ = Describe("Connector registration versions", func() {
 		Consistently(platform.received, time.Second, interval).Should(Equal([]string{
 			"v1:" + legacyName, "v2:" + testConnectorName,
 		}))
+	})
+
+	It("waits for the new pods before it registers a version added with them", func() {
+		platform := newFakePlatform(alwaysOK)
+		key := create("reg-rollout", spec(platform.server.URL))
+		makeReady(key)
+		expectResults(key, registeredV2)
+
+		update(key, func(c *otilmv1alpha1.Connector) {
+			c.Spec.Image.Tag = "with-v1"
+			c.Spec.Registration.Versions = both
+		})
+		Eventually(func(g Gomega) {
+			c := get(g, key)
+			g.Expect(c.Status.ObservedGeneration).To(Equal(c.Generation))
+			g.Expect(c.Status.Phase).To(Equal(otilmv1alpha1.ConnectorPhaseRunning))
+		}, timeout, interval).Should(Succeed())
+		Consistently(platform.received, time.Second, interval).Should(Equal([]string{"v2:" + testConnectorName}))
+
+		makeReady(key)
+		expectResults(key, registeredBoth)
 	})
 
 	It("sends the next version with the settings of a change made in between", func() {

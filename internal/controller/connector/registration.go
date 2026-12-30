@@ -13,11 +13,13 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -49,9 +51,18 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 
 	targets := registration.Targets(conn.Spec.Registration)
 	results := priorResults(conn.Status.Registration, previous)
+	var rollout time.Duration
 	for _, target := range targets {
 		if result, _ := findResult(results, target.Version); !isDue(result, conn.Generation, time.Now()) {
 			continue
+		}
+		complete, err := r.rolloutComplete(ctx, conn)
+		if err != nil {
+			return 0, err
+		}
+		if !complete {
+			rollout = requeueDelay
+			break
 		}
 		unchanged, err := r.readRegistration(ctx, conn)
 		if err != nil {
@@ -87,7 +98,21 @@ func (r *Reconciler) handleRegistration(ctx context.Context, conn *otilmv1alpha1
 	if len(failures) > 0 {
 		setRegistrationFailed(conn, previous, failurePrefix+strings.Join(failures, "; "))
 	}
-	return retryAfter, nil
+	return max(retryAfter, rollout), nil
+}
+
+// rolloutComplete reports that only pods of the current template run. The platform calls the
+// connector when it registers it, and an old pod may not serve the version yet.
+func (r *Reconciler) rolloutComplete(ctx context.Context, conn *otilmv1alpha1.Connector) (bool, error) {
+	var deploy appsv1.Deployment
+	key := client.ObjectKey{Namespace: conn.Namespace, Name: connbuilder.ChildResourceName(conn)}
+	if err := r.APIReader.Get(ctx, key, &deploy); err != nil {
+		return false, err
+	}
+	status := deploy.Status
+	return status.ObservedGeneration >= deploy.Generation &&
+		status.UpdatedReplicas == ptr.Deref(deploy.Spec.Replicas, 1) &&
+		status.Replicas == status.UpdatedReplicas, nil
 }
 
 // readRegistration takes over the registration status the apiserver holds. The cache can lag behind

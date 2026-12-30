@@ -74,7 +74,7 @@ type Reconciler struct {
 	Scheme   *runtime.Scheme
 	Recorder record.EventRecorder
 
-	// APIReader reads the registration status past the cache.
+	// APIReader reads past the cache what a registration depends on.
 	APIReader client.Reader
 
 	// HealthClient replaces connectorhealth.NewHTTPClient for the health checks when set.

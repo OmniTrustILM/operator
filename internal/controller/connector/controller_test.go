@@ -1234,6 +1234,7 @@ var _ = Describe("Connector Controller", func() {
 				dep.Status.Replicas = 1
 				dep.Status.ReadyReplicas = 1
 				dep.Status.AvailableReplicas = 1
+				dep.Status.UpdatedReplicas, dep.Status.ObservedGeneration = 1, dep.Generation
 				g.Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
 			}, timeout, interval).Should(Succeed())
 
@@ -1316,6 +1317,7 @@ var _ = Describe("Connector Controller", func() {
 				dep.Status.Replicas = 1
 				dep.Status.ReadyReplicas = 1
 				dep.Status.AvailableReplicas = 1
+				dep.Status.UpdatedReplicas, dep.Status.ObservedGeneration = 1, dep.Generation
 				g.Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
 			}, timeout, interval).Should(Succeed())
 
@@ -1394,6 +1396,7 @@ var _ = Describe("Connector Controller", func() {
 				dep.Status.Replicas = 1
 				dep.Status.ReadyReplicas = 1
 				dep.Status.AvailableReplicas = 1
+				dep.Status.UpdatedReplicas, dep.Status.ObservedGeneration = 1, dep.Generation
 				g.Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
 			}, timeout, interval).Should(Succeed())
 
