@@ -1203,6 +1203,14 @@ spec:
           verbs:
           - create
           - patch
+        - apiGroups:
+          - ""
+          resourceNames:
+          - ilm-operator-controller-manager
+          resources:
+          - serviceaccounts/token
+          verbs:
+          - create
         serviceAccountName: ilm-operator-controller-manager
     strategy: deployment
   installModes:

@@ -25,12 +25,17 @@ const (
 
 	// maxErrorBody bounds, in bytes, how much of an error answer is read, and how much of the rest is drained.
 	maxErrorBody = 64 << 10
+
+	invalidURL = "creating request: invalid platform URL"
 )
 
 // Client is an HTTP client for the ILM Core platform API.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
+
+	// answered is the request the last answer belongs to, the final one after redirects.
+	answered *http.Request
 }
 
 // Error represents an error returned by the platform API.
@@ -96,34 +101,19 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.requestURL(path), bytes.NewReader(jsonBody))
 	if err != nil {
 		// The cause quotes the URL, so it is not wrapped.
-		return errors.New("creating request: invalid platform URL")
+		return errors.New(invalidURL)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		// Transport error: retryable. Do not surface err.Error() — it may include the
-		// request URL (and thus Core's host/coordinates); use a generic phrase instead.
-		return &Error{
-			StatusCode: 0,
-			Message:    "transport error contacting platform",
-			Retryable:  true,
-		}
+		return transportError()
 	}
 	defer func() { _ = resp.Body.Close() }()
+	c.answered = resp.Request
 
 	if resp.StatusCode >= 400 {
-		// SECURITY: the body may echo request material, so it goes only into reason, which stays
-		// out of Error(). An unreadable body leaves reason empty. A limited rest is drained so the
-		// connection can be reused.
-		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
-		return &Error{
-			StatusCode: resp.StatusCode,
-			Message:    fmt.Sprintf("registration failed with status %d", resp.StatusCode),
-			Retryable:  retryableStatus(resp.StatusCode),
-			reason:     errorReason(errorBody),
-		}
+		return responseError(resp, "registration")
 	}
 
 	// Success path: the body is the operator's own expected response shape (not error
@@ -149,6 +139,46 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 	}
 
 	return nil
+}
+
+// issuer returns the base URL of the platform that answered the last Post to path: the client's own,
+// or the one a redirect led to. It is empty when the redirect did not keep the method and the path,
+// because the answer then is not one to a POST to path.
+func (c *Client) issuer(path string) string {
+	if c.answered.Response == nil {
+		return c.baseURL
+	}
+	base, found := strings.CutSuffix(c.answered.URL.Path, path)
+	if !found || c.answered.Method != http.MethodPost {
+		return ""
+	}
+	return (&url.URL{Scheme: c.answered.URL.Scheme, Host: c.answered.URL.Host, Path: base}).String()
+}
+
+// transportError is retryable. It leaves the cause out, which may include the request URL and thus
+// Core's host.
+func transportError() *Error {
+	return &Error{
+		StatusCode: 0,
+		Message:    "transport error contacting platform",
+		Retryable:  true,
+	}
+}
+
+// responseError describes an answer that refuses action.
+//
+// SECURITY: the body may echo request material, so it goes only into reason, which stays out of
+// Error(). An unreadable body leaves reason empty. A limited rest is drained so the connection can be
+// reused.
+func responseError(resp *http.Response, action string) *Error {
+	errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
+	return &Error{
+		StatusCode: resp.StatusCode,
+		Message:    fmt.Sprintf("%s failed with status %d", action, resp.StatusCode),
+		Retryable:  retryableStatus(resp.StatusCode),
+		reason:     errorReason(errorBody),
+	}
 }
 
 // retryableStatus marks an answer a later attempt can change: a server error, a timeout or a rate limit.

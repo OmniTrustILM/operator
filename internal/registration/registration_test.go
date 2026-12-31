@@ -62,6 +62,32 @@ func TestRegisterSuccess(t *testing.T) {
 	assert.Equal(t, "abc-123", resp.UUID)
 	assert.Equal(t, testConnectorName, resp.Name)
 	assert.Equal(t, "waitingForApproval", resp.Status)
+	assert.Equal(t, server.URL, resp.PlatformURL)
+}
+
+func TestRegisterRecordsWhereARedirectLed(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"uuid":"abc-123"}`))
+	}))
+	defer platform.Close()
+	for name, tc := range map[string]struct {
+		status int
+		target string
+		want   string
+	}{
+		"same request":   {http.StatusPermanentRedirect, "/ilm/api/v2/connector/register", platform.URL + "/ilm/api"},
+		"another path":   {http.StatusTemporaryRedirect, "/ilm/api/v2/connectors/abc-123", ""},
+		"another method": {http.StatusFound, "/ilm/api/v2/connector/register", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			front := httptest.NewServer(http.RedirectHandler(platform.URL+tc.target, tc.status))
+			defer front.Close()
+			resp, err := Register(context.Background(), NewClient(front.URL), &Request{})
+			require.NoError(t, err)
+			assert.Equal(t, "abc-123", resp.UUID)
+			assert.Equal(t, tc.want, resp.PlatformURL)
+		})
+	}
 }
 
 func TestRegisterErrors(t *testing.T) {

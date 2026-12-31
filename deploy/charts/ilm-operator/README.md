@@ -90,7 +90,7 @@ The following values may be configured:
 | serviceAccount.create      | `true`        | Create service account for the operator                 |
 | serviceAccount.name        | `""`          | Service account name (auto-generated if empty)          |
 | serviceAccount.annotations | `{}`          | Annotations for the service account                     |
-| rbac.create                | `true`        | Create RBAC resources (ClusterRole, ClusterRoleBinding) |
+| rbac.create                | `true`        | Create the operator's roles and role bindings           |
 
 ### Operator Configuration
 

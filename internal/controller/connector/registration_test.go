@@ -185,6 +185,7 @@ var _ = Describe("Connector registration versions", func() {
 		Expect(c.Status.Registration.Versions[0].Name).To(Equal(testConnectorName))
 		Expect(c.Status.Registration.Versions[0].ObservedGeneration).To(Equal(c.Generation))
 		Expect(c.Status.Registration.Versions[0].RegisteredAt).NotTo(BeNil())
+		Expect(c.Status.Registration.Versions[0].PlatformURL).To(Equal(platform.server.URL))
 	})
 
 	It("registers v1 only", func() {

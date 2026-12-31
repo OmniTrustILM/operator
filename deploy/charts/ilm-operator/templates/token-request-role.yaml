@@ -1,0 +1,20 @@
+{{- if .Values.rbac.create }}
+# Lets the operator request a token of its own ServiceAccount, and of no other. The operator
+# authenticates to the platform with it when it removes a deleted Connector.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "ilm-operator.fullname" . }}-token-request-role
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ilm-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts/token
+    resourceNames:
+      - {{ include "ilm-operator.serviceAccountName" . }}
+    verbs:
+      - create
+{{- end }}

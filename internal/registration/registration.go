@@ -52,6 +52,10 @@ type Response struct {
 	UUID   string `json:"uuid"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
+
+	// PlatformURL is the base URL of the platform that issued the UUID. It is empty when a redirect
+	// leaves that unclear.
+	PlatformURL string `json:"-"`
 }
 
 const (
@@ -77,6 +81,7 @@ func Register(ctx context.Context, client *Client, req *Request) (*Response, err
 	if resp.UUID == "" {
 		return nil, &Error{StatusCode: http.StatusOK, Message: "the platform answered without a connector UUID", Retryable: true}
 	}
+	resp.PlatformURL = client.issuer(registrationPath)
 	return &resp, nil
 }
 
