@@ -209,6 +209,10 @@ The fence scales the **API gateway** to zero, and the gateway is the edge's only
 Scaling the API gateway back up by hand does not help: the fence re-asserts its zero behind **every** apply, under its own field manager, for as long as the workload is on the fence's list — so the next reconcile undoes it within seconds. The supported ways out are the abort and the forced cutover described below.
 :::
 
+:::warning[Without the API gateway, you stop the outside traffic]
+A platform that runs [without the API gateway](./custom-resources/platform.md#run-without-the-front-end-or-the-api-gateway) (2.22.0 and later) has no gateway to fence. The scheduler and the bundled provisioning service are still stopped, but requests from outside keep reaching Core and can keep the queues from draining. Stop the routes to `core` and `mcp-server` at your edge until the migration reaches CleaningUp. The `MessagingMigration` condition and a `MessagingMigrationEdgeOpen` Event say so. When you turn the gateway off together with an upgrade from a version that needs it, the gateway stays until the cutover and is fenced as usual.
+:::
+
 `status.observedVersion` stays `2.18.0` throughout Fencing and Draining — the platform keeps rendering and reconciling its source version while the migration waits — and moves to `2.19.0` only once CuttingOver starts.
 
 Beyond the messaging topology, this bundle also moves `core` and `frontend-administrator` to 2.19.0, `auth` from 1.6.3 to 1.7.0, and `scheduler` from 1.1.0 to 1.1.1; adds the time-quality-monitor image to the bundle; and renames the platform log-level variable from `LOGGING_LEVEL_COM_CZERTAINLY` to `LOGGING_LEVEL_COM_OTILM` while adding `MESSAGING_TIME_QUALITY_ENABLED` and `PLATFORM_INSTANCE_ID`. Every other component tag is identical between the two releases, so those are the pods you should expect to roll at the cutover.
@@ -275,7 +279,7 @@ The operator refuses to even **start** this migration — with an actionable rea
 - **The migration converts queues in place, but the cluster's `Platform` CRD is older than the operator** (reason `MigrationCRDOutdated`). The CRD drops `status.upgrade.queueConversion`, and without it the cutover would finish without converting a queue. Update the CRD to the operator's version; the operator retries every two minutes. A GitOps tool that caches the operator chart by version (such as a re-published development chart) can hold an old CRD back.
 - **The source topology predates the layout the engine migrates from** (reason `SteppingStoneRequired`) — the 2.17.0 case above.
 
-Once a migration **is** recorded, changing a migration-relevant spec input mid-flight is refused too, with reason **`MigrationInputsChanged`**: `spec.messaging.mode`, `spec.messaging.brokerType`, `spec.messaging.virtualHost`, `spec.provisioning.mode`, `spec.core.timeQualityMonitor.enabled`, or the messaging credentials wiring. Restore the value the migration started with, or revert `spec.version` while the migration is still reversible. Changing a fenced component's `workloadType` mid-flight is likewise refused, with reason `MigrationWorkloadKindChanged`.
+Once a migration **is** recorded, changing a migration-relevant spec input mid-flight is refused too, with reason **`MigrationInputsChanged`**: `spec.messaging.mode`, `spec.messaging.brokerType`, `spec.messaging.virtualHost`, `spec.provisioning.mode`, `spec.core.timeQualityMonitor.enabled`, `spec.gateway.enabled`, or the messaging credentials wiring. Restore the value the migration started with, or revert `spec.version` while the migration is still reversible. Changing a fenced component's `workloadType` mid-flight is likewise refused, with reason `MigrationWorkloadKindChanged`.
 
 One edit that both reverts `spec.version` **and** changes a component's `workloadType` is handled as a pair rather than refused outright: the **abort always runs** — the fence is lifted and the record discarded — and only the `workloadType` switch is held back for that pass, reported as **`WorkloadKindSwitchAfterAbort`**. A switch issued in the same pass would race the fence restore it has only just triggered, so the next reconcile orchestrates it stop-before-start with no migration recorded. Nothing further is required of you unless you no longer want the switch, in which case revert that component's `workloadType`.
 
@@ -428,6 +432,12 @@ A remote proxy that publishes while its destination is unbound loses that messag
 ## Utils Service is removed in 2.22.0
 
 From platform 2.22.0, the operator no longer deploys Utils Service. The `spec.utils` field stays and has no effect. Moving a platform to 2.22.0 removes the Deployment, the Service and the `/utils` route of Utils Service, also when `spec.utils.enabled` is `true`. See [Utils Service is removed](https://docs.otilm.com/docs/certificate-key/installation-guide/deployment/deployment-helm/upgrading#utils-service-is-removed) in the Helm upgrade notes for what changes, and for the functions that have no successor.
+
+## The front-end and the API gateway are optional
+
+From platform 2.22.0 a platform can run without the API gateway, and any version without the front-end. Both stay on until you turn them off; see [Run without the front-end or the API gateway](./custom-resources/platform.md#run-without-the-front-end-or-the-api-gateway).
+
+The front-end now signs out at `/api/logout` instead of `/logout`. A `Platform` created before this operator release keeps the stored value `/logout` in `spec.feAdministrator.url.logout`. That still works, because the `/logout` route stays.
 
 ## Managed-infrastructure major-version upgrades
 

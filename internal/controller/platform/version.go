@@ -14,6 +14,10 @@ import (
 	"github.com/OmniTrustILM/operator/pkg/bom"
 )
 
+// reasonGatewayRequired is the Degraded condition reason when spec.gateway.enabled is false on a
+// platform version that cannot run without the API gateway.
+const reasonGatewayRequired = "GatewayRequired"
+
 // reasonDowngradeForbidden is the Degraded condition reason when an explicit spec.version is
 // older than the version already running (status.observedVersion).
 const reasonDowngradeForbidden = "DowngradeForbidden"

@@ -356,7 +356,7 @@ func (r *Reconciler) restoreMigrationConditionAfterKindSwitch(ctx context.Contex
 		return nil
 	}
 	return r.writeMigrationState(ctx, p, metav1.ConditionTrue,
-		string(p.Status.Upgrade.Phase), migrationPhaseMessage(p.Status.Upgrade))
+		string(p.Status.Upgrade.Phase), migrationProgressMessage(p))
 }
 
 // migrationKindGuardStage names WHY the workload-kind guard is running. It decides the wording
@@ -408,6 +408,13 @@ func migrationSourceVersion(p *otilmv1alpha1.Platform) string {
 // for mid-flight input drift — and it names the ways out. handled=true stops the pass.
 func (r *Reconciler) guardMigrationWorkloadKind(ctx context.Context, p *otilmv1alpha1.Platform, version string, stage migrationKindGuardStage) (bool, ctrl.Result, error) {
 	change, outstanding, err := r.outstandingWorkloadKindSwitch(ctx, p)
+	if from := migrationSourceVersion(p); err == nil && !outstanding && from != "" {
+		// The target may drop a producer that still runs (the API gateway, when the same edit turns
+		// it off), and the fence has to know its live kind. So ask the SOURCE render too.
+		source := p.DeepCopy()
+		source.Spec.Version = from
+		change, outstanding, err = r.outstandingWorkloadKindSwitch(ctx, source)
+	}
 	if err != nil {
 		res, aerr := r.applyOrDegrade(ctx, p, reasonWorkloadKindSwitchError, err)
 		return true, res, aerr

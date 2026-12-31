@@ -49,7 +49,7 @@ func TestBuildFeAdministratorConfigMapDefaults(t *testing.T) {
 	assert.Contains(t, js, "window.__ENV__")
 	assert.Contains(t, js, `"API_URL": "/api"`)
 	assert.Contains(t, js, `"LOGIN_URL": "/login"`)
-	assert.Contains(t, js, `"LOGOUT_URL": "/logout"`)
+	assert.Contains(t, js, `"LOGOUT_URL": "/api/logout"`)
 	assert.Contains(t, js, `"ENABLE_PROXIES": false`)
 }
 

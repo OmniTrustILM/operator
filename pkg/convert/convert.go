@@ -149,6 +149,7 @@ func Convert(values vals, name, namespace string) *Result {
 	r.mapRegisterAdmin(values, spec)
 	r.mapProvisioning(global, spec)
 	r.mapComponents(values, spec)
+	r.mapSwitches(values, global, spec)
 	r.mapCoreFeatures(values, global, spec)
 	r.mapJavaOpts(values, spec)
 	r.mapPlacement(values, spec)
@@ -517,16 +518,24 @@ func secretVariableName(name string) bool {
 	return strings.HasSuffix(upper, "PASSWORD") || strings.HasSuffix(upper, "SECRET") || strings.HasSuffix(upper, "TOKEN")
 }
 
-// mapEdge maps the chart's ingress block (+ letsEncrypt) onto spec.edge. The public FQDN
+// noHostNameNote is the finding for an enabled edge without a host name.
+const noHostNameNote = "a public FQDN is REQUIRED when edge.enabled=true but no global.hostName was found — set common.hostName (or edge.host)"
+
+// mapEdge maps the chart's ingress block (+ letsEncrypt), or its gatewayApi block, onto spec.edge. The public FQDN
 // is NOT duplicated on edge.host: the chart's single global.hostName lives on
 // spec.common.hostName (mapHostName), which the edge inherits via PlatformHost. Set
 // edge.host only when an edge needs a host distinct from the platform-wide hostName.
 func (r *Result) mapEdge(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	ing := mapOf(values["ingress"])
+	enabled, _ := boolOf(ing["enabled"])
+	gatewayAPI := mapOf(values["gatewayApi"])
+	if on, _ := boolOf(gatewayAPI["enabled"]); on {
+		r.mapGatewayAPI(gatewayAPI, enabled, spec)
+		return
+	}
 	if len(ing) == 0 {
 		return
 	}
-	enabled, _ := boolOf(ing["enabled"])
 	edge := &otilmv1alpha1.EdgeSpec{Enabled: enabled, Type: "ingress"}
 	if cls := str(ing["class"]); cls != "" {
 		edge.ClassName = ptrTo(cls)
@@ -564,8 +573,88 @@ func (r *Result) mapEdge(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	// only to give the edge a host that differs from the platform-wide hostName.
 	spec.Edge = edge
 	if spec.Common.HostName == "" && enabled {
+		r.customization = append(r.customization, noHostNameNote)
+	}
+}
+
+// mapGatewayAPI maps the chart's gatewayApi block onto an edge of type gatewayAPI. The chart attaches its
+// HTTPRoute to Gateways that exist, so TLS stays the matter of their listeners and edge.tls is left empty.
+func (r *Result) mapGatewayAPI(gatewayAPI vals, ingressEnabled bool, spec *otilmv1alpha1.PlatformSpec) {
+	edge := &otilmv1alpha1.EdgeSpec{Enabled: true, Type: "gatewayAPI", GatewayAPI: &otilmv1alpha1.GatewayAPISpec{}}
+	spec.Edge = edge
+	if ingressEnabled {
 		r.customization = append(r.customization,
-			"a public FQDN is REQUIRED when edge.enabled=true but no global.hostName was found — set common.hostName (or edge.host)")
+			"ingress.enabled and gatewayApi.enabled are both on, and a Platform has one edge: gatewayApi is used and the ingress block is not copied")
+	}
+
+	refs := slice(gatewayAPI["parentRefs"])
+	if len(refs) == 0 {
+		r.customization = append(r.customization,
+			"gatewayApi.parentRefs is empty: set edge.gatewayAPI.parentRef to your Gateway, or edge.gatewayAPI.gatewayClassName to let the operator create one")
+	} else {
+		edge.GatewayAPI.ParentRef = r.mapParentRef(mapOf(refs[0]))
+	}
+	if len(refs) > 1 {
+		r.unmapped = append(r.unmapped, "gatewayApi.parentRefs (edge.gatewayAPI.parentRef takes one Gateway: the first entry is used)")
+	}
+
+	hostNames := stringSlice(gatewayAPI["hostnames"])
+	if len(hostNames) > 0 && hostNames[0] != spec.Common.HostName {
+		edge.Host = hostNames[0]
+	}
+	if len(hostNames) > 1 {
+		r.unmapped = append(r.unmapped, "gatewayApi.hostnames (edge.host takes one host name: the first entry is used)")
+	}
+	if edge.Host == "" && spec.Common.HostName == "" {
+		r.customization = append(r.customization, noHostNameNote)
+	}
+	if !isEmpty(gatewayAPI["timeouts"]) {
+		r.unmapped = append(r.unmapped, "gatewayApi.timeouts (the operator's HTTPRoute sets no timeout)")
+	}
+	r.flagOtherKeys(gatewayAPI, "gatewayApi.", "enabled", "parentRefs", "hostnames", "timeouts")
+}
+
+// mapParentRef maps one entry of gatewayApi.parentRefs and reports the keys that edge.gatewayAPI.parentRef lacks.
+func (r *Result) mapParentRef(ref vals) *otilmv1alpha1.GatewayParentRef {
+	parent := &otilmv1alpha1.GatewayParentRef{Name: str(ref["name"])}
+	if namespace := str(ref["namespace"]); namespace != "" {
+		parent.Namespace = ptrTo(namespace)
+	}
+	if section := str(ref["sectionName"]); section != "" {
+		parent.SectionName = ptrTo(section)
+	}
+	r.flagOtherKeys(ref, "gatewayApi.parentRefs[0].", "name", "namespace", "sectionName")
+	return parent
+}
+
+// flagOtherKeys reports every key set in block that is not one of known, by its path.
+func (r *Result) flagOtherKeys(block vals, prefix string, known ...string) {
+	for key, v := range block {
+		if !isEmpty(v) && !slices.Contains(known, key) {
+			r.unmapped = append(r.unmapped, prefix+key)
+		}
+	}
+}
+
+// mapSwitches maps the chart's global switches of the front-end and the API gateway, and the address after
+// sign-out. The enabled keys of the two component blocks switch nothing in the chart, so they are reported.
+func (r *Result) mapSwitches(values, global vals, spec *otilmv1alpha1.PlatformSpec) {
+	ui := mapOf(global["feAdministrator"])
+	if enabled, ok := boolOf(ui["enabled"]); ok {
+		spec.FeAdministrator.Enabled = ptrTo(enabled)
+	}
+	spec.FeAdministrator.PostLogoutURL = str(ui["postLogoutUrl"])
+	if enabled, ok := boolOf(mapOf(global["apiGateway"])["enabled"]); ok {
+		spec.Gateway.Enabled = ptrTo(enabled)
+		if !enabled {
+			r.customization = append(r.customization,
+				"global.apiGateway.enabled=false -> gateway.enabled=false: the platform needs version 2.22.0 or later (spec.version), and an enabled edge must be of type gatewayAPI")
+		}
+	}
+	for _, key := range []string{"apiGateway", "feAdministrator"} {
+		if _, ok := mapOf(values[key])["enabled"]; ok {
+			r.unmapped = append(r.unmapped, fmt.Sprintf("%s.enabled (it does nothing in the chart: the switch is global.%s.enabled)", key, key))
+		}
 	}
 }
 
@@ -1117,10 +1206,14 @@ func (r *Result) mapMCPIdentity(security vals, mode string, enabled bool, spec *
 // itself: https://<host>/kc/... on the platform's public host, whichever realm it names, in whatever case the
 // host is written and with the https default port 443 spelled out or not. The Platform rejects such an issuer
 // with an external identity, because it prepares that Keycloak for MCP's managed identity only, so the
-// conversion leaves MCP on the managed identity. The host is the one the builder's PlatformHost resolves. The
-// converter sets no edge.host, which makes it spec.common.hostName; a test keeps that true.
+// conversion leaves MCP on the managed identity. The host is the one the builder's PlatformHost resolves:
+// edge.host, else spec.common.hostName; a test keeps that true.
 func ownKeycloakIssuer(spec *otilmv1alpha1.PlatformSpec, issuer string) bool {
-	host := strings.ToLower(spec.Common.HostName)
+	host := spec.Common.HostName
+	if spec.Edge != nil && spec.Edge.Host != "" {
+		host = spec.Edge.Host
+	}
+	host = strings.ToLower(host)
 	if spec.Keycloak == nil || spec.Keycloak.Mode != modeManaged || host == "" {
 		return false
 	}
@@ -1462,7 +1555,7 @@ func (r *Result) flagGlobalCustomization(global vals) {
 // (mapped, flagged, or deliberately ignored). Anything outside it is flagged "# UNMAPPED".
 var knownTopLevel = func() map[string]bool {
 	keys := []string{
-		"global", "image", "additionalEnv", "logging", "ingress", "letsEncrypt",
+		"global", "image", "additionalEnv", "logging", "ingress", "gatewayApi", "letsEncrypt",
 		"apiGateway", "registerAdmin", "authService", "authOpaPolicies",
 		"schedulerService", "feAdministrator",
 		// "mcpServer" is registered although mapMCP reads only part of the block: flagUnmappedTopLevel

@@ -800,13 +800,25 @@ func keycloakILMWebOrigins(p *otilmv1alpha1.Platform) []interface{} {
 }
 
 // keycloakILMPostLogoutURIs returns the allowed post-logout redirect URI for the ilm client:
-// the platform host's administrator path (https://<host>/administrator/) when the platform has
-// a public FQDN, else a wildcard.
+// the address of postLogoutURL when there is one, else a wildcard.
 func keycloakILMPostLogoutURIs(p *otilmv1alpha1.Platform) string {
+	if u := postLogoutURL(p); u != "" {
+		return u
+	}
+	return "*"
+}
+
+// postLogoutURL returns the address the browser returns to after sign-out:
+// spec.feAdministrator.postLogoutUrl, or the administrator path on the platform host. It is empty
+// when neither is known.
+func postLogoutURL(p *otilmv1alpha1.Platform) string {
+	if u := p.Spec.FeAdministrator.PostLogoutURL; u != "" {
+		return u
+	}
 	if h := PlatformHost(p); h != "" {
 		return httpsScheme + h + postLogoutPath
 	}
-	return "*"
+	return ""
 }
 
 // defaultKeycloakILMProtocolMappers returns the protocol mappers the ilm client needs for

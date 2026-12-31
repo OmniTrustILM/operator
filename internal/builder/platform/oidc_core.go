@@ -363,17 +363,19 @@ func registerInternalKeycloakScript(p *otilmv1alpha1.Platform) string {
 	// Browser-facing realm base (platform hostname, HTTPS). No hostname → fall back to the
 	// back-channel base so the body is still valid.
 	host := oidcBrowserHost(p)
-	var issuer, authz, logout, postLogout string
+	var issuer, authz, logout string
+	postLogout := postLogoutURL(p)
 	if host != "" {
 		browserRealm := fmt.Sprintf("https://%s%s/realms/%s", host, KeycloakRelativePath, realm)
 		issuer = browserRealm
 		authz = browserRealm + "/protocol/openid-connect/auth"
 		logout = browserRealm + "/protocol/openid-connect/logout"
-		postLogout = fmt.Sprintf("https://%s%s", host, postLogoutPath)
 	} else {
 		issuer = backendRealm
 		authz = backendRealm + "/protocol/openid-connect/auth"
 		logout = backendRealm + "/protocol/openid-connect/logout"
+	}
+	if postLogout == "" {
 		postLogout = backendRealm
 	}
 

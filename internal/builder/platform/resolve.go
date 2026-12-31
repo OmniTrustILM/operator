@@ -25,6 +25,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/utils/ptr"
 )
 
 // Well-known intra-platform Service names and ports the operator wires Core to.
@@ -52,7 +53,7 @@ const (
 	tmpMountPath               = "/tmp"
 	defaultFeURLAPI            = "/api"
 	defaultFeURLLogin          = "/login"
-	defaultFeURLLogout         = "/logout"
+	defaultFeURLLogout         = "/api/logout"
 	secretVolumeFileMode       = 0o644
 	// binSh is the shell the operator's init/sidecar containers exec their generated scripts with.
 	binSh = "/bin/sh"
@@ -915,6 +916,12 @@ func ResolveAuth(p *otilmv1alpha1.Platform) common.Component {
 // against /health); liveness is intentionally omitted.
 func authProbes() common.Probes {
 	return httpProbes("/health", 5, "/health")
+}
+
+// FeAdministratorEnabled reports whether fe-administrator renders: an unset switch is on, so the
+// builders need no apiserver defaulting.
+func FeAdministratorEnabled(p *otilmv1alpha1.Platform) bool {
+	return ptr.Deref(p.Spec.FeAdministrator.Enabled, true)
 }
 
 // ResolveFeAdministrator resolves the fe-administrator component's render model.

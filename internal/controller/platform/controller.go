@@ -628,9 +628,9 @@ func (r *Reconciler) checkSingletonGuard(ctx context.Context, platform *otilmv1a
 // the operator — which changes the built-in DefaultVersion — never silently upgrades a
 // running platform; an explicit spec.version is the only upgrade trigger.
 //
-// It refuses an explicit DOWNGRADE and an UNSUPPORTED version (each a terminal steady state →
-// handled=true), pins the resolved version onto the IN-MEMORY Platform so the version-specific
-// builders resolve the SAME bundle the reconciler gated on, and returns that bundle. A bundle
+// It refuses an explicit DOWNGRADE, an UNSUPPORTED version and a version that needs the API gateway
+// the spec turns off (each a terminal steady state → handled=true), pins the resolved version onto
+// the IN-MEMORY Platform so the version-specific builders resolve the SAME bundle the reconciler gated on, and returns that bundle. A bundle
 // this operator carries but does not yet ADVERTISE (Bundle.Released=false) resolves and applies
 // exactly like a released one once spec.version names it explicitly, on a fresh install or as
 // an upgrade of a live platform — Released only gates SupportedVersions()/DefaultVersion
@@ -669,6 +669,15 @@ func (r *Reconciler) resolvePlatformVersion(ctx context.Context, platform *otilm
 	resolvedVersion = effectiveVersion
 	if resolvedVersion == "" {
 		resolvedVersion = bom.DefaultVersion
+	}
+
+	// A migration in flight decides for itself: a revert of spec.version has to reach the abort
+	// that lifts the fence, and the next pass refuses the version here.
+	if platformbuilder.GatewayDisabled(platform) && !bom.GatewayOptional(resolvedVersion) && !migrationInFlight(platform) {
+		res, err = r.steadyState(ctx, platform, reasonGatewayRequired,
+			fmt.Sprintf("gateway.enabled=false is not supported by platform version %s, which needs the API gateway; "+
+				"set spec.version to 2.22.0 or later, or turn the gateway on", resolvedVersion))
+		return "", bundle, true, res, err
 	}
 
 	// Pin the resolved version onto the IN-MEMORY Platform so the version-specific builders

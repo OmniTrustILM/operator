@@ -175,7 +175,7 @@ func (r *Reconciler) writeCleanDrainPolls(ctx context.Context, p *otilmv1alpha1.
 	next := metav1.NewTime(time.Now().Add(migrationDrainPollInterval))
 	u.CleanDrainPolls, u.NextDrainPollAt = polls, &next
 	if err := r.writeMigrationState(ctx, p, metav1.ConditionTrue,
-		string(otilmv1alpha1.MigrationPhaseDraining), migrationDrainMessage(u)); err != nil {
+		string(otilmv1alpha1.MigrationPhaseDraining), migrationDrainMessage(p)); err != nil {
 		u.CleanDrainPolls, u.NextDrainPollAt = previousPolls, previousNext
 		return err
 	}
@@ -196,9 +196,9 @@ func migrationDrainPollDue(p *otilmv1alpha1.Platform, now time.Time) bool {
 
 // migrationDrainMessage is the draining condition's text: the phase message plus how far the
 // consecutive-clean-poll count has got. Counts only — no queue name and no coordinate.
-func migrationDrainMessage(u *otilmv1alpha1.UpgradeStatus) string {
+func migrationDrainMessage(p *otilmv1alpha1.Platform) string {
 	return fmt.Sprintf("%s (%d of %d consecutive clean drain polls)",
-		migrationPhaseMessage(u), u.CleanDrainPolls, migrationCleanDrainPolls)
+		migrationProgressMessage(p), p.Status.Upgrade.CleanDrainPolls, migrationCleanDrainPolls)
 }
 
 // migrationForceCutoverAuthorized reports whether the platform authorises THIS ATTEMPT to

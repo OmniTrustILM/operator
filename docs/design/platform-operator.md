@@ -17,8 +17,8 @@ no coupling between them.
 
 A `Platform` is a single namespaced custom resource that describes a whole ILM deployment:
 the stateless application tier (Core, auth, auth-opa-policies, scheduler,
-fe-administrator, the optional utils (platform versions up to 2.21.0), the Kong API gateway,
-and the optional provisioning service), its database and message broker (either referenced as **external**
+the optional fe-administrator, the optional utils (platform versions up to 2.21.0), the optional
+Kong API gateway, and the optional provisioning service), its database and message broker (either referenced as **external**
 infrastructure or **managed** for you via upstream operators), an optional **edge** (Ingress
 or Gateway API with cert-manager TLS), an optional **managed Keycloak** OIDC provider, and an
 optional first-admin bootstrap. The operator renders and continuously reconciles every owned
@@ -32,8 +32,9 @@ object, gates on the cluster capabilities each feature requires, and reports a p
 2. **Three CRDs, one operator.** `Platform`, `Connector`, and `Proxy` are independent controllers
    sharing the same builder primitives. Nothing connector-related lives in the `Platform`
    CR, and nothing platform-related lives in the `Connector` CR.
-3. **Mandatory services have no `enabled` flag.** Only `utils` (and the optional
-   provisioning, edge, managed-infra, and Keycloak features) are opt-in.
+3. **Mandatory services have no `enabled` flag.** `utils` (and the optional provisioning,
+   edge, managed-infra, and Keycloak features) are opt-in; `feAdministrator` and `gateway`
+   are on by default and can be turned off.
 4. **No sensitive values in the CR.** Credentials, keys, and certificates are `Secret`
    references only — never inline (see the Security model).
 5. **Stateful infrastructure is delegated, never re-templated.** PostgreSQL, RabbitMQ, and
@@ -110,7 +111,7 @@ spec:
     brokerType: rabbitmq                    # rabbitmq | servicebus (AMQP dialect/auth)
     host: rabbitmq.example.com; port: 5672; virtualHost: ilm
     credentials: { secretRef: ilm-messaging }   # usernameKey/passwordKey optional (default username/password)
-    management: { expose: false }           # expose the broker management UI on the gateway /mq (managed RabbitMQ only)
+    management: { expose: false }           # expose the broker management UI on /mq (managed RabbitMQ only)
     # managed:                              # required when mode=managed
     #   replicas: 3; version: "4.3.1"
     #   upgradeAcknowledged: false          # opt in to a MAJOR RabbitMQ version bump of a RUNNING cluster
@@ -176,9 +177,9 @@ spec:
   auth: {}
   authOpaPolicies: {}
   scheduler: {}
-  feAdministrator: { url: { api: "", base: "", login: "", logout: "" } }
-  utils: { enabled: false }          # the only optional service
-  gateway: {}                               # cors/logging/trustedIps + the per-component override surface (always Kong)
+  feAdministrator: { enabled: true, postLogoutUrl: "", url: { api: "", base: "", login: "", logout: "" } }
+  utils: { enabled: false }          # opt-in, platform versions up to 2.21.0
+  gateway: { enabled: true }                # off from 2.22.0; cors/logging/trustedIps + the per-component override surface (always Kong)
 ```
 
 **Minimal CRs:** managed → `spec: { database: { mode: managed }, messaging: { mode: managed } }`;
@@ -257,7 +258,8 @@ model — secure but unable to break intra-platform traffic (`networking.k8s.io/
    low-risk isolation;
 2. an **edge → api-gateway allow** permitting ingress to the api-gateway's consumer port from
    the ingress-controller namespace (`networkPolicy.ingressNamespace`, default
-   `ingress-nginx`), so the edge entrypoint keeps working;
+   `ingress-nginx`), so the edge entrypoint keeps working; without the API gateway, one such
+   allow for each component the edge routes to instead (Core, fe-administrator, MCP);
 3. **permissive egress** (DNS + intra-namespace + DB/broker/Keycloak) so managed-infra /
    external connectivity is never broken.
 
@@ -417,6 +419,16 @@ Controller is not used. There is **no `gateway.type` field** — the gateway is 
 gateway block carries cors/logging/messaging/trustedIps + the per-component override surface).
 `messaging.management.expose: true` publishes the managed-RabbitMQ management UI through the
 gateway on `/mq`.
+
+**Without the gateway** (`gateway.enabled: false`, platform 2.22.0 and later) nothing of Kong is
+rendered. A Gateway API edge then carries the direct rules in its `HTTPRoute`: the same public
+paths, rewritten the same way, to Core, fe-administrator, Keycloak, the RabbitMQ management UI, and
+the MCP server, each only when that part is on. An `Ingress` has no standard way to rewrite a path,
+so admission refuses it without the gateway; with a disabled edge the routes are the user's, as the
+[Public Routes](https://docs.otilm.com/docs/certificate-key/installation-guide/deployment/routes) page lists them. The
+cors, request logging and trusted IP settings are Kong's features and go with it. A messaging
+migration cannot stop traffic from outside then: the fence holds the other producers only, and the
+`MessagingMigration` condition and a Warning Event say that the routes have to be stopped at the edge.
 
 ### Edge (pluggable)
 

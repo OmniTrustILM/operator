@@ -133,6 +133,8 @@ const (
 	eventMigrationPhase   = "MessagingMigrationPhase"
 	eventMigrationAborted = "MessagingMigrationAborted"
 	eventMigrationBlocked = "MessagingMigrationBlocked"
+	// eventMigrationEdgeOpen: the platform runs without the API gateway, see migrationEdgeOpenNote.
+	eventMigrationEdgeOpen = "MessagingMigrationEdgeOpen"
 )
 
 // migrationRender is what the migration gate leaves the rest of the reconcile to render and
@@ -590,12 +592,15 @@ func (r *Reconciler) beginMigration(ctx context.Context, p *otilmv1alpha1.Platfo
 		p.Status.Upgrade.InputsHash = fingerprint
 	}
 	if err := r.writeMigrationState(ctx, p, metav1.ConditionTrue,
-		string(otilmv1alpha1.MigrationPhaseFencing), migrationPhaseMessage(p.Status.Upgrade)); err != nil {
+		string(otilmv1alpha1.MigrationPhaseFencing), migrationProgressMessage(p)); err != nil {
 		p.Status.Upgrade = nil
 		return err
 	}
 	r.eventf(p, corev1.EventTypeNormal, eventMigrationStarted,
 		"messaging migration from platform version %s to %s started", p.Status.Upgrade.FromVersion, toVersion)
+	if migrationLeavesEdgeOpen(p) {
+		r.event(p, corev1.EventTypeWarning, eventMigrationEdgeOpen, migrationEdgeOpenNote)
+	}
 	return nil
 }
 
@@ -613,7 +618,7 @@ func (r *Reconciler) transitionMigrationPhase(ctx context.Context, p *otilmv1alp
 	// and nothing to wait for.
 	u.CleanDrainPolls, u.NextDrainPollAt = 0, nil
 
-	if err := r.writeMigrationState(ctx, p, metav1.ConditionTrue, string(next), migrationPhaseMessage(u)); err != nil {
+	if err := r.writeMigrationState(ctx, p, metav1.ConditionTrue, string(next), migrationProgressMessage(p)); err != nil {
 		u.Phase, u.PhaseStartedAt, u.CleanDrainPolls, u.NextDrainPollAt = previous, previousStart, previousPolls, previousNext
 		return err
 	}
@@ -699,6 +704,9 @@ func (r *Reconciler) blockMigration(ctx context.Context, p *otilmv1alpha1.Platfo
 				"keeps running version %s — revert spec.version to %s to abort the migration, or set "+
 				"spec.messaging.managed.forceCutoverForVersion to %q to proceed and discard whatever has not drained",
 			u.ToVersion, u.Phase, migrationDrainTimeout(p), u.FromVersion, u.FromVersion, u.ToVersion)
+		if migrationLeavesEdgeOpen(p) {
+			message += "; " + migrationEdgeOpenNote
+		}
 
 		if err := r.writeMigrationState(ctx, p, metav1.ConditionFalse, reasonMigrationDrainTimeout, message); err != nil {
 			res, aerr := r.applyOrDegrade(ctx, p, reasonMigrationStateError, err)
@@ -777,6 +785,29 @@ func migrationBlockedFor(p *otilmv1alpha1.Platform, reason string) bool {
 func migrationPhaseMessage(u *otilmv1alpha1.UpgradeStatus) string {
 	return fmt.Sprintf("messaging migration from platform version %s to %s is in phase %s",
 		u.FromVersion, u.ToVersion, u.Phase)
+}
+
+// migrationEdgeOpenNote tells the user what the fence cannot do without the API gateway.
+const migrationEdgeOpenNote = "the platform runs without the API gateway, so the migration does not stop traffic from outside: " +
+	"stop the routes to core and mcp-server at the edge until the migration reaches phase CleaningUp"
+
+// migrationLeavesEdgeOpen reports whether outside traffic goes on reaching the platform during
+// the migration: the fence closes the API gateway, and this platform runs without one.
+func migrationLeavesEdgeOpen(p *otilmv1alpha1.Platform) bool {
+	return !slices.ContainsFunc(platformbuilder.MigrationFenceTargets(p), func(t platformbuilder.FenceTarget) bool {
+		return t.Name == gatewayWorkloadName
+	})
+}
+
+// migrationProgressMessage is the phase message, with migrationEdgeOpenNote while messages from
+// outside can still hold up the drain or miss the cutover.
+func migrationProgressMessage(p *otilmv1alpha1.Platform) string {
+	u := p.Status.Upgrade
+	message := migrationPhaseMessage(u)
+	if u.Phase != otilmv1alpha1.MigrationPhaseCleaningUp && migrationLeavesEdgeOpen(p) {
+		message += "; " + migrationEdgeOpenNote
+	}
+	return message
 }
 
 // migrationDrainTimeout is how long one reversible phase may take, from the platform's own

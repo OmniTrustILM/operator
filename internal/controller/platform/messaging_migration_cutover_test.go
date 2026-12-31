@@ -316,8 +316,8 @@ func TestCutoverStageOrder(t *testing.T) {
 
 	for _, s := range []cutoverStage{cutoverStageTopology, cutoverStageProvisioning, cutoverStageCore, cutoverStageGateway} {
 		assert.NotEmpty(t, s.String())
-		assertNoBrokerCoordinates(t, migrationCutoverMessage(cutoverPlatform().Status.Upgrade, cutoverMeasurement{stage: s}))
-		assertNoBrokerCoordinates(t, migrationCutoverMessage(cutoverPlatform().Status.Upgrade,
+		assertNoBrokerCoordinates(t, migrationCutoverMessage(cutoverPlatform(), cutoverMeasurement{stage: s}))
+		assertNoBrokerCoordinates(t, migrationCutoverMessage(cutoverPlatform(),
 			cutoverMeasurement{stage: s, blockedOn: schedulerWorkloadName}))
 	}
 }

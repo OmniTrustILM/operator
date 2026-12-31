@@ -725,6 +725,11 @@ func (r *Reconciler) releaseFencedWorkload(ctx context.Context, p *otilmv1alpha1
 			"phase", otilmv1alpha1.MigrationPhaseCuttingOver, "workload", name)
 		return false, nil
 	}
+	if name == gatewayWorkloadName && platformbuilder.GatewayDisabled(p) {
+		// The target runs without the gateway. Like a workload that never existed it gets no count
+		// back, so it stays at zero until the prune deletes it.
+		w.Absent = true
+	}
 	if rerr := r.restoreWorkload(ctx, p, w); rerr != nil {
 		return false, rerr
 	}
@@ -761,7 +766,7 @@ func cutoverReleaseImage(p *otilmv1alpha1.Platform, name string) (string, error)
 // reconcile.
 func (r *Reconciler) recordCutoverStage(ctx context.Context, p *otilmv1alpha1.Platform, measured cutoverMeasurement) error {
 	reason := string(otilmv1alpha1.MigrationPhaseCuttingOver)
-	message := migrationCutoverMessage(p.Status.Upgrade, measured)
+	message := migrationCutoverMessage(p, measured)
 	c := meta.FindStatusCondition(p.Status.Conditions, conditionMessagingMigration)
 	if c != nil && c.Status == metav1.ConditionTrue && c.Reason == reason && c.Message == message {
 		return nil
@@ -776,10 +781,10 @@ func (r *Reconciler) recordCutoverStage(ctx context.Context, p *otilmv1alpha1.Pl
 //
 // Versions, the phase, the stage wording and workload names only — no queue, virtual host or
 // broker coordinate. A workload name is the operator's own rendered object, not a coordinate.
-func migrationCutoverMessage(u *otilmv1alpha1.UpgradeStatus, measured cutoverMeasurement) string {
+func migrationCutoverMessage(p *otilmv1alpha1.Platform, measured cutoverMeasurement) string {
 	if measured.blockedOn != "" {
-		return fmt.Sprintf("%s (%s; %s)", migrationPhaseMessage(u), measured.stage,
+		return fmt.Sprintf("%s (%s; %s)", migrationProgressMessage(p), measured.stage,
 			cutoverScaledToZeroRemedy(measured.blockedOn))
 	}
-	return fmt.Sprintf("%s (%s)", migrationPhaseMessage(u), measured.stage)
+	return fmt.Sprintf("%s (%s)", migrationProgressMessage(p), measured.stage)
 }

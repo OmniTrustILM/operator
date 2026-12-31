@@ -46,6 +46,9 @@ package platform
 // start a migration while the monitor is enabled in the first place — so "started disabled,
 // enabled mid-flight" is the only path that ever produces the term on a live record.
 //
+// The API gateway switch is pinned the same way, only when it is off: the fence records its targets
+// once, so a gateway turned on mid-flight would start unfenced and let outside traffic in.
+//
 // Hashing is not obfuscation for its own sake: status is published, and a virtual host is a
 // broker coordinate the engine may never write there.
 //
@@ -103,7 +106,7 @@ func (r *Reconciler) guardMigrationInputs(ctx context.Context, p *otilmv1alpha1.
 	message := fmt.Sprintf(
 		"the messaging migration from platform version %s to %s was started against a different messaging configuration; "+
 			"spec.messaging.mode, spec.messaging.brokerType, spec.messaging.virtualHost, spec.provisioning.mode, "+
-			"spec.core.timeQualityMonitor.enabled or the messaging credentials wiring changed while it was in flight, and "+
+			"spec.core.timeQualityMonitor.enabled, spec.gateway.enabled or the messaging credentials wiring changed while it was in flight, and "+
 			"following that change could migrate the wrong topology, leave an unfenced producer publishing against the "+
 			"drain, or leave the previous topology behind — restore them to the values the migration started with, or "+
 			"revert spec.version to %s to abort it while it is still fencing or draining",
@@ -157,6 +160,9 @@ func migrationInputFingerprint(p *otilmv1alpha1.Platform) (string, bool) {
 	// appended unconditionally.
 	if timeQualityMonitorEnabledFlag(p) {
 		fields = append(fields, "timeQualityMonitor=true")
+	}
+	if platformbuilder.GatewayDisabled(p) {
+		fields = append(fields, "gateway=false")
 	}
 
 	sum := sha256.Sum256([]byte(strings.Join(fields, "\n")))

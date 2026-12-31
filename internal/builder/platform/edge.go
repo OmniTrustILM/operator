@@ -219,9 +219,10 @@ func edgeLabels(p *otilmv1alpha1.Platform, role string) map[string]string {
 //   - "gatewayAPI": a gateway.networking.k8s.io/v1 HTTPRoute, optionally with an
 //     operator-owned Gateway and cert-manager TLS objects (see resolveGatewayAPIEdge).
 //
-// Both paths route the configured host to the api-gateway Service consumer port and
-// reuse the same TLS-source switch (internal self-signed CA chain / letsEncrypt ACME
-// issuer / bring-your-own secret).
+// Both paths route the configured host to the api-gateway Service consumer port (the
+// HTTPRoute routes to the components when the API gateway is off) and reuse the same
+// TLS-source switch (internal self-signed CA chain / letsEncrypt ACME issuer /
+// bring-your-own secret).
 //
 // The cert-manager and Gateway API objects are rendered as *unstructured.Unstructured
 // with their apiVersion/kind preset. This avoids adding the heavy cert-manager and
@@ -645,7 +646,8 @@ func gatewayAPISpec(p *otilmv1alpha1.Platform) *otilmv1alpha1.GatewayAPISpec {
 // set it attaches to the caller's existing Gateway (name + optional namespace +
 // optional sectionName). The hostnames field is omitted when the platform host
 // (PlatformHost — edge.host or common.hostName) is empty. The single rule matches
-// PathPrefix "/" and forwards to api-gateway:8000.
+// PathPrefix "/" and forwards to api-gateway:8000; without the API gateway the rules
+// route to the components (directRouteRules).
 func buildHTTPRoute(p *otilmv1alpha1.Platform, parent *otilmv1alpha1.GatewayParentRef) *unstructured.Unstructured {
 	host := PlatformHost(p)
 
@@ -665,24 +667,13 @@ func buildHTTPRoute(p *otilmv1alpha1.Platform, parent *otilmv1alpha1.GatewayPare
 
 	spec := map[string]interface{}{
 		"parentRefs": []interface{}{parentRef},
-		"rules": []interface{}{
-			map[string]interface{}{
-				"matches": []interface{}{
-					map[string]interface{}{
-						"path": map[string]interface{}{
-							"type":  httpRoutePathPrefix,
-							"value": "/",
-						},
-					},
-				},
-				"backendRefs": []interface{}{
-					map[string]interface{}{
-						"name": gatewayName,
-						"port": int64(gatewayConsumerPort),
-					},
-				},
-			},
-		},
+	}
+	if GatewayRendered(p) {
+		spec["rules"] = []interface{}{
+			routeRule(routeBackend{gatewayName, gatewayConsumerPort}, nil, pathMatch(httpRoutePathPrefix, "/")),
+		}
+	} else {
+		spec["rules"] = directRouteRules(p)
 	}
 	// Omit hostnames entirely when the platform host is empty (an empty hostname is invalid).
 	if host != "" {

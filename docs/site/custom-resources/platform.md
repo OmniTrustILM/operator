@@ -146,7 +146,7 @@ If the platform stays `Progressing` longer than you expect, or reports `Degraded
 
 ### Access the platform
 
-Once the phase is `Running`, everything is reachable through the edge at your `hostName`, over HTTPS, via the API gateway:
+Once the phase is `Running`, everything is reachable through the edge at your `hostName`, over HTTPS, via the API gateway (or [directly](#run-without-the-front-end-or-the-api-gateway) when it is off):
 
 | What | URL |
 |------|-----|
@@ -412,7 +412,7 @@ A complete, validated example is [`platform_managed_rabbitmq.yaml`](https://gith
 
 The Messaging Topology Operator generates one `<user>-user-credentials` Secret per user; the operator wires Core and scheduler to the `<platform>-messaging` Service and the **core-user** Secret through `secretKeyRef`, exactly as it wires an external broker. You create **no** broker Secret in managed mode.
 
-**Management UI — `messaging.management.expose`.** Set it to `true` to publish the broker's management UI through the API gateway on `/mq`. It is honored **only** for a managed RabbitMQ (`mode: managed`, `brokerType: rabbitmq`); for an external broker the operator does not own the management endpoint and renders no `/mq` route.
+**Management UI — `messaging.management.expose`.** Set it to `true` to publish the broker's management UI on `/mq`, through the API gateway or, without it, the Gateway API edge. It is honored **only** for a managed RabbitMQ (`mode: managed`, `brokerType: rabbitmq`); for an external broker the operator does not own the management endpoint and renders no `/mq` route.
 
 When enabled, the operator sets RabbitMQ's `management.path_prefix=/mq` in the `RabbitmqCluster`'s `spec.rabbitmq.additionalConfig`, so RabbitMQ serves the UI under `/mq` with `/mq`-prefixed assets — the same pattern as Keycloak's `/kc`. The gateway forwards `/mq/` unstripped and additionally redirects the bare `/mq` to `/mq/`, so the UI loads with or without the trailing slash. `path_prefix` affects only the management HTTP listener on 15672; AMQP on 5672 carries no HTTP path, so broker clients are unaffected. Toggling `expose` is a broker configuration change, so it triggers a one-time RabbitMQ roll. Sign in with a user carrying a management or admin tag — the managed `administrator` user, whose credentials are in `<platform>-messaging-administrator-user-credentials`. The untagged `core`, `proxy`, and `monitor` users are rejected by the UI.
 
@@ -716,8 +716,47 @@ The precedence is worth stating exactly, because the three scheduling fields dif
 Set `common.hostName` **even when you run your own ingress** (`edge.enabled: false`), so Keycloak, OIDC, and CORS still know the public address. When the edge *is* enabled, the CRD requires a host from one of the two fields — keep `edge.host` equal to `common.hostName`, or set only `common.hostName` and leave `edge.host` out. A feature that needs a public host, such as MCP, accepts the same two sources: `common.hostName`, or `edge.host` on an enabled edge.
 
 :::note[Why the fe-administrator URLs do not use `hostName`]
-The fe-administrator runtime URLs are intentionally host-relative — `/api`, `/login`, `/logout`, served from the same origin behind the gateway — so they do not embed `hostName`. Set `spec.feAdministrator.url` only to change the *paths*, never the host.
+The fe-administrator runtime URLs are intentionally host-relative — `/api`, `/login`, `/api/logout`, served from the same origin behind the edge — so they do not embed `hostName`. Set `spec.feAdministrator.url` only to change the *paths*, never the host.
 :::
+
+## Run without the front-end or the API gateway
+
+Both are on by default. Turn off what your deployment does not need:
+
+```yaml
+spec:
+  version: "2.22.0"        # the API gateway can be off from 2.22.0; the front-end in any version
+  feAdministrator:
+    enabled: false         # no fe-administrator objects and no /administrator route
+    postLogoutUrl: https://ilm-ui.example.com/   # where users land after sign-out
+  gateway:
+    enabled: false         # no Kong
+  edge:
+    enabled: true
+    type: gatewayAPI
+    gatewayAPI:
+      parentRef: { name: shared-gateway, namespace: infra }
+```
+
+:::note[Platform 2.22.0 is a preview until its release]
+An operator build that carries 2.22.0 as a [preview](../upgrading.md#supported-versions) resolves it only when `spec.version` names it. Use it on test platforms until then.
+:::
+
+**The front-end.** `feAdministrator.postLogoutUrl` is for a front-end of your own: Core registers it as the address users return to after sign-out, and the managed Keycloak allows it. Empty, the address stays `https://<host>/administrator/`. The operator imports the Keycloak realm once, so for a platform that already runs, add a new address to the `ilm` client's post-logout redirect URIs in Keycloak by hand.
+
+**The API gateway.** Without it, something else has to route the public paths to the components:
+
+- An edge of type `gatewayAPI` does it: the operator's HTTPRoute carries one rule for each public path. The rules follow what is on: the front-end, the managed Keycloak, the RabbitMQ management UI, and the MCP server.
+- With a disabled edge the routes are yours. The [Public Routes](https://docs.otilm.com/docs/certificate-key/installation-guide/deployment/routes) page lists every path, its backend, and its rewrite.
+- An edge of type `ingress` is rejected, because an Ingress has no standard way to rewrite a path.
+
+`gateway.cors`, `gateway.logging`, and `gateway.trustedIps` have no effect without the gateway; set them at your edge. A platform version before 2.22.0 is refused with reason `GatewayRequired`.
+
+:::warning[Clear the client certificate header at your edge]
+Core trusts the client certificate header (`ssl-client-cert`, or `core.clientCertHeader`). Whatever terminates TLS must remove the header a client sends and set it only from the certificate it verified. The operator's HTTPRoute removes it on the way to the MCP server only.
+:::
+
+When you turn the gateway off on a running platform, its objects are removed in the same pass that changes the HTTPRoute, so expect a short interruption while your Gateway picks up the new rules.
 
 ## Per-component overrides
 
@@ -902,7 +941,7 @@ To project *every* key of a Secret or ConfigMap as env across the whole fleet in
 `networkPolicy.enabled` defaults to **true** — this is opt-out isolation. Omit the `spec.networkPolicy` block entirely and the operator still renders a safe default-deny set (`networking.k8s.io/v1`):
 
 - an **ingress default-deny** that admits traffic to the platform's pods only from the same namespace and from the operator's pods, denying all other cross-namespace and external ingress;
-- an **edge allow** permitting ingress to the api-gateway on its consumer port from the ingress controller's namespace;
+- an **edge allow** permitting ingress to the api-gateway on its consumer port from the ingress controller's namespace — or, [without the API gateway](#run-without-the-front-end-or-the-api-gateway), one for each component the edge routes to: `core`, `fe-administrator`, and `mcp-server`;
 - **permissive egress**, so managed-infrastructure and external connectivity is never broken.
 
 ```yaml
@@ -1013,7 +1052,7 @@ Either way the Keycloak features change, so the Keycloak Operator restarts the m
 
 **The workload.** A stateless `mcp-server` Deployment, with a ClusterIP Service and a ServiceAccount of the same name, listening on port 8080. It needs no database or broker and runs MCP's stateless protocol, so it belongs to the stateless tier that [`highAvailability`](#high-availability-and-scaling) covers. It runs one replica, with requests of 100m CPU and 256Mi memory and limits of 1 CPU and 768Mi until `mcp.resources` replaces them. Its probes use the actuator health groups, and the startup probe allows 300 seconds, so a slow JVM start is not cut short. It runs with a read-only root filesystem and an in-memory `/tmp`. It gets Core's outbound proxy variables when `spec.common.proxy` sets them, and Core's trusted CA bundle whenever Core gets one ([Trust and proxy](#trust-and-proxy)). **MCP has no metrics endpoint:** its actuator exposes only `health` and `info`, while a `ServiceMonitor` scrapes `/v1/metrics` by default, so leave `spec.mcp.metrics` unset.
 
-**The gateway route.** Kong gets an `mcp-server` service with one route, `mcp`, for `/mcp`, `/.well-known/oauth-protected-resource/mcp`, and the bare `/.well-known/oauth-protected-resource` matched exactly. Core publishes the metadata of its own API at `/.well-known/oauth-protected-resource/api` through a route of its own, with MCP on or off, so the MCP route leaves that path alone. The route forwards the path and the `Host` header unchanged, because MCP checks tokens against its public resource URL. It turns response buffering off, because MCP's streamable HTTP can answer with event streams. And it removes the client-certificate header (`ssl-client-cert`, or the name set in `core.clientCertHeader`) on this route alone, so MCP never receives a client certificate while Core still does.
+**The gateway route.** Without the API gateway, the HTTPRoute of a Gateway API edge carries the same paths. Otherwise Kong gets an `mcp-server` service with one route, `mcp`, for `/mcp`, `/.well-known/oauth-protected-resource/mcp`, and the bare `/.well-known/oauth-protected-resource` matched exactly. Core publishes the metadata of its own API at `/.well-known/oauth-protected-resource/api` through a route of its own, with MCP on or off, so the MCP route leaves that path alone. The route forwards the path and the `Host` header unchanged, because MCP checks tokens against its public resource URL. It turns response buffering off, because MCP's streamable HTTP can answer with event streams. And it removes the client-certificate header (`ssl-client-cert`, or the name set in `core.clientCertHeader`) on this route alone, so MCP never receives a client certificate while Core still does.
 
 **The Keycloak features and objects.** With the managed identity, the operator sets the features on the managed `Keycloak` custom resource, and keeps the objects in the platform's realm through the Keycloak admin API. They are also the worked example of what an [external identity provider](#external-identity-provider) must offer:
 
@@ -1147,7 +1186,7 @@ If users cannot sign in, read MCP's log: it logs a WARN naming the cause when it
 
 MCP calls Core over HTTP inside the cluster: the Core API at `http://core:8080/api`. With the managed identity it reaches Keycloak's key set and token endpoints the same way, as Core does for its own Keycloak calls (`/certs` and `/token` under `http://<platform>-keycloak-service:8080/kc/realms/<realm>/protocol/openid-connect`, through the managed Keycloak's Service); with an external identity it calls the URLs you set. The operator therefore sets `ILM_MCP_SECURITY_ALLOW_HTTP_BACKCHANNEL` to `true`, the MCP server's switch for accepting plain-HTTP URLs. The resource URL stays HTTPS, built from the public host, and so does the issuer, which the managed identity builds from that host too, because they are what clients and tokens carry.
 
-The operator renders no NetworkPolicy for MCP alone. MCP's pods fall under the platform-wide NetworkPolicies described in [Network policy](#network-policy): they admit ingress from the platform's namespace and the operator, so the gateway reaches MCP, and they allow all egress.
+The operator renders no NetworkPolicy for MCP alone. MCP's pods fall under the platform-wide NetworkPolicies described in [Network policy](#network-policy): they admit ingress from the platform's namespace and the operator, so the gateway reaches MCP, and they allow all egress. Without the API gateway they also admit the edge to MCP.
 
 ### Trust and proxy
 

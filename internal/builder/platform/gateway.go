@@ -12,6 +12,7 @@ import (
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/internal/builder/common"
+	"github.com/OmniTrustILM/operator/pkg/bom"
 	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -57,6 +58,18 @@ const (
 	// data plane (KONG_PLUGINS).
 	gatewayPlugins = "request-transformer,cors,file-log,response-transformer,post-function"
 )
+
+// GatewayRendered reports whether the API gateway renders. spec.gateway.enabled=false removes it,
+// but not from a platform version that cannot run without it, and not while a messaging migration
+// holds it at zero: the shut gateway is what keeps outside traffic away until the cutover reopens
+// the platform. The edge and the network policies follow this answer, not the switch.
+func GatewayRendered(p *otilmv1alpha1.Platform) bool {
+	return !GatewayDisabled(p) || !bom.GatewayOptional(RenderedPlatformVersion(p)) || FenceOmitsReplicas(p, gatewayName)
+}
+
+// GatewayDisabled reports whether the spec turns the API gateway off. An unset switch is on, so
+// the builders need no apiserver defaulting.
+func GatewayDisabled(p *otilmv1alpha1.Platform) bool { return !ptr.Deref(p.Spec.Gateway.Enabled, true) }
 
 // ResolveGateway resolves the Kong API gateway component's render model. The
 // gateway runs in DB-less mode (KONG_DATABASE=off): its routing and plugins come
@@ -210,6 +223,7 @@ const (
 	gatewayUpstreamPort = 8080
 	gatewayCoreAPIPath  = "/api"
 	gatewayFeBasePath   = "/administrator"
+	gatewayLogoutPath   = "/logout"
 	gatewayKcPath       = "/kc"
 	gatewayMqPath       = "/mq"
 	gatewayUtilsPath    = "/utils"
@@ -287,8 +301,8 @@ type kongPlugin struct {
 }
 
 // renderKongYAML builds the Kong declarative config (kong.yml) for the Platform.
-// It always emits the core, core-login-logout, core-est, and fe-administrator services and
-// routes; the /utils, /mq, /mcp, and cors/file-log entries are gated by the CR. The intra-
+// It always emits the core, core-login-logout and core-est services and routes; the
+// /administrator, /utils, /mq, /mcp, and cors/file-log entries are gated by the CR. The intra-
 // platform upstream hosts are the operator's clean Service names; the /mq upstream host
 // is resolved per-mode from the messaging connection (see gatewayMessagingMgmtHost). The
 // /mq route is additionally gated on brokerType==rabbitmq (Service Bus has no management
@@ -297,19 +311,6 @@ type kongPlugin struct {
 // https://<host>/kc/... — Keycloak serves under that prefix (KC_HTTP_RELATIVE_PATH=/kc) and
 // every OIDC URL carries it. Only for a MANAGED Keycloak (external Keycloak uses its own URL).
 func renderKongYAML(p *otilmv1alpha1.Platform) string {
-	login := p.Spec.FeAdministrator.URL.Login
-	if login == "" {
-		login = defaultFeURLLogin
-	}
-	logout := p.Spec.FeAdministrator.URL.Logout
-	if logout == "" {
-		logout = defaultFeURLLogout
-	}
-	feBase := p.Spec.FeAdministrator.URL.Base
-	if feBase == "" {
-		feBase = gatewayFeBasePath
-	}
-
 	cfg := kongConfig{
 		FormatVersion: "2.1",
 		Transform:     true,
@@ -326,21 +327,23 @@ func renderKongYAML(p *otilmv1alpha1.Platform) string {
 				Path: gatewayCoreAPIPath,
 				Routes: []kongRoute{{
 					Name: "core-oauth2_route", StripPath: false, PreserveHost: true,
-					Paths: []string{login, logout},
+					Paths: []string{publicLoginPath(p), publicLogoutPath(p)},
 				}, {
 					Name: "core-protected-resource-metadata_route", StripPath: false, PreserveHost: true,
 					Paths: []string{gatewayMetadataPath + gatewayCoreAPIPath},
 				}},
 			},
 			gatewayESTService(),
-			{
-				Name: "fe-administrator", Host: gatewayFeHost, Port: gatewayUpstreamPort, Protocol: "http",
-				Routes: []kongRoute{{
-					Name: "fe-administrator_route-cert", StripPath: true, PreserveHost: true,
-					Paths: []string{feBase},
-				}},
-			},
 		},
+	}
+	if FeAdministratorEnabled(p) {
+		cfg.Services = append(cfg.Services, kongService{
+			Name: "fe-administrator", Host: gatewayFeHost, Port: gatewayUpstreamPort, Protocol: "http",
+			Routes: []kongRoute{{
+				Name: "fe-administrator_route-cert", StripPath: true, PreserveHost: true,
+				Paths: []string{publicFeBasePath(p)},
+			}},
+		})
 	}
 
 	// /kc — the MANAGED Keycloak. Keycloak serves under KC_HTTP_RELATIVE_PATH=/kc, the OIDC
@@ -383,7 +386,7 @@ func renderKongYAML(p *otilmv1alpha1.Platform) string {
 	//     NOT redirect "/mq" -> "/mq/" itself (only the bare "/"), so this strip-to-root route is
 	//     what closes the no-trailing-slash gap. No loop: the redirect target /mq/ hits the other route.
 	// preserve_host keeps the public Host so RabbitMQ's redirect targets the edge host.
-	if p.Spec.Messaging.Management.Expose && MessagingManaged(p) {
+	if messagingManagementExposed(p) {
 		cfg.Services = append(cfg.Services, kongService{
 			Name: "messaging-service", Host: gatewayMessagingMgmtHost(p), Port: gatewayMessagingMgmtPort,
 			Routes: []kongRoute{
@@ -423,6 +426,38 @@ func renderKongYAML(p *otilmv1alpha1.Platform) string {
 		panic("platform: marshal kong.yml: " + err.Error())
 	}
 	return string(out)
+}
+
+// publicLoginPath, publicLogoutPath and publicFeBasePath return the public paths of Core's login
+// and logout and of the front-end, for the API gateway and for an edge without it.
+func publicLoginPath(p *otilmv1alpha1.Platform) string {
+	return ownRoutePath(p.Spec.FeAdministrator.URL.Login, defaultFeURLLogin)
+}
+
+func publicLogoutPath(p *otilmv1alpha1.Platform) string {
+	return ownRoutePath(p.Spec.FeAdministrator.URL.Logout, gatewayLogoutPath)
+}
+
+func publicFeBasePath(p *otilmv1alpha1.Platform) string {
+	if base := p.Spec.FeAdministrator.URL.Base; base != "" {
+		return base
+	}
+	return gatewayFeBasePath
+}
+
+// ownRoutePath returns the path of a front-end URL that needs a route of its own, or fallback for
+// an unset URL and for one under /api, which the route of the API already covers.
+func ownRoutePath(url, fallback string) string {
+	if url == "" || url == gatewayCoreAPIPath || strings.HasPrefix(url, gatewayCoreAPIPath+"/") {
+		return fallback
+	}
+	return url
+}
+
+// messagingManagementExposed reports whether the edge publishes the RabbitMQ management UI: only
+// for a managed broker, because the operator knows the management Service of no other.
+func messagingManagementExposed(p *otilmv1alpha1.Platform) bool {
+	return p.Spec.Messaging.Management.Expose && MessagingManaged(p)
 }
 
 // gatewayMessagingMgmtHost resolves the RabbitMQ management UI host the /mq route targets.

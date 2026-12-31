@@ -908,11 +908,11 @@ func (r *Reconciler) cutoverQueueConversion(ctx context.Context, p *otilmv1alpha
 	if converted {
 		return true, false, ctrl.Result{}, nil
 	}
-	message := fmt.Sprintf("%s (converting the queues in place)", migrationPhaseMessage(p.Status.Upgrade))
+	message := fmt.Sprintf("%s (converting the queues in place)", migrationProgressMessage(p))
 	if cerr != nil {
 		log.FromContext(ctx).Info("messaging queue conversion: a step did not complete; retrying",
 			"phase", otilmv1alpha1.MigrationPhaseCuttingOver, "cause", cerr.Error())
-		message = fmt.Sprintf("%s (converting the queues in place; waiting: %s)", migrationPhaseMessage(p.Status.Upgrade), cerr)
+		message = fmt.Sprintf("%s (converting the queues in place; waiting: %s)", migrationProgressMessage(p), cerr)
 	}
 	c := meta.FindStatusCondition(p.Status.Conditions, conditionMessagingMigration)
 	if c == nil || c.Message != message {
