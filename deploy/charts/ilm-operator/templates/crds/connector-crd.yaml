@@ -1507,8 +1507,9 @@ spec:
                           format: int64
                           type: integer
                         platformUrl:
-                          description: PlatformURL is the platformUrl the version
-                            was registered with. The uuid is valid only there.
+                          description: |-
+                            PlatformURL is the platform that issued the uuid: the platformUrl the version was registered
+                            with, or the address it redirected to.
                           type: string
                         registeredAt:
                           description: RegisteredAt is the timestamp when the version

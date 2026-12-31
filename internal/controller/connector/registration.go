@@ -246,7 +246,7 @@ func (r *Reconciler) registerVersion(ctx context.Context, conn *otilmv1alpha1.Co
 	if err == nil {
 		now := metav1.Now()
 		result.UUID = response.UUID
-		result.PlatformURL = spec.PlatformURL
+		result.PlatformURL = response.PlatformURL
 		result.Status = otilmv1alpha1.RegistrationStatusValue(response.Status)
 		result.RegisteredAt = &now
 		r.Recorder.Eventf(conn, corev1.EventTypeNormal, monitoring.ReasonRegistered,

@@ -33,6 +33,9 @@ const (
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
+
+	// answered is the request the last answer belongs to, the final one after redirects.
+	answered *http.Request
 }
 
 // Error represents an error returned by the platform API.
@@ -107,6 +110,7 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 		return transportError()
 	}
 	defer func() { _ = resp.Body.Close() }()
+	c.answered = resp.Request
 
 	if resp.StatusCode >= 400 {
 		return responseError(resp, "registration")
@@ -135,6 +139,20 @@ func (c *Client) Post(ctx context.Context, path string, body any, result any) er
 	}
 
 	return nil
+}
+
+// issuer returns the base URL of the platform that answered the last Post to path: the client's own,
+// or the one a redirect led to. It is empty when the redirect did not keep the method and the path,
+// because the answer then is not one to a POST to path.
+func (c *Client) issuer(path string) string {
+	if c.answered.Response == nil {
+		return c.baseURL
+	}
+	base, found := strings.CutSuffix(c.answered.URL.Path, path)
+	if !found || c.answered.Method != http.MethodPost {
+		return ""
+	}
+	return (&url.URL{Scheme: c.answered.URL.Scheme, Host: c.answered.URL.Host, Path: base}).String()
 }
 
 // transportError is retryable. It leaves the cause out, which may include the request URL and thus

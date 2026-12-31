@@ -50,6 +50,10 @@ func TestRemoveRefusals(t *testing.T) {
 			status: http.StatusBadRequest, body: `{"message":"bad token ` + testRemovalToken + `"}`,
 			message: "removal failed with status 400",
 		},
+		"platform URL repeated": {
+			status: http.StatusUnauthorized, body: `{"message":"audience http://127.0.0.1/api is not accepted"}`,
+			message: "removal failed with status 401",
+		},
 		"server error": {status: http.StatusBadGateway, message: "removal failed with status 502", retryable: true},
 		"rate limit":   {status: http.StatusTooManyRequests, message: "removal failed with status 429", retryable: true},
 	}

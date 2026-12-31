@@ -63,15 +63,15 @@ func Remove(ctx context.Context, platformURL, uuid, token string) error {
 		return ErrNotFound
 	case resp.StatusCode >= http.StatusMultipleChoices:
 		platformErr := responseError(resp, "removal")
-		platformErr.Message += reasonSuffix(platformErr.reason, tokenAttribute(token))
+		platformErr.Message += reasonSuffix(platformErr.reason, withheld(token, base.Hostname()))
 		return platformErr
 	default:
 		return nil
 	}
 }
 
-// tokenAttribute makes reasonSuffix drop an answer that repeats token.
-func tokenAttribute(token string) []Attr {
-	data, _ := json.Marshal(token) // a string always encodes
+// withheld makes reasonSuffix drop an answer that repeats one of values.
+func withheld(values ...string) []Attr {
+	data, _ := json.Marshal(values) // strings always encode
 	return []Attr{{Content: []AttrContent{{Data: data}}}}
 }

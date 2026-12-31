@@ -210,7 +210,8 @@ type RegistrationVersionStatus struct {
 	// +optional
 	UUID string `json:"uuid,omitempty"`
 
-	// PlatformURL is the platformUrl the version was registered with. The uuid is valid only there.
+	// PlatformURL is the platform that issued the uuid: the platformUrl the version was registered
+	// with, or the address it redirected to.
 	// +optional
 	PlatformURL string `json:"platformUrl,omitempty"`
 

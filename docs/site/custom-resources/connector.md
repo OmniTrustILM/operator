@@ -539,7 +539,7 @@ spec:
     removeOnDelete: true
 ```
 
-The operator then removes every version that has a `uuid` in `status.registration`, and nothing else. It asks the platform the version was registered with, which it records as `platformUrl` in the same place, even if you changed `spec.registration.platformUrl` later.
+The operator then removes every version that has a `uuid` in `status.registration`, and nothing else. It asks the platform the version was registered with, which it records as `platformUrl` in the same place, even if you changed `spec.registration.platformUrl` later. If that address redirects, for example from `http` to `https`, the operator records the address it was redirected to.
 
 Operator 1.2.0 and earlier did not record the platform, so a connector they registered stays in the platform when you delete it. Remove it there yourself once.
 
@@ -569,7 +569,7 @@ Removing a connector needs a login. The operator logs in with a token of its own
    | Issuer URL | The issuer |
    | JWK Set | The Base64-encoded keys |
    | Username claim | `sub` |
-   | Audiences | The `platformUrl`, written exactly as in the `Connector` |
+   | Audiences | The `platformUrl`, written exactly as in `status.registration` of the `Connector` |
 
    Leave the client ID and the login URLs empty, so that nobody can sign in through this provider.
 
