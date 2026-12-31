@@ -9,10 +9,12 @@ package convert
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 )
 
 // The directories of the values files in the two layouts: a file in one has a twin of the same name in the other.
@@ -224,4 +226,92 @@ func TestConvert_ReportsUnknownCoreKeys(t *testing.T) {
 			assert.Equal(t, Convert(vals{}, "ilm", testNamespace).Platform, r.Platform)
 		})
 	}
+}
+
+// movedKeysFile is a copy of charts/ilm/moved-keys.yaml of the repository OmniTrustILM/helm-charts, the source of the
+// lists in layout.go. To follow a change of the chart, copy the file again and run the tests.
+const movedKeysFile = "testdata/moved-keys.yaml"
+
+// TestLayoutLists_EqualTheChartsList proves that the lists of layout.go are the ones of the chart. The paired values
+// under core.platform are left out: the converter drops that block as a whole (layoutLeftovers).
+func TestLayoutLists_EqualTheChartsList(t *testing.T) {
+	doc, err := os.ReadFile(movedKeysFile)
+	require.NoError(t, err)
+	var chart struct {
+		Moved   []struct{ Old, New string }
+		Paired  []struct{ Value, Copy string }
+		Removed []struct{ Old, Reason string }
+	}
+	require.NoError(t, yaml.Unmarshal(doc, &chart))
+
+	var moves []keyMove
+	for _, row := range chart.Moved {
+		moves = append(moves, keyMove{from: row.Old, to: row.New})
+	}
+	for _, row := range chart.Paired {
+		if !strings.HasPrefix(row.Copy, "core.platform.") {
+			moves = append(moves, keyMove{from: row.Value, to: row.Copy})
+		}
+	}
+	var removed []removedKey
+	for _, row := range chart.Removed {
+		removed = append(removed, removedKey{path: row.Old, reason: row.Reason})
+	}
+	require.NotEmpty(t, moves)
+	require.NotEmpty(t, removed)
+
+	assert.ElementsMatch(t, moves, layoutMoves)
+	assert.ElementsMatch(t, removed, removedKeys)
+}
+
+// TestConvert_ReportsRemovedKeys pins that a key the chart no longer has is reported by the path the values set it at,
+// and changes nothing else in the result.
+func TestConvert_ReportsRemovedKeys(t *testing.T) {
+	const rest = `
+global: {hostName: ilm.example.com, httpProxy: "http://proxy:3128"}
+image: {name: core, tag: "2.22.0"}
+autoscaling: {enabled: true}
+apiGateway: {trustedIps: 10.0.0.0/8, autoscaling: {enabled: true}}
+`
+	want := Convert(decode(t, rest), "ilm", testNamespace)
+
+	tests := []struct {
+		name   string
+		path   string
+		value  interface{}
+		reason string
+	}{
+		{name: "a component that is gone", path: "utilsService", value: vals{"enabled": true, "replicaCount": 3.0}, reason: "no longer part of ILM"},
+		{name: "a dependency tag", path: "tags.fe", value: false, reason: "enabled key"},
+		{name: "a key that has another place", path: "httpProxy", value: "http://user:secret@proxy", reason: "global.httpProxy"},
+		{name: "a key of a component", path: "apiGateway.autoscaling.minReplicas", value: 2.0, reason: "no template read it"},
+		{name: "a key of Core", path: "core.autoscaling.minReplicas", value: 2.0, reason: "no template read it"},
+		{name: "a key of Core in the old layout", path: "autoscaling.minReplicas", value: 2.0, reason: "no template read it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Convert(withPath(decode(t, rest), strings.Split(tt.path, "."), tt.value), "ilm", testNamespace)
+
+			reported := strings.TrimSuffix(tt.path, ".fe")
+			line := unmappedLine(t, got, reported)
+			assert.Contains(t, line, "removed from the chart in ILM 2.22.0")
+			assert.Contains(t, line, tt.reason)
+			assert.NotContains(t, line, "secret")
+			assert.ElementsMatch(t, append([]string{line}, want.unmapped...), got.unmapped)
+			assert.Equal(t, want.customization, got.customization)
+			assert.Equal(t, want.secretTODOs, got.secretTODOs)
+			assert.Equal(t, want.Platform, got.Platform)
+		})
+	}
+
+	t.Run("a removed key of Core in both layouts is no conflict", func(t *testing.T) {
+		got := Convert(decode(t, `{autoscaling: {minReplicas: 1}, core: {autoscaling: {minReplicas: 2}}}`), "ilm", testNamespace)
+		assert.Len(t, got.unmapped, 2)
+		assert.Equal(t, Convert(vals{}, "ilm", testNamespace).customization, got.customization)
+	})
+
+	t.Run("an empty value is not reported", func(t *testing.T) {
+		got := Convert(decode(t, `{tags: {}, httpProxy: "", utilsService: ~}`), "ilm", testNamespace)
+		assert.Empty(t, got.unmapped)
+	})
 }

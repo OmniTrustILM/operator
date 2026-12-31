@@ -20,7 +20,8 @@ type keyMove struct {
 }
 
 // layoutMoves lists the keys that moved when Core got its own chart. It is a copy of the "moved" list of
-// charts/ilm/moved-keys.yaml in the repository OmniTrustILM/helm-charts and must be kept equal to it. The last two rows
+// charts/ilm/moved-keys.yaml in the repository OmniTrustILM/helm-charts and must be kept equal to it, which a test
+// proves with a copy of that file. The last two rows
 // are of its "paired" list: names that the new layout sets both at the top level and under core.
 var layoutMoves = []keyMove{
 	{"image", "core.image"},
@@ -57,9 +58,90 @@ var layoutMoves = []keyMove{
 	{"fullnameOverride", "core.fullnameOverride"},
 }
 
+// removedKey is one values key that the umbrella chart no longer has.
+type removedKey struct {
+	// path is the key in the layout from 2.22.0, and reason says why it is gone.
+	path, reason string
+}
+
+// unreadAutoscaling is the reason for the parts of the autoscaling blocks that the chart no longer has.
+const unreadAutoscaling = "no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own"
+
+// removedKeys lists the keys that the chart no longer has. It is a copy of the "removed" list of the same file as
+// layoutMoves.
+var removedKeys = []removedKey{
+	{"httpProxy", "no template read it; the proxy is set with global.httpProxy"},
+	{"httpsProxy", "no template read it; the proxy is set with global.httpsProxy"},
+	{"noProxy", "no template read it; the proxy is set with global.noProxy"},
+	{"utilsService", "Utils Service is no longer part of ILM"},
+	{"ilm-lib", "the library chart is chart-lib now"},
+	{"core.autoscaling.minReplicas", unreadAutoscaling},
+	{"core.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"apiGateway.autoscaling.minReplicas", unreadAutoscaling},
+	{"apiGateway.autoscaling.maxReplicas", unreadAutoscaling},
+	{"apiGateway.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"feAdministrator.autoscaling.minReplicas", unreadAutoscaling},
+	{"feAdministrator.autoscaling.maxReplicas", unreadAutoscaling},
+	{"feAdministrator.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"authService.autoscaling.minReplicas", unreadAutoscaling},
+	{"authService.autoscaling.maxReplicas", unreadAutoscaling},
+	{"authService.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"authOpaPolicies.autoscaling.minReplicas", unreadAutoscaling},
+	{"authOpaPolicies.autoscaling.maxReplicas", unreadAutoscaling},
+	{"authOpaPolicies.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"schedulerService.autoscaling.minReplicas", unreadAutoscaling},
+	{"schedulerService.autoscaling.maxReplicas", unreadAutoscaling},
+	{"schedulerService.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"messagingService.autoscaling.minReplicas", unreadAutoscaling},
+	{"messagingService.autoscaling.maxReplicas", unreadAutoscaling},
+	{"messagingService.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"provisioningRabbitMq.autoscaling.minReplicas", unreadAutoscaling},
+	{"provisioningRabbitMq.autoscaling.maxReplicas", unreadAutoscaling},
+	{"provisioningRabbitMq.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"pgBouncer.autoscaling.minReplicas", unreadAutoscaling},
+	{"pgBouncer.autoscaling.maxReplicas", unreadAutoscaling},
+	{"pgBouncer.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"keycloakInternal.autoscaling.minReplicas", unreadAutoscaling},
+	{"keycloakInternal.autoscaling.maxReplicas", unreadAutoscaling},
+	{"keycloakInternal.autoscaling.targetCPUUtilizationPercentage", unreadAutoscaling},
+	{"apiGateway.config.default", "no template read it"},
+	{"feAdministrator.url.base", "no template read it; the path of the UI is apiGateway.backend.fe.service.baseUrl"},
+	{"tags", "a dependency is switched with its own enabled key"},
+}
+
 // layoutLeftovers lists the blocks of the new layout that the converter drops once the moved keys are out of them:
 // what is left only repeats values of other blocks, which the converter reads or reports there.
 var layoutLeftovers = []string{"core.platform", "global.provisioning.rabbitMq"}
+
+// dropRemovedKeys returns values without the keys that the chart no longer has, and a finding for each that is set,
+// under the path the values have it at. A key of Core is found in both layouts. It runs before normalizeLayout, so that
+// a removed key set in both is no conflict.
+func dropRemovedKeys(values vals) (vals, []string) {
+	var findings []string
+	for _, key := range removedKeys {
+		for _, path := range layoutPaths(key.path) {
+			value, rest, found := takePath(values, strings.Split(path, "."))
+			if !found {
+				continue
+			}
+			values = rest
+			if !isEmpty(value) {
+				findings = append(findings, fmt.Sprintf("%s (removed from the chart in ILM 2.22.0: %s)", path, key.reason))
+			}
+		}
+	}
+	return values, findings
+}
+
+// layoutPaths returns path, which is of the new layout, and its form in the old one when a move covers it.
+func layoutPaths(path string) []string {
+	for _, move := range layoutMoves {
+		if rest, under := strings.CutPrefix(path, move.to+"."); under {
+			return []string{path, move.from + "." + rest}
+		}
+	}
+	return []string{path}
+}
 
 // normalizeLayout returns values in the old layout, the one the converter reads, and a finding for each key that both
 // layouts set to different values. The value of the new layout wins. Keys under core that it does not know stay there.
