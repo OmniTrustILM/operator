@@ -1,0 +1,101 @@
+# The values that changed their place. This list is the only source: migrate-values.py converts values files with it,
+# and values.schema.json, which is generated from it, and templates/_validate.tpl refuse the old keys. The template also
+# refuses paired values that differ.
+# Every path is written as in `--set`.
+converter: migrate-values.py
+note: https://github.com/OmniTrustILM/helm-charts/blob/main/charts/ilm/docs/upgrading.md#core-has-its-own-chart
+
+moved:
+  # Values of Core
+  - {old: image, new: core.image}
+  - {old: replicaCount, new: core.replicaCount}
+  - {old: autoscaling, new: core.autoscaling}
+  - {old: workloadType, new: core.workloadType}
+  - {old: service, new: core.service}
+  - {old: volumes, new: core.volumes}
+  - {old: opa, new: core.opa}
+  - {old: timeQualityMonitor, new: core.timeQualityMonitor}
+  - {old: initContainers, new: core.initContainers}
+  - {old: sidecarContainers, new: core.sidecarContainers}
+  - {old: additionalVolumes, new: core.additionalVolumes}
+  - {old: additionalVolumeMounts, new: core.additionalVolumeMounts}
+  - {old: additionalPorts, new: core.additionalPorts}
+  - {old: additionalEnv, new: core.additionalEnv}
+  - {old: logging, new: core.logging}
+  - {old: platformInstanceId, new: core.platformInstanceId}
+  - {old: javaOpts, new: core.javaOpts}
+  - {old: serviceAccount, new: core.serviceAccount}
+  - {old: podLabels, new: core.podLabels}
+  - {old: podAnnotations, new: core.podAnnotations}
+  - {old: podSecurityContext, new: core.podSecurityContext}
+  - {old: database, new: core.database}
+  - {old: registerInternalKeycloak, new: core.registerInternalKeycloak}
+  - {old: clustering, new: core.clustering}
+  - {old: curl, new: core.curl}
+  - {old: messaging, new: core.messaging}
+  - {old: trusted, new: core.trusted}
+  - {old: registerAdmin, new: core.registerAdmin}
+  # Values that more than one chart reads
+  - {old: auth.header.certificate, new: global.auth.header.certificate}
+  - {old: provisioningRabbitMq.enabled, new: global.provisioning.rabbitMq.enabled}
+
+removed:
+  - {old: httpProxy, reason: no template read it; the proxy is set with global.httpProxy}
+  - {old: httpsProxy, reason: no template read it; the proxy is set with global.httpsProxy}
+  - {old: noProxy, reason: no template read it; the proxy is set with global.noProxy}
+  - {old: utilsService, reason: Utils Service is no longer part of ILM}
+  - {old: ilm-lib, reason: the library chart is chart-lib now}
+  # Parts of the autoscaling blocks that nothing read
+  - {old: core.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: core.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: apiGateway.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: apiGateway.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: apiGateway.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: feAdministrator.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: feAdministrator.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: feAdministrator.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: authService.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: authService.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: authService.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: authOpaPolicies.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: authOpaPolicies.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: authOpaPolicies.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: schedulerService.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: schedulerService.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: schedulerService.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: messagingService.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: messagingService.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: messagingService.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: provisioningRabbitMq.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: provisioningRabbitMq.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: provisioningRabbitMq.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: pgBouncer.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: pgBouncer.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: pgBouncer.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: keycloakInternal.autoscaling.minReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: keycloakInternal.autoscaling.maxReplicas, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: keycloakInternal.autoscaling.targetCPUUtilizationPercentage, reason: no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own}
+  - {old: apiGateway.config.default, reason: no template read it}
+  - {old: feAdministrator.url.base, reason: no template read it; the path of the UI is apiGateway.backend.fe.service.baseUrl}
+  - {old: tags, reason: a dependency is switched with its own enabled key}
+
+# Values that two charts hold and that must be equal: a subchart cannot read the values of another chart.
+paired:
+  - {value: nameOverride, copy: core.nameOverride}
+  - {value: fullnameOverride, copy: core.fullnameOverride}
+  - {value: authService.service.port, copy: core.platform.authService.port}
+  - {value: authOpaPolicies.service.port, copy: core.platform.authOpaPolicies.port}
+  - {value: schedulerService.service.port, copy: core.platform.schedulerService.port}
+  - {value: provisioningRabbitMq.service.port, copy: core.platform.provisioningRabbitMq.port}
+  - {value: keycloakInternal.service.port, copy: core.platform.keycloakInternal.port}
+  - {value: provisioningRabbitMq.bootstrap.security.enabled, copy: core.platform.provisioningRabbitMq.securityEnabled}
+
+# Defaults that the chart no longer sets. They applied while the key under `when` was true.
+former_defaults:
+  - {key: ingress.class, value: nginx, when: ingress.enabled}
+  - {key: 'ingress.annotations.nginx\.ingress\.kubernetes\.io/backend-protocol', value: "HTTP", when: ingress.enabled}
+  - {key: 'ingress.annotations.nginx\.ingress\.kubernetes\.io/auth-tls-verify-client', value: "optional", when: ingress.enabled}
+  - {key: 'ingress.annotations.nginx\.ingress\.kubernetes\.io/auth-tls-secret', value: "{{ .Release.Namespace }}/trusted-certificates", when: ingress.enabled}
+  - {key: 'ingress.annotations.nginx\.ingress\.kubernetes\.io/auth-tls-verify-depth', value: "3", when: ingress.enabled}
+  - {key: 'ingress.annotations.nginx\.ingress\.kubernetes\.io/auth-tls-pass-certificate-to-upstream', value: "true", when: ingress.enabled}
+  - {key: 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-buffer-size', value: "256k", when: ingress.enabled}

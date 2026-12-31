@@ -74,9 +74,24 @@ From ILM 2.22.0 the chart keeps Core's values under the key `core`. The converte
 
 Everything else, `global` and the block of every other service included, is the same in both layouts. Three more rules apply to a file in the layout from 2.22.0:
 
-- The notes after the CR name a value by its path in the layout before 2.22.0, whichever layout the file has: `# UNMAPPED: logging.audit` also stands for `core.logging.audit`.
+- The notes after the CR name a value by its path in the layout before 2.22.0, whichever layout the file has: `# UNMAPPED: logging.audit` also stands for `core.logging.audit`. A removed key (see below), a placement key and the demo switch are named as your file has them.
 - A value set in both places with different values, for example `image.tag` and `core.image.tag`, is reported with a `# TODO(customization)` note, and the value under `core` (or under `global`) is used. The same value in both places is not reported.
 - A key under `core` that is not one of Core's values is reported as `# UNMAPPED: core.<key>`. `core.platform` and what is left under `global.provisioning.rabbitMq` are skipped without a note: they only repeat values of other blocks.
+
+### Values the chart no longer has
+
+ILM 2.22.0 removes the values below from the chart. The converter leaves them out of the `Platform` and reports each one your file sets as `# UNMAPPED`, with the reason. Most of them had no effect in earlier charts either.
+
+| Removed value | What to use |
+|---|---|
+| `tags` | the `enabled` value of the component, where it has one |
+| top-level `httpProxy`, `httpsProxy`, `noProxy` | `global.httpProxy`, `global.httpsProxy`, `global.noProxy` |
+| `core.autoscaling.{minReplicas,targetCPUUtilizationPercentage}` (before 2.22.0: `autoscaling.*`), and `minReplicas`, `maxReplicas` and `targetCPUUtilizationPercentage` under `<service>.autoscaling` | `spec.<component>.autoscaling`, set by hand |
+| `apiGateway.config.default`, `feAdministrator.url.base` | nothing: no template read them |
+| `utilsService` | nothing from ILM 2.22.0. For a platform version up to 2.21.0 set the overrides in `spec.utils` by hand; `global.utils.enabled` still converts |
+| `ilm-lib` | nothing: it is the chart's own library |
+
+The list is the `removed` list of `charts/ilm/moved-keys.yaml` in the [helm-charts repository](https://github.com/OmniTrustILM/helm-charts). When that file changes, copy it to `pkg/convert/testdata/moved-keys.yaml` in the operator repository and run `go test ./pkg/convert`: the test names each key that `pkg/convert/layout.go` lacks or has too many.
 
 ### Common and shared (spec.common)
 
@@ -183,7 +198,7 @@ The chart's per-service blocks map to each component's shared override surface. 
 | `authOpaPolicies.*` | `spec.authOpaPolicies.*` | COVERED |
 | `schedulerService.*` | `spec.scheduler.*` | COVERED |
 | `feAdministrator.*` | `spec.feAdministrator.*` | COVERED |
-| `utilsService.*` / `global.utils.enabled` | `spec.utils.*` (+ `enabled`) | COVERED (platform versions up to 2.21.0) |
+| `global.utils.enabled` | `spec.utils.enabled` | COVERED (platform versions up to 2.21.0; `utilsService.*` is [removed](#values-the-chart-no-longer-has)) |
 | `global.mcp.{enabled,cimd.enabled,delegation.group}` / `mcpServer.access` | `spec.mcp.{enabled,cimd.enabled,delegation.group,access}` | COVERED (`cimd.enabled` is copied only when you set it: an unset value counts as on, which is also the chart's default, and it has no effect with an external identity. `delegation.group` is copied only with the managed identity, the default: the operator creates the group in the platform's Keycloak, so an external identity rejects it and the converter reports it instead; limit who MCP acts for at the identity provider) |
 | `mcpServer.image.{registry,repository,name,tag,pullPolicy,resources}`, `mcpServer.{replicaCount,replicas}`, `mcpServer.additionalEnv.variables` | `spec.mcp.{image,replicas,resources,env}` | COVERED |
 | `mcpServer.networkPolicy` | — | UNMAPPED (the operator renders no NetworkPolicy for MCP alone: after migration MCP is isolated only by the platform-wide NetworkPolicies, `spec.networkPolicy`, which admit ingress from the platform's namespace and the operator and allow all egress. A policy you had enabled to limit MCP to listed peers is not recreated, so the isolation is looser) |
@@ -197,6 +212,9 @@ The chart's per-service blocks map to each component's shared override surface. 
 | `<service>.image.{registry,repository,name,tag,pullPolicy}` | `spec.<component>.image.*` | COVERED |
 | `<service>.replicaCount` / `replicas` | `spec.<component>.replicas` | COVERED |
 | `<service>.resources` | `spec.<component>.resources` | COVERED |
+| `core.{nodeSelector,tolerations,affinity}`, `apiGateway.{nodeSelector,tolerations,affinity}` and the same three keys of every service above | `spec.<component>.{nodeSelector,tolerations,affinity}` (`spec.gateway` for `apiGateway`) | COVERED (a value that is not valid for the field is reported instead. The operator's pods have other labels than the chart's, so check the label selectors of a pod affinity or anti-affinity) |
+| the same three keys of `messagingService`, `keycloakInternal`, `pgBouncer` and `provisioningRabbitMq` | — | UNMAPPED (the note names where a managed or deployed component takes them) |
+| top-level `nodeSelector`, `tolerations`, `affinity` | — | UNMAPPED (they place the chart's own jobs, which the operator does not run) |
 | `<service>.additionalEnv.variables` | `spec.<component>.env`, and keyed `secretRefs` / `configMapRefs` for `secretKeyRef` / `configMapKeyRef` variables | PARTIAL (a literal whose name ends in `PASSWORD`, `SECRET` or `TOKEN`, a templated name, an optional reference and any other `valueFrom` are reported instead) |
 | `<service>.logging.level` | `spec.<component>.env` (`LOGGING_LEVEL_*`) or `spec.common.logging.level` | PARTIAL (`# TODO`) |
 
@@ -209,6 +227,7 @@ Three more top-level values are Core-specific and converter-mapped directly, not
 | `registerAdmin.enabled` | `spec.registerAdmin.enabled` | COVERED |
 | `registerAdmin.admin.{username,name,email}` | `spec.registerAdmin.{username,name,email}` | COVERED |
 | `registerAdmin.admin.certificate` (inline PEM) | `spec.registerAdmin.certificate.secretRef` → **`ilm-admin-cert`** (`kubernetes.io/tls`) | SECRET → REF |
+| `core.demo.enabled` | — | UNMAPPED (the operator has no demo identity: set `spec.common.trustedCertificates` and `spec.registerAdmin` to certificates of your own) |
 | `global.provisioning.apiUrl` | `spec.provisioning.apiURL` (top-level, `mode: external`) | COVERED |
 | `global.provisioning.apiKey` | `spec.provisioning.apiKeySecretRef` → **`ilm-provisioning`** | SECRET → REF |
 

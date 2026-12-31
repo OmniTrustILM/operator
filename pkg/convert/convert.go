@@ -129,6 +129,7 @@ func Convert(values vals, name, namespace string) *Result {
 	}
 	spec := &r.Platform.Spec
 
+	values, r.unmapped = dropRemovedKeys(values)
 	values, r.customization = normalizeLayout(values)
 	global := mapOf(values["global"])
 
@@ -150,6 +151,8 @@ func Convert(values vals, name, namespace string) *Result {
 	r.mapComponents(values, spec)
 	r.mapCoreFeatures(values, global, spec)
 	r.mapJavaOpts(values, spec)
+	r.mapPlacement(values, spec)
+	r.flagDemo(values)
 	r.flagConnectors(values)
 	r.flagGlobalCustomization(global)
 	r.flagUnmappedTopLevel(values)
@@ -772,7 +775,6 @@ func platformComponents() []componentMap {
 		{"feAdministrator", func(s *otilmv1alpha1.PlatformSpec) *otilmv1alpha1.ComponentSpec {
 			return &s.FeAdministrator.ComponentSpec
 		}},
-		{"utilsService", func(s *otilmv1alpha1.PlatformSpec) *otilmv1alpha1.ComponentSpec { return &s.Utils.ComponentSpec }},
 		{"mcpServer", func(s *otilmv1alpha1.PlatformSpec) *otilmv1alpha1.ComponentSpec { return &s.MCP.ComponentSpec }},
 	}
 }
@@ -804,9 +806,6 @@ func (r *Result) mapComponents(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	}
 	// utils.enabled (global.utils.enabled in the chart) toggles the component.
 	if en, ok := boolOf(mapOf(mapOf(values["global"])["utils"])["enabled"]); ok {
-		spec.Utils.Enabled = en
-	}
-	if en, ok := boolOf(mapOf(values["utilsService"])["enabled"]); ok {
 		spec.Utils.Enabled = en
 	}
 	r.mapMCP(values, spec)
@@ -959,6 +958,10 @@ var mcpServerRead = map[string][]string{
 	"resources":     nil,
 	"image":         {"registry", "repository", "name", "tag", "pullPolicy", "resources"},
 	"additionalEnv": {"variables"},
+	// Read by mapPlacement.
+	nodeSelectorKey: nil,
+	tolerationsKey:  nil,
+	affinityKey:     nil,
 }
 
 // mcpIdentityRead lists the mcpServer.security values mapMCPIdentity copies onto an external identity. It
@@ -1461,7 +1464,7 @@ var knownTopLevel = func() map[string]bool {
 	keys := []string{
 		"global", "image", "additionalEnv", "logging", "ingress", "letsEncrypt",
 		"apiGateway", "registerAdmin", "authService", "authOpaPolicies",
-		"schedulerService", "feAdministrator", "utilsService",
+		"schedulerService", "feAdministrator",
 		// "mcpServer" is registered although mapMCP reads only part of the block: flagUnmappedTopLevel
 		// is top-level-only, so the keys left over are reported one by one (flagUnmappedMCPServerKeys).
 		"mcpServer",
@@ -1477,7 +1480,9 @@ var knownTopLevel = func() map[string]bool {
 		// What normalizeLayout leaves under "core" is reported one by one (flagUnmappedCoreKeys).
 		"core",
 		// bundled infra / sidecars handled with notes:
-		"keycloakInternal", "messagingService", "pgBouncer", "opa", "utilsService",
+		"keycloakInternal", "messagingService", "pgBouncer", "opa",
+		// The placement of the chart's jobs and the demo switch are reported with a reason (mapPlacement, flagDemo).
+		nodeSelectorKey, tolerationsKey, affinityKey, demoKey,
 	}
 	m := map[string]bool{}
 	for _, k := range keys {
@@ -1514,13 +1519,14 @@ func (r *Result) flagUnmappedTopLevel(values vals) {
 }
 
 // flagUnmappedCoreKeys reports every key left under core, by its path: normalizeLayout has lifted the ones the
-// converter knows. A core that is not a map is reported as a whole.
+// converter knows, and mapPlacement and flagDemo account for the placement keys and the demo switch. A core that is
+// not a map is reported as a whole.
 func (r *Result) flagUnmappedCoreKeys(core interface{}) {
 	if _, isMap := core.(vals); !isMap && !isEmpty(core) {
 		r.unmapped = append(r.unmapped, "core")
 	}
 	for key, v := range mapOf(core) {
-		if !isEmpty(v) {
+		if !isEmpty(v) && key != demoKey && !slices.Contains(placementKeys, key) {
 			r.unmapped = append(r.unmapped, "core."+key)
 		}
 	}
