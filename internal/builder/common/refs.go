@@ -7,10 +7,21 @@ SPDX-License-Identifier: Apache-2.0
 package common
 
 import (
-	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
+)
+
+const (
+	secretVolumePrefix    = "secret-"
+	configMapVolumePrefix = "configmap-"
+
+	// refVolumeHashLen is the number of hex digits of the object name's SHA-256 in a rewritten volume name.
+	refVolumeHashLen = 8
 )
 
 // RefBindings is the rendered result of projecting one SecretRef / ConfigMapRef into a
@@ -37,6 +48,21 @@ func derefString(s *string) string {
 		return *s
 	}
 	return ""
+}
+
+// refVolumeName returns the pod volume name for a referenced object. An object name may contain dots and
+// have 253 characters, while a volume name must be a DNS label. A prefixed name that is already a valid
+// label is kept, because changing it would restart live pods. Any other name has its dots replaced, is
+// shortened, and gets a hash of the object name, so that names such as "a.b" and "a-b" stay distinct.
+func refVolumeName(prefix, objectName string) string {
+	name := prefix + objectName
+	if len(validation.IsDNS1123Label(name)) == 0 {
+		return name
+	}
+	sum := sha256.Sum256([]byte(objectName))
+	suffix := "-" + hex.EncodeToString(sum[:])[:refVolumeHashLen]
+	name = strings.ReplaceAll(name, ".", "-")
+	return name[:min(len(name), validation.DNS1123LabelMaxLength-len(suffix))] + suffix
 }
 
 // BuildSecretRef renders one SecretRef into its env / envFrom / volume bindings. For
@@ -91,7 +117,7 @@ func buildSecretEnvBindings(sr *otilmv1alpha1.SecretRef, b *RefBindings) {
 // buildSecretVolumeBindings mounts a type=volume SecretRef read-only at MountPath,
 // projecting the listed keys to their mapped paths (or the key name).
 func buildSecretVolumeBindings(sr *otilmv1alpha1.SecretRef, b *RefBindings) {
-	volName := fmt.Sprintf("secret-%s", sr.Name)
+	volName := refVolumeName(secretVolumePrefix, sr.Name)
 	secretVol := &corev1.SecretVolumeSource{SecretName: sr.Name}
 	for _, k := range sr.Keys {
 		path := k.SecretKey
@@ -161,7 +187,7 @@ func buildConfigMapEnvBindings(cmr *otilmv1alpha1.ConfigMapRef, b *RefBindings) 
 // buildConfigMapVolumeBindings mounts a type=volume ConfigMapRef read-only at MountPath,
 // projecting the listed keys to their mapped paths (or the key name).
 func buildConfigMapVolumeBindings(cmr *otilmv1alpha1.ConfigMapRef, b *RefBindings) {
-	volName := fmt.Sprintf("configmap-%s", cmr.Name)
+	volName := refVolumeName(configMapVolumePrefix, cmr.Name)
 	cmVol := &corev1.ConfigMapVolumeSource{
 		LocalObjectReference: corev1.LocalObjectReference{Name: cmr.Name},
 	}
