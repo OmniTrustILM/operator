@@ -156,7 +156,10 @@ func TestRefVolumeNameKeepsValidName(t *testing.T) {
 
 func TestRefVolumeNameIsUnique(t *testing.T) {
 	long := strings.Repeat("a", 100)
-	names := []string{"a-b.c", "a.b-c", "a.b.c", "a-b-c", long + "1", long + "2"}
+	names := []string{
+		"a-b.c", "a.b-c", "a.b.c", "a-b-c", long + "1", long + "2",
+		"example.tls", "example-tls-131db3df", // differ only by the replaced dot and the hash
+	}
 	secrets, configMaps := map[string]string{}, map[string]string{}
 	for _, name := range names {
 		secrets[secretVolume(t, name).Name] = name
@@ -168,5 +171,5 @@ func TestRefVolumeNameIsUnique(t *testing.T) {
 
 // The volume name is part of the pod template, so a changed derivation restarts live pods.
 func TestRefVolumeNameIsStable(t *testing.T) {
-	assert.Equal(t, "secret-example-tls-131db3df", secretVolume(t, "example.tls").Name)
+	assert.Equal(t, "secretref-example-tls-131db3df", secretVolume(t, "example.tls").Name)
 }
