@@ -822,12 +822,13 @@ func (r *Reconciler) composeBaseSecrets(ctx context.Context, platform *otilmv1al
 
 // coreRollChecksums carries the per-pass config-checksum inputs composeAndApplyBase computes
 // once — Core's combined checksum (trusted-certs + relayed OIDC client Secret + in-pod scripts),
-// the gateway's kong.yml checksum, the MCP server's (its client Secret + trusted-certs), and whether
-// Core's checksum is currently FROZEN behind its first migration — so applyBaseObject can stamp
-// every rendered object without recomputing them.
+// the gateway's kong.yml checksum, the front-end's config.js checksum, the MCP server's (its client
+// Secret + trusted-certs), and whether Core's checksum is currently FROZEN behind its first
+// migration — so applyBaseObject can stamp every rendered object without recomputing them.
 type coreRollChecksums struct {
 	core       string
 	gateway    string
+	frontEnd   string
 	mcp        string
 	frozen     string
 	coreExists bool
@@ -877,15 +878,16 @@ func (r *Reconciler) applyBaseObject(ctx context.Context, platform *otilmv1alpha
 	}
 	// Stamp the per-component config checksums onto their pod templates so a change in config
 	// that lives OUTSIDE the pod template rolls that component: Core (trusted-certs bundle +
-	// relayed OIDC client Secret + in-pod scripts ConfigMap), the gateway (kong.yml) and the MCP
-	// server (its client Secret + trusted-certs bundle). Each stamp is a no-op for non-matching
-	// objects / an empty checksum.
+	// relayed OIDC client Secret + in-pod scripts ConfigMap), the gateway (kong.yml), the
+	// front-end (config.js) and the MCP server (its client Secret + trusted-certs bundle). Each
+	// stamp is a no-op for non-matching objects / an empty checksum.
 	coreStamp := sums.core
 	if isCoreWorkload(obj) && sums.coreExists && !sums.coreReady && sums.frozen != "" {
 		coreStamp = sums.frozen // freeze during the first migration; unfreeze once Core is Ready
 	}
 	platformbuilder.StampConfigChecksum(obj, coreStamp)
 	platformbuilder.StampGatewayConfigChecksum(obj, sums.gateway)
+	platformbuilder.StampFeAdministratorConfigChecksum(obj, sums.frontEnd)
 	platformbuilder.StampMCPConfigChecksum(obj, sums.mcp)
 	if aerr := r.apply(ctx, platform, obj, desired); aerr != nil {
 		// An SSA apply can fail transiently (a Conflict from a competing field manager, an
@@ -955,8 +957,10 @@ func (r *Reconciler) composeAndApplyBase(ctx context.Context, platform *otilmv1a
 	// deploys Core once with all config up front — this makes the operator match that.
 	coreExists, coreReady, coreFrozenChecksum := r.coreWorkloadStatus(ctx, platform)
 	sums := coreRollChecksums{
-		core: coreChecksum, gateway: gatewayChecksum, mcp: r.mcpConfigChecksum(ctx, platform, trustedCertsChecksum),
-		frozen: coreFrozenChecksum, coreExists: coreExists, coreReady: coreReady,
+		core: coreChecksum, gateway: gatewayChecksum,
+		frontEnd: checksum.ComputeConfigMapChecksum(platformbuilder.BuildFeAdministratorConfigMap(platform)),
+		mcp:      r.mcpConfigChecksum(ctx, platform, trustedCertsChecksum),
+		frozen:   coreFrozenChecksum, coreExists: coreExists, coreReady: coreReady,
 	}
 	for _, obj := range platformbuilder.RenderPlatformBase(platform, r.OperatorNamespace) {
 		objSwitching, objHandled, objRes, objErr := r.applyBaseObject(ctx, platform, desired, mig, sums, obj)

@@ -437,7 +437,7 @@ From platform 2.22.0, the operator no longer deploys Utils Service. The `spec.ut
 
 From platform 2.22.0 a platform can run without the API gateway, and any version without the front-end. Both stay on until you turn them off; see [Run without the front-end or the API gateway](./custom-resources/platform.md#run-without-the-front-end-or-the-api-gateway).
 
-The front-end now signs out at `/api/logout` instead of `/logout`. A `Platform` created before this operator release keeps the stored value `/logout` in `spec.feAdministrator.url.logout`. That still works, because the `/logout` route stays.
+The front-end now signs out at `/api/logout` instead of `/logout`. A `Platform` created before this operator release keeps the stored value `/logout` in `spec.feAdministrator.url.logout`. That still works, because the `/logout` route stays. The front-end restarts once with this operator release, and from then on whenever its `config.js` changes.
 
 ## Managed-infrastructure major-version upgrades
 
