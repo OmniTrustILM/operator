@@ -170,9 +170,9 @@ The chart fronts even an *external* database with a bundled PgBouncer (`pg-bounc
 | Helm value | Platform CR field | Status |
 |---|---|---|
 | `ingress.enabled` | `spec.edge.enabled` | COVERED |
-| `ingress.class` | `spec.edge.className` | COVERED |
+| `ingress.class` | `spec.edge.className` | COVERED (with `ingress.enabled`, `nginx` when unset, the default of the chart up to 2.21.0) |
 | `global.hostName` / `hostName` | `spec.common.hostName` (the edge inherits it via `PlatformHost`; set `spec.edge.host` only to override per-edge) | COVERED |
-| `ingress.annotations` | `spec.edge.annotations` | COVERED |
+| `ingress.annotations` | `spec.edge.annotations` | COVERED (for the class `nginx`, the annotations that were defaults of the chart up to 2.21.0 are added and reported; `{{ .Release.Namespace }}` becomes the namespace of the `Platform`, other templates are copied as they are; `auth-tls-secret` names the Secret of `common.trustedCertificates` in place of the one of the chart) |
 | `ingress.certificate.source: internal` | `spec.edge.tls.source: internal` | COVERED |
 | `ingress.certificate.source: letsencrypt` + `letsEncrypt.{email,environment}` | `spec.edge.tls.source: letsEncrypt` + `letsEncrypt.*` | COVERED |
 | `ingress.certificate.source: external` | `spec.edge.tls.source: secret` (set `secretRef`) | PARTIAL (`# TODO` — set your TLS Secret name) |

@@ -25,6 +25,7 @@ package convert
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -537,12 +538,14 @@ func (r *Result) mapEdge(values vals, spec *otilmv1alpha1.PlatformSpec) {
 		return
 	}
 	edge := &otilmv1alpha1.EdgeSpec{Enabled: enabled, Type: "ingress"}
-	if cls := str(ing["class"]); cls != "" {
-		edge.ClassName = ptrTo(cls)
+	class, annotations := str(ing["class"]), stringMap(ing["annotations"])
+	if enabled {
+		class, annotations = r.addFormerIngressDefaults(ing, class, annotations)
 	}
-	if ann := stringMap(ing["annotations"]); len(ann) > 0 {
-		edge.Annotations = ann
+	if class != "" {
+		edge.ClassName = ptrTo(class)
 	}
+	edge.Annotations = r.ingressAnnotations(annotations, spec.Common.TrustedCertificates.SecretRef)
 	// ingress.certificate.source -> edge.tls.source (chart "external" == operator "secret").
 	cert := mapOf(ing["certificate"])
 	if src := str(cert["source"]); src != "" {
@@ -575,6 +578,59 @@ func (r *Result) mapEdge(values vals, spec *otilmv1alpha1.PlatformSpec) {
 	if spec.Common.HostName == "" && enabled {
 		r.customization = append(r.customization, noHostNameNote)
 	}
+}
+
+// addFormerIngressDefaults adds the class and the annotations that the chart set by default up to 2.21.0 and the
+// values leave out, and reports them. Without them ingress-nginx no longer asks for the client certificate. Another
+// class keeps the annotations it has, and a null in the values took the default away, so it stays away.
+func (r *Result) addFormerIngressDefaults(ing vals, class string, annotations map[string]string) (string, map[string]string) {
+	var added []string
+	if class == "" {
+		// Kubernetes refuses an Ingress whose class differs from this annotation.
+		class = annotations[oldIngressClassAnnotation]
+		delete(annotations, oldIngressClassAnnotation)
+	}
+	if class == "" && !isNull(ing, "class") {
+		class = formerIngressClass
+		added = append(added, "class")
+	}
+	if class == formerIngressClass && !isNull(ing, "annotations") {
+		all := maps.Clone(formerIngressAnnotations)
+		maps.Copy(all, annotations)
+		for _, key := range slices.Sorted(maps.Keys(all)) {
+			if _, set := annotations[key]; !set {
+				added = append(added, key)
+			}
+		}
+		annotations = all
+	}
+	if len(added) > 0 {
+		r.customization = append(r.customization, fmt.Sprintf(
+			"ingress: the values leave out former defaults of the chart, added to spec.edge: %s. Remove what your ingress controller does not need, and point auth-tls-secret at a Secret with your client CA under ca.crt",
+			strings.Join(added, ", ")))
+	}
+	return class, annotations
+}
+
+// ingressAnnotations returns the annotations for spec.edge, or nil without any. The chart renders them as templates
+// and leaves out one with an empty value; the operator does neither, so both are done here. The chart's Secret with
+// the trusted certificates goes away with the release, so trustedCA takes its place when the Platform has one.
+func (r *Result) ingressAnnotations(annotations map[string]string, trustedCA string) map[string]string {
+	out := make(map[string]string, len(annotations))
+	for key, value := range annotations {
+		if value == "" {
+			continue
+		}
+		value = strings.ReplaceAll(value, releaseNamespace, r.Namespace)
+		if key == clientCAAnnotation && trustedCA != "" && value == r.Namespace+"/"+chartTrustedCASecret {
+			value = r.Namespace + "/" + trustedCA
+		}
+		out[key] = value
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // mapGatewayAPI maps the chart's gatewayApi block onto an edge of type gatewayAPI. The chart attaches its

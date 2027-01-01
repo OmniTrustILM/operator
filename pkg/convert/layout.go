@@ -67,6 +67,32 @@ type removedKey struct {
 // unreadAutoscaling is the reason for the parts of the autoscaling blocks that the chart no longer has.
 const unreadAutoscaling = "no template read it; autoscaling.enabled only leaves the replicas to an autoscaler of your own"
 
+// formerIngressClass and formerIngressAnnotations are the defaults of the chart's ingress block up to 2.21.0, which
+// applied while ingress.enabled was true. They are a copy of the "former_defaults" list of the same file as layoutMoves.
+const formerIngressClass = "nginx"
+
+var formerIngressAnnotations = map[string]string{
+	"nginx.ingress.kubernetes.io/backend-protocol":       "HTTP",
+	"nginx.ingress.kubernetes.io/auth-tls-verify-client": "optional",
+	clientCAAnnotation: releaseNamespace + "/" + chartTrustedCASecret,
+	"nginx.ingress.kubernetes.io/auth-tls-verify-depth":                 "3",
+	"nginx.ingress.kubernetes.io/auth-tls-pass-certificate-to-upstream": "true",
+	"nginx.ingress.kubernetes.io/proxy-buffer-size":                     "256k",
+}
+
+// clientCAAnnotation names the Secret with the CA of the client certificates, and oldIngressClassAnnotation the class
+// of an Ingress from before spec.ingressClassName.
+const (
+	clientCAAnnotation        = "nginx.ingress.kubernetes.io/auth-tls-secret"
+	oldIngressClassAnnotation = "kubernetes.io/ingress.class"
+)
+
+// releaseNamespace is the template for the namespace of the chart's release.
+const releaseNamespace = "{{ .Release.Namespace }}"
+
+// chartTrustedCASecret is the Secret that the chart creates with the trusted certificates.
+const chartTrustedCASecret = "trusted-certificates"
+
 // removedKeys lists the keys that the chart no longer has. It is a copy of the "removed" list of the same file as
 // layoutMoves.
 var removedKeys = []removedKey{

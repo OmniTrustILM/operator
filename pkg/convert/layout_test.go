@@ -7,6 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 package convert
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/yaml"
 )
 
@@ -241,6 +243,11 @@ func TestLayoutLists_EqualTheChartsList(t *testing.T) {
 		Moved   []struct{ Old, New string }
 		Paired  []struct{ Value, Copy string }
 		Removed []struct{ Old, Reason string }
+		Former  []struct {
+			Key   string
+			Value interface{}
+			When  string
+		} `json:"former_defaults"`
 	}
 	require.NoError(t, yaml.Unmarshal(doc, &chart))
 
@@ -262,6 +269,98 @@ func TestLayoutLists_EqualTheChartsList(t *testing.T) {
 
 	assert.ElementsMatch(t, moves, layoutMoves)
 	assert.ElementsMatch(t, removed, removedKeys)
+
+	former := vals{}
+	for _, row := range chart.Former {
+		assert.Equal(t, "ingress.enabled", row.When)
+		former[row.Key] = row.Value
+	}
+	annotations := vals{}
+	for key, value := range formerIngressAnnotations {
+		annotations[key] = value
+	}
+	assert.Equal(t, vals{"ingress.class": formerIngressClass, "ingress.annotations": annotations}, former)
+}
+
+// TestConvert_FormerIngressDefaults pins that a values file that relied on the chart's old Ingress defaults keeps
+// them, above all the request for the client certificate.
+func TestConvert_FormerIngressDefaults(t *testing.T) {
+	const prefix = "nginx.ingress.kubernetes.io/"
+	defaults := map[string]string{
+		prefix + "backend-protocol": "HTTP", prefix + "auth-tls-verify-client": "optional",
+		prefix + "auth-tls-secret":       testNamespace + "/trusted-certificates",
+		prefix + "auth-tls-verify-depth": "3", prefix + "auth-tls-pass-certificate-to-upstream": "true",
+		prefix + "proxy-buffer-size": "256k",
+	}
+	changed := maps.Clone(defaults)
+	changed[prefix+"auth-tls-verify-client"] = "on"
+	delete(changed, prefix+"proxy-buffer-size")
+	const changes = `{nginx.ingress.kubernetes.io/auth-tls-verify-client: "on", nginx.ingress.kubernetes.io/proxy-buffer-size: ""}`
+
+	tests := []struct {
+		name        string
+		ingress     string
+		class       string
+		annotations map[string]string
+		added       []string
+	}{
+		{name: "nothing set", ingress: `{enabled: true}`, class: "nginx", annotations: defaults, added: []string{"class", "auth-tls-verify-client"}},
+		{name: "the class set", ingress: `{enabled: true, class: nginx}`, class: "nginx", annotations: defaults, added: []string{"auth-tls-secret"}},
+		{name: "a set annotation stays, an empty one is left out", ingress: `{enabled: true, annotations: ` + changes + `}`,
+			class: "nginx", annotations: changed, added: []string{"backend-protocol"}},
+		{name: "null annotations took the defaults away", ingress: `{enabled: true, class: nginx, annotations: ~}`, class: "nginx"},
+		{name: "a null class took the default away", ingress: `{enabled: true, class: ~, annotations: ~}`},
+		{name: "the class in its old annotation", ingress: `{enabled: true, annotations: {kubernetes.io/ingress.class: traefik, a: b}}`,
+			class: "traefik", annotations: map[string]string{"a": "b"}},
+		{name: "another class", ingress: `{enabled: true, class: traefik}`, class: "traefik"},
+		{name: "the template for the namespace", ingress: `{enabled: true, class: traefik, annotations: {a: "{{ .Release.Namespace }}/b"}}`,
+			class: "traefik", annotations: map[string]string{"a": testNamespace + "/b"}},
+		{name: "the Ingress off", ingress: `{enabled: false}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Convert(decode(t, "global: {hostName: ilm.example.com}\ningress: "+tt.ingress), "ilm", testNamespace)
+			edge := r.Platform.Spec.Edge
+			assert.Equal(t, tt.class, ptr.Deref(edge.ClassName, ""))
+			assert.Equal(t, tt.annotations, edge.Annotations)
+
+			var note string
+			for _, line := range r.customization {
+				if strings.HasPrefix(line, "ingress: ") {
+					note = line
+				}
+			}
+			assert.Equal(t, len(tt.added) > 0, note != "")
+			for _, key := range tt.added {
+				assert.Contains(t, note, key)
+			}
+		})
+	}
+}
+
+// The chart's Secret with the client CA goes away with the release, so the annotation names the Secret that the
+// Platform reads the same CA from. Another Secret stays.
+func TestConvert_IngressClientCA(t *testing.T) {
+	const annotation = "nginx.ingress.kubernetes.io/auth-tls-secret"
+	tests := []struct {
+		name, ingress, want string
+	}{
+		{name: "the former default", ingress: `{enabled: true}`, want: testNamespace + "/" + DefaultTrustedCASecretName},
+		{name: "the chart's Secret set by hand", ingress: `{enabled: true, annotations: {` + annotation + `: "{{ .Release.Namespace }}/trusted-certificates"}}`,
+			want: testNamespace + "/" + DefaultTrustedCASecretName},
+		{name: "another Secret", ingress: `{enabled: true, annotations: {` + annotation + `: infra/client-ca}}`, want: "infra/client-ca"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Convert(decode(t, "global: {hostName: ilm.example.com, trusted: {certificates: PEM}}\ningress: "+tt.ingress), "ilm", testNamespace)
+			assert.Equal(t, tt.want, r.Platform.Spec.Edge.Annotations[annotation])
+		})
+	}
+
+	t.Run("another annotation with the same value", func(t *testing.T) {
+		r := Convert(decode(t, `{global: {trusted: {certificates: PEM}}, ingress: {annotations: {a: "{{ .Release.Namespace }}/trusted-certificates"}}}`), "ilm", testNamespace)
+		assert.Equal(t, testNamespace+"/trusted-certificates", r.Platform.Spec.Edge.Annotations["a"])
+	})
 }
 
 // TestConvert_ReportsRemovedKeys pins that a key the chart no longer has is reported by the path the values set it at,

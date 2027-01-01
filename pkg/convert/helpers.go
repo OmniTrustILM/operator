@@ -102,6 +102,12 @@ func stringMap(v interface{}) map[string]string {
 	return out
 }
 
+// isNull reports whether m sets key to null, which takes away the chart's default.
+func isNull(m vals, key string) bool {
+	v, set := m[key]
+	return set && v == nil
+}
+
 // isEmpty reports whether v is nil, an empty map, or an empty slice — used to skip blocks
 // that are present but carry no content (so they are neither mapped nor flagged).
 func isEmpty(v interface{}) bool {
