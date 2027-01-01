@@ -90,8 +90,12 @@ const (
 // releaseNamespace is the template for the namespace of the chart's release.
 const releaseNamespace = "{{ .Release.Namespace }}"
 
-// chartTrustedCA is the Secret that the chart creates with the trusted certificates.
-const chartTrustedCA = releaseNamespace + "/trusted-certificates"
+// chartTrustedCASecret is the Secret that the chart creates with the trusted certificates, and chartTrustedCA is how
+// the chart names it in an annotation.
+const (
+	chartTrustedCASecret = "trusted-certificates"
+	chartTrustedCA       = releaseNamespace + "/" + chartTrustedCASecret
+)
 
 // removedKeys lists the keys that the chart no longer has. It is a copy of the "removed" list of the same file as
 // layoutMoves.

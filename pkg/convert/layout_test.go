@@ -377,6 +377,14 @@ func TestConvert_IngressClientCA(t *testing.T) {
 		})
 	}
 
+	for secret, want := range map[string]bool{"old/trusted-certificates": true, "infra/client-ca": false} {
+		t.Run("a report for "+secret, func(t *testing.T) {
+			r := Convert(decode(t, `{ingress: {enabled: true, annotations: {`+annotation+`: `+secret+`}}}`), "ilm", testNamespace)
+			assert.Equal(t, secret, r.Platform.Spec.Edge.Annotations[annotation])
+			assert.Equal(t, want, strings.Contains(strings.Join(r.customization, "\n"), "goes away with the release"))
+		})
+	}
+
 	t.Run("no CA in the values", func(t *testing.T) {
 		r := Convert(decode(t, `{ingress: {enabled: true, annotations: {`+annotation+`: "{{ .Release.Namespace }}/trusted-certificates"}}}`), "ilm", testNamespace)
 		assert.Contains(t, strings.Join(r.customization, "\n"), "the values have no trusted CA bundle")

@@ -640,6 +640,9 @@ func (r *Result) ingressAnnotations(annotations map[string]string, trustedCA str
 			} else {
 				value = releaseNamespace + "/" + trustedCA
 			}
+		} else if key == clientCAAnnotation && strings.HasSuffix(value, "/"+chartTrustedCASecret) {
+			r.customization = append(r.customization, fmt.Sprintf(
+				"ingress: %s names %s. If that is the Secret of the chart, it goes away with the release: name a Secret with your client CA under ca.crt there", key, value))
 		}
 		out[key] = strings.ReplaceAll(value, releaseNamespace, r.Namespace)
 	}
