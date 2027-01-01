@@ -17,7 +17,7 @@ import (
 )
 
 // NetworkPolicy object names + the component-label role they carry. The role is a
-// single shared value (networkPolicyRole) for all three policies — these are
+// single shared value (networkPolicyRole) for all policies — these are
 // platform-WIDE objects (they do not belong to one workload component), so they use a
 // dedicated role distinct from every workload role.
 const (
@@ -31,6 +31,9 @@ const (
 	// npAllowEdgeName allows ingress to the api-gateway from the ingress-controller /
 	// Gateway namespace so the edge entrypoint keeps working.
 	npAllowEdgeName = "ilm-allow-edge-to-gateway"
+	// npAllowEdgePrefix starts the name of the policy that allows the edge in to one component when
+	// the platform runs without the api-gateway.
+	npAllowEdgePrefix = "ilm-allow-edge-to-"
 	// npAllowEgressName allows all egress from the platform's pods (DNS + intra-namespace +
 	// DB/messaging/Keycloak). Permissive by default; tighter egress is a future knob.
 	npAllowEgressName = "ilm-allow-egress"
@@ -97,21 +100,21 @@ func platformPodSelectorLabels(p *otilmv1alpha1.Platform) map[string]string {
 }
 
 // ResolveNetworkPolicies returns the platform's default-deny NetworkPolicies, or nil
-// when spec.networkPolicy.enabled is false. The three policies are a SAFE default-deny —
+// when spec.networkPolicy.enabled is false. The policies are a SAFE default-deny —
 // secure but unable to break intra-platform traffic (see NetworkPolicySpec):
 //
 //  1. default-deny ingress + intra-namespace and operator allow (buildDefaultDenyIngress):
 //     the high-value isolation — external/cross-namespace ingress is denied, the platform's
 //     own components talk freely, and the operator's pods from operatorNamespace reach Core
 //     for in-cluster connector registration ("" admits no operator).
-//  2. edge -> api-gateway allow (buildAllowEdgeToGateway): keeps the edge entrypoint
-//     working (ingress to the gateway's consumer port from the ingress-controller
-//     namespace).
+//  2. edge allow (allowEdgePolicies): keeps the edge entrypoint working (ingress from the
+//     ingress-controller namespace to the api-gateway's consumer port, or without the
+//     api-gateway to the port of each component the edge routes to).
 //  3. permissive egress (buildAllowEgress): all egress allowed so managed-infra /
 //     external DB/messaging/Keycloak connectivity is never broken; tighter egress is a
 //     future hardening knob.
 //
-// All three are networking.k8s.io/v1 (a core, always-served API — no capability gating),
+// All are networking.k8s.io/v1 (a core, always-served API — no capability gating),
 // owner-referenced + labeled by the controller's apply, and pruned like every other
 // rendered child (networkpolicies are in the prune list + RBAC). They carry NO connection
 // coordinates — only label selectors and the (non-secret) ingress-controller namespace.
@@ -119,11 +122,11 @@ func ResolveNetworkPolicies(p *otilmv1alpha1.Platform, operatorNamespace string)
 	if !networkPolicyEnabled(p) {
 		return nil
 	}
-	return []client.Object{
+	objs := []client.Object{
 		buildDefaultDenyIngress(p, operatorNamespace),
-		buildAllowEdgeToGateway(p),
-		buildAllowEgress(p),
 	}
+	objs = append(objs, allowEdgePolicies(p)...)
+	return append(objs, buildAllowEgress(p))
 }
 
 // networkPolicyMeta returns the ObjectMeta (name/namespace/labels) shared by every
@@ -162,30 +165,49 @@ func buildDefaultDenyIngress(p *otilmv1alpha1.Platform, operatorNamespace string
 	}
 }
 
-// buildAllowEdgeToGateway renders the edge -> api-gateway ingress allow: it selects the
-// api-gateway pods and allows ingress to the gateway's consumer (proxy) port from pods in
-// the ingress-controller / Gateway namespace (matched by the kubernetes.io/metadata.name
-// namespace label). This keeps the external entrypoint working under the ingress
-// default-deny. The namespace defaults to the well-known ingress-nginx namespace and is
-// overridable via spec.networkPolicy.ingressNamespace. The TCP consumer port is pinned to
-// the gateway's well-known consumer port.
-func buildAllowEdgeToGateway(p *otilmv1alpha1.Platform) *networkingv1.NetworkPolicy {
+// allowEdgePolicies returns the policies that let the edge in under the ingress default-deny: to
+// the api-gateway, or without it to each component the edge routes to.
+//
+// Keycloak and RabbitMQ need none. Their own operators label their pods, so the default-deny does
+// not select them, and a policy that did would shut out every other caller.
+func allowEdgePolicies(p *otilmv1alpha1.Platform) []client.Object {
+	if GatewayRendered(p) {
+		return []client.Object{buildAllowEdge(p, npAllowEdgeName, gatewayName, gatewayConsumerPort)}
+	}
+	routed := []common.Component{ResolveCore(p)}
+	if FeAdministratorEnabled(p) {
+		routed = append(routed, ResolveFeAdministrator(p))
+	}
+	if MCPEnabled(p) {
+		routed = append(routed, ResolveMCP(p))
+	}
+	objs := make([]client.Object, 0, len(routed))
+	for _, c := range routed {
+		objs = append(objs, buildAllowEdge(p, npAllowEdgePrefix+c.Name, c.Name, c.Port))
+	}
+	return objs
+}
+
+// buildAllowEdge renders the ingress allow from the edge to one component: it selects the
+// component's pods and allows port from pods in the ingress-controller / Gateway
+// namespace (matched by the kubernetes.io/metadata.name namespace label). The namespace defaults
+// to the well-known ingress-nginx namespace and is overridable via
+// spec.networkPolicy.ingressNamespace.
+func buildAllowEdge(p *otilmv1alpha1.Platform, name, component string, port int32) *networkingv1.NetworkPolicy {
 	tcp := corev1.ProtocolTCP
-	consumerPort := intstr.FromInt32(gatewayConsumerPort)
+	targetPort := intstr.FromInt32(port)
 	return &networkingv1.NetworkPolicy{
-		ObjectMeta: networkPolicyMeta(p, npAllowEdgeName),
+		ObjectMeta: networkPolicyMeta(p, name),
 		Spec: networkingv1.NetworkPolicySpec{
-			// Select the api-gateway pods only (name + instance — the gateway workload's
-			// own selector labels), so this allow is scoped to the edge entrypoint.
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{
-				common.NameLabel:     gatewayName,
+				common.NameLabel:     component,
 				common.InstanceLabel: p.Name,
 			}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{{
 				Ports: []networkingv1.NetworkPolicyPort{{
 					Protocol: &tcp,
-					Port:     &consumerPort,
+					Port:     &targetPort,
 				}},
 				From: []networkingv1.NetworkPolicyPeer{{
 					// Match the ingress-controller namespace by its immutable name label.

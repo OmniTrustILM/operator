@@ -925,7 +925,7 @@ data:
     {
         "API_URL": "/api",
         "LOGIN_URL": "/login",
-        "LOGOUT_URL": "/logout",
+        "LOGOUT_URL": "/api/logout",
         "ENABLE_PROXIES": false
     }
 kind: ConfigMap

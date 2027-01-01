@@ -210,7 +210,7 @@ func TestBeginMigrationPersistsBeforeAnySideEffect(t *testing.T) {
 	assert.Equal(t, platformVersion219, stored.Status.Upgrade.ToVersion)
 	assert.Equal(t, otilmv1alpha1.MigrationPhaseFencing, stored.Status.Upgrade.Phase)
 	assert.False(t, stored.Status.Upgrade.StartedAt.IsZero())
-	assert.Empty(t, stored.Status.Upgrade.Fenced, "nothing is fenced yet at the moment the record lands")
+	assert.Len(t, stored.Status.Upgrade.Fenced, 2, "the record names every producer the fence is about to stop")
 
 	// The producers are untouched: the record is written BEFORE, not alongside.
 	assert.Equal(t, int32(2), replicasOf(t, r, gatewayWorkloadName))

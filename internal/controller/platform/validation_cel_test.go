@@ -411,6 +411,48 @@ var _ = Describe("Platform CEL validation", func() {
 		})
 	})
 
+	Context("gateway.enabled=false", func() {
+		withoutGateway := func(ns string, edge *otilmv1alpha1.EdgeSpec) *otilmv1alpha1.Platform {
+			p := platformIn(ns)
+			p.Spec.Gateway.Enabled = ptr(false)
+			p.Spec.Edge = edge
+			return p
+		}
+		It("rejects an edge of type ingress", func() {
+			p := withoutGateway(freshNS("cel-gw-off-ingress"), &otilmv1alpha1.EdgeSpec{Enabled: true, Type: "ingress", Host: testEdgeHost})
+			err := k8sClient.Create(ctx, p)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("gateway.enabled=false needs edge.type=gatewayAPI or a disabled edge"))
+		})
+		It("rejects an edge with the default type", func() {
+			p := withoutGateway(freshNS("cel-gw-off-default"), &otilmv1alpha1.EdgeSpec{Enabled: true, Host: testEdgeHost})
+			Expect(k8sClient.Create(ctx, p)).NotTo(Succeed())
+		})
+		It("accepts a Gateway API edge, a disabled edge and no edge", func() {
+			Expect(k8sClient.Create(ctx, withoutGateway(freshNS("cel-gw-off-gwapi"), &otilmv1alpha1.EdgeSpec{
+				Enabled: true, Type: "gatewayAPI", Host: testEdgeHost,
+				GatewayAPI: &otilmv1alpha1.GatewayAPISpec{GatewayClassName: stringPtr("istio")},
+			}))).To(Succeed())
+			Expect(k8sClient.Create(ctx, withoutGateway(freshNS("cel-gw-off-disabled"), &otilmv1alpha1.EdgeSpec{Enabled: false}))).To(Succeed())
+			Expect(k8sClient.Create(ctx, withoutGateway(freshNS("cel-gw-off-none"), nil))).To(Succeed())
+		})
+	})
+
+	Context("feAdministrator.postLogoutUrl", func() {
+		It("accepts an address and rejects a wildcard or a fragment", func() {
+			ns := freshNS("cel-post-logout")
+			for _, bad := range []string{"https://ui.example.com/*", "https://ui.example.com/#x", "/administrator",
+				"https:///bye", "https://user:pass@ui.example.com/"} {
+				p := platformIn(ns)
+				p.Spec.FeAdministrator.PostLogoutURL = bad
+				Expect(k8sClient.Create(ctx, p)).NotTo(Succeed(), bad)
+			}
+			p := platformIn(ns)
+			p.Spec.FeAdministrator.PostLogoutURL = "https://ui.example.com/bye"
+			Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		})
+	})
+
 	Context("edge.tls source-specific blocks", func() {
 		newEdge := func(tls *otilmv1alpha1.EdgeTLSSpec) *otilmv1alpha1.EdgeSpec {
 			return &otilmv1alpha1.EdgeSpec{Enabled: true, Type: "ingress", Host: testEdgeHost, TLS: tls}

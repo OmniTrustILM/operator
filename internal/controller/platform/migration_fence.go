@@ -113,8 +113,14 @@ func (r *Reconciler) fenceWorkloads(ctx context.Context, p *otilmv1alpha1.Platfo
 // count an HPA had scaled it to). A workload that is absent is recorded with Absent=true and
 // no count: there is nothing to restore into, but there IS something to hold down if the
 // render creates it, and the fence's list is the only place that knowledge lives.
+//
+// An API gateway the spec turns off is recorded too while it still runs: the same edit can turn it
+// off and start the migration. Its entry keeps it rendered, and the edge behind it, until the cutover.
 func (r *Reconciler) recordFenceTargets(ctx context.Context, p *otilmv1alpha1.Platform) ([]otilmv1alpha1.FencedWorkload, error) {
-	targets := platformbuilder.MigrationFenceTargets(p)
+	withGateway := p.DeepCopy()
+	withGateway.Spec.Gateway.Enabled = nil
+	targets := platformbuilder.MigrationFenceTargets(withGateway)
+	gatewayOff := migrationLeavesEdgeOpen(p)
 	recorded := make([]otilmv1alpha1.FencedWorkload, 0, len(targets))
 	for _, t := range targets {
 		obj, err := workloadObject(t.Kind)
@@ -123,10 +129,15 @@ func (r *Reconciler) recordFenceTargets(ctx context.Context, p *otilmv1alpha1.Pl
 		}
 		if err := r.Get(ctx, types.NamespacedName{Name: t.Name, Namespace: p.Namespace}, obj); err != nil {
 			if apierrors.IsNotFound(err) {
-				recorded = append(recorded, otilmv1alpha1.FencedWorkload{Name: t.Name, Kind: t.Kind, Absent: true})
+				if t.Name != gatewayWorkloadName || !gatewayOff {
+					recorded = append(recorded, otilmv1alpha1.FencedWorkload{Name: t.Name, Kind: t.Kind, Absent: true})
+				}
 				continue
 			}
 			return nil, fmt.Errorf("reading %s %q to fence it: %w", t.Kind, t.Name, err)
+		}
+		if t.Name == gatewayWorkloadName && gatewayOff && !controllerOwnedBy(obj, p.UID) {
+			continue
 		}
 		recorded = append(recorded, otilmv1alpha1.FencedWorkload{
 			Name: t.Name, Kind: t.Kind, Replicas: workloadReplicaCount(obj),

@@ -109,17 +109,21 @@ type componentMetrics struct {
 // ResolvePlatformServiceMonitors returns one Prometheus ServiceMonitor per platform
 // component whose metrics ServiceMonitor is enabled (spec.<component>.metrics.
 // serviceMonitor.enabled). The operator emits a precise per-component ServiceMonitor
-// selecting that component's pods on its "http" port. The utils and mcp-server ServiceMonitors
-// are rendered only when the component itself is (same gate as the workload). Returns
-// nil when no component opts in.
+// selecting that component's pods on its "http" port. The fe-administrator, api-gateway, utils and
+// mcp-server ServiceMonitors are rendered only when the component itself is (same gate as the
+// workload). Returns nil when no component opts in.
 func ResolvePlatformServiceMonitors(p *otilmv1alpha1.Platform) []client.Object {
 	candidates := []componentMetrics{
 		{ResolveCore(p), p.Spec.Core.Metrics},
 		{ResolveScheduler(p), p.Spec.Scheduler.Metrics},
 		{ResolveAuthOpaPolicies(p), p.Spec.AuthOpaPolicies.Metrics},
 		{ResolveAuth(p), p.Spec.Auth.Metrics},
-		{ResolveFeAdministrator(p), p.Spec.FeAdministrator.Metrics},
-		{ResolveGateway(p), p.Spec.Gateway.Metrics},
+	}
+	if FeAdministratorEnabled(p) {
+		candidates = append(candidates, componentMetrics{ResolveFeAdministrator(p), p.Spec.FeAdministrator.Metrics})
+	}
+	if GatewayRendered(p) {
+		candidates = append(candidates, componentMetrics{ResolveGateway(p), p.Spec.Gateway.Metrics})
 	}
 	if UtilsEnabled(p) {
 		candidates = append(candidates, componentMetrics{ResolveUtils(p), p.Spec.Utils.Metrics})
@@ -221,14 +225,17 @@ func RenderPlatformBase(p *otilmv1alpha1.Platform, operatorNamespace string) []c
 		common.BuildService(auth),
 	)
 
-	// fe-administrator: ConfigMap (config.js) + ServiceAccount + Deployment + Service.
-	objs = append(objs, BuildFeAdministratorConfigMap(p))
-	fe := withPlatformGlobals(p, ResolveFeAdministrator(p))
-	objs = append(objs,
-		common.BuildServiceAccount(fe),
-		buildWorkload(fe),
-		common.BuildService(fe),
-	)
+	// fe-administrator: ConfigMap (config.js) + ServiceAccount + Deployment + Service — only when
+	// enabled.
+	if FeAdministratorEnabled(p) {
+		fe := withPlatformGlobals(p, ResolveFeAdministrator(p))
+		objs = append(objs,
+			BuildFeAdministratorConfigMap(p),
+			common.BuildServiceAccount(fe),
+			buildWorkload(fe),
+			common.BuildService(fe),
+		)
+	}
 
 	// utils: ServiceAccount + Deployment + Service — only when enabled and the version's bundle
 	// carries its image.
@@ -256,20 +263,22 @@ func RenderPlatformBase(p *otilmv1alpha1.Platform, operatorNamespace string) []c
 	}
 
 	// api-gateway (Kong, DB-less): the global ConfigMap holding the declarative
-	// kong.yml + ServiceAccount + Deployment + Service. The gateway reads its routing
-	// and plugins from the mounted kong.yml at boot.
+	// kong.yml + ServiceAccount + Deployment + Service — only when GatewayRendered. The gateway
+	// reads its routing and plugins from the mounted kong.yml at boot.
 	//
 	// RBAC: the operator's Kong is DB-less and reads its full config from the mounted
 	// ConfigMap at boot, so it needs no Kubernetes API access — no Role/RoleBinding is
 	// rendered for the gateway (a Kong-Ingress-Controller-style config-reload hook would
 	// need one, but this gateway has no such hook).
-	objs = append(objs, BuildGlobalConfigMap(p))
-	gw := withPlatformGlobals(p, ResolveGateway(p))
-	objs = append(objs,
-		common.BuildServiceAccount(gw),
-		buildWorkload(gw),
-		common.BuildService(gw),
-	)
+	if GatewayRendered(p) {
+		gw := withPlatformGlobals(p, ResolveGateway(p))
+		objs = append(objs,
+			BuildGlobalConfigMap(p),
+			common.BuildServiceAccount(gw),
+			buildWorkload(gw),
+			common.BuildService(gw),
+		)
+	}
 
 	// provisioning-rabbitmq (optional): the bundled provisioning service — ServiceAccount +
 	// Deployment + Service — rendered only when core.provisioning.mode=deploy (and the broker
@@ -296,8 +305,8 @@ func RenderPlatformBase(p *otilmv1alpha1.Platform, operatorNamespace string) []c
 
 	// Network isolation: the default-deny NetworkPolicies (default ON, opt-out via
 	// spec.networkPolicy.enabled=false). They deny cross-namespace/external ingress to the
-	// platform's pods while leaving intra-platform traffic, the operator, and the edge ->
-	// api-gateway path open (egress stays permissive). networking.k8s.io/v1 is a core,
+	// platform's pods while leaving intra-platform traffic, the operator, and the path from
+	// the edge open (egress stays permissive). networking.k8s.io/v1 is a core,
 	// always-served API — no capability gating. Operator-owned children pruned like the rest
 	// (networkpolicies are in the prune list + RBAC markers).
 	objs = append(objs, ResolveNetworkPolicies(p, operatorNamespace)...)

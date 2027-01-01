@@ -1074,6 +1074,13 @@ type GatewayLoggingSpec struct {
 // /kc/admin/). The /kc route is rendered ONLY for a managed Keycloak — a non-managed/external
 // Keycloak is reached at its own URL and gets no gateway route (see renderKongYAML).
 type GatewaySpec struct {
+	// Enabled turns the API gateway on, which is the default. Without it the operator renders no
+	// Kong object, and an edge of type gatewayAPI routes to the components directly; an enabled
+	// edge of type ingress is refused, because an Ingress cannot rewrite paths. Turning it off
+	// needs platform version 2.22.0 or later.
+	// +kubebuilder:default=true
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
 	// ComponentSpec is the shared per-component override surface (image, replicas,
 	// resources, env, scheduling, serviceAccount, ...), inline so the CRD stays flat.
 	ComponentSpec `json:",inline"`
@@ -1135,8 +1142,10 @@ type FeAdministratorURLSpec struct {
 	// Login is the login URL (config.js LOGIN_URL); defaults to "/login".
 	// +kubebuilder:default=/login
 	Login string `json:"login,omitempty"`
-	// Logout is the logout URL (config.js LOGOUT_URL); defaults to "/logout".
-	// +kubebuilder:default=/logout
+	// Logout is the logout URL (config.js LOGOUT_URL); defaults to "/api/logout", which needs no
+	// route of its own. The edge also routes the path /logout to Core, or this path instead when it
+	// is set to one outside /api.
+	// +kubebuilder:default=/api/logout
 	Logout string `json:"logout,omitempty"`
 }
 
@@ -1144,11 +1153,25 @@ type FeAdministratorURLSpec struct {
 // front-end served with a generated config.js (window.__ENV__) carrying the API
 // and login/logout URLs plus the proxy-enabled flag (from spec.common.proxy.enabled).
 type FeAdministratorSpec struct {
+	// Enabled turns the front-end on, which is the default. Without it the operator renders no
+	// fe-administrator object and no route to it.
+	// +kubebuilder:default=true
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
 	// ComponentSpec is the shared per-component override surface (image, replicas,
 	// resources, env, scheduling, serviceAccount, ...), inline so the CRD stays flat.
 	ComponentSpec `json:",inline"`
 	// URL holds the runtime routing URLs injected into config.js.
 	URL FeAdministratorURLSpec `json:"url,omitempty"`
+	// PostLogoutURL is the address the browser returns to after sign-out, for a front-end served
+	// from another address. Empty means https://<host>/administrator/. With a managed Keycloak it is
+	// registered in Core and allowed in the realm the operator imports; the import runs only for a
+	// new realm, so an existing realm needs the address added to the ilm client by hand.
+	// It carries no user information, wildcard or fragment.
+	// +kubebuilder:validation:Pattern=`^(https?://[^\s/?#*@]+([/?][^\s#*]*)?)?$`
+	// +kubebuilder:validation:MaxLength=2048
+	// +optional
+	PostLogoutURL string `json:"postLogoutUrl,omitempty"`
 }
 
 // LetsEncryptSpec configures the ACME (Let's Encrypt) issuer used when
@@ -1498,6 +1521,8 @@ const (
 // EdgeSpec) because common.hostName is in a sibling sub-tree the EdgeSpec rule cannot see —
 // so a hand-written CR that sets only common.hostName with an enabled edge is accepted.
 // +kubebuilder:validation:XValidation:rule="!has(self.edge) || !has(self.edge.enabled) || !self.edge.enabled || (has(self.edge.host) && self.edge.host.size() > 0) || (has(self.common) && has(self.common.hostName) && self.common.hostName.size() > 0)",message="an enabled edge needs a public host: set edge.host or common.hostName"
+// An Ingress cannot rewrite paths, so an ingress edge needs the API gateway behind it.
+// +kubebuilder:validation:XValidation:rule="!has(self.gateway) || !has(self.gateway.enabled) || self.gateway.enabled || !has(self.edge) || !has(self.edge.enabled) || !self.edge.enabled || (has(self.edge.type) && self.edge.type == 'gatewayAPI')",message="gateway.enabled=false needs edge.type=gatewayAPI or a disabled edge: an Ingress cannot rewrite paths"
 //
 // Another cross-field rule gates the password admin method on a MANAGED Keycloak: the
 // operator creates the realm user via the Keycloak admin API, which only exists when the
@@ -1638,7 +1663,8 @@ type PlatformSpec struct {
 	Scheduler SchedulerSpec `json:"scheduler,omitempty"`
 	// AuthOpaPolicies configures the auth-opa-policies component (the OPA bundle server).
 	AuthOpaPolicies AuthOpaPoliciesSpec `json:"authOpaPolicies,omitempty"`
-	// FeAdministrator configures the fe-administrator front-end (runtime config.js URLs).
+	// FeAdministrator controls the fe-administrator front-end, on by default, and its runtime
+	// config.js URLs.
 	FeAdministrator FeAdministratorSpec `json:"feAdministrator,omitempty"`
 	// Utils controls the optional utils component.
 	Utils UtilsSpec `json:"utils,omitempty"`
@@ -1647,7 +1673,7 @@ type PlatformSpec struct {
 	// Enabling it needs a public host, and a managed Keycloak unless identity.mode is external,
 	// which signs users in through an identity provider the platform does not manage.
 	MCP MCPSpec `json:"mcp,omitempty"`
-	// Gateway configures the Kong API gateway and its declarative routing/plugins.
+	// Gateway controls the Kong API gateway, on by default, and its declarative routing/plugins.
 	Gateway GatewaySpec `json:"gateway,omitempty"`
 	// Edge configures the platform's external edge (Ingress + cert-manager TLS).
 	// When nil or disabled, no edge objects are rendered.
@@ -1686,7 +1712,8 @@ type PlatformSpec struct {
 //   - EDGE allow: a second ingress policy allows ingress to the api-gateway on its
 //     consumer port from the ingress-controller / Gateway namespace (default the
 //     well-known ingress-nginx namespace, overridable via IngressNamespace) so the edge
-//     entrypoint keeps working.
+//     entrypoint keeps working. With the api-gateway off it allows the components the edge
+//     routes to instead (Core, fe-administrator and mcp-server), one policy each.
 //   - EGRESS stays PERMISSIVE: an egress policy allows all egress (DNS + intra-namespace +
 //     the DB/messaging/Keycloak endpoints). The primary security win is the ingress
 //     default-deny; a too-strict egress is the easiest way to break managed-infra /
@@ -1703,8 +1730,9 @@ type NetworkPolicySpec struct {
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
 	// IngressNamespace is the namespace the cluster's ingress controller / Gateway runs in;
-	// the edge-allow policy permits ingress to the api-gateway from pods in this namespace
-	// (matched by the kubernetes.io/metadata.name namespace label every namespace carries).
+	// the edge-allow policy permits ingress to the api-gateway, or without it to the components
+	// the edge routes to, from pods in this namespace (matched by the
+	// kubernetes.io/metadata.name namespace label every namespace carries).
 	// When empty it defaults to the well-known ingress-nginx namespace. Override it for a
 	// different ingress controller (e.g. a Gateway API implementation's namespace). It is a
 	// namespace NAME, never a credential or connection coordinate.
@@ -1744,7 +1772,7 @@ type CommonSpec struct {
 	// still knows its public address. The resolver is PlatformHost: edge.host overrides this.
 	//
 	// NOTE: the fe-administrator runtime URLs are intentionally host-RELATIVE paths
-	// (/api, /login, /logout) served from the same origin, so they do not embed hostName.
+	// (/api, /login, /api/logout) served from the same origin, so they do not embed hostName.
 	//
 	// It is constrained to the hostname charset (letters, digits, dot, underscore and hyphen,
 	// up to 253 characters), optionally with a leading "*." wildcard label as Ingress rules and

@@ -195,7 +195,7 @@ spec:
     url:
       api: /api
       login: /login
-      logout: /logout
+      logout: /api/logout
 
   # ── optional utils (platform versions up to 2.21.0) ──
   utils:

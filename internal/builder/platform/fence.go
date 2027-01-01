@@ -23,6 +23,7 @@ package platform
 
 import (
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	"github.com/OmniTrustILM/operator/pkg/bom"
 )
 
 // FenceTarget names one workload the migration fence stops: the object name (which is also
@@ -48,13 +49,19 @@ type FenceTarget struct {
 // (provisioning.mode=deploy); an external provisioner is somebody else's workload and the
 // operator cannot (and must not) scale it.
 //
+// The gateway is a target when it renders. A platform whose spec turns it off while it moves from
+// a version that cannot run without it still has it, so it is a target there too. The controller adds
+// one that still runs on any other version when it records the fence.
+//
 // The kind is taken from each component's effective workloadType, i.e. exactly what
 // buildWorkload renders for it — the gateway in particular may legitimately be a StatefulSet.
 func MigrationFenceTargets(p *otilmv1alpha1.Platform) []FenceTarget {
-	targets := []FenceTarget{
-		{Name: gatewayName, Kind: workloadKindName(p.Spec.Gateway.WorkloadType)},
-		{Name: schedulerName, Kind: workloadKindName(p.Spec.Scheduler.WorkloadType)},
+	var targets []FenceTarget
+	u := p.Status.Upgrade
+	if GatewayRendered(p) || (u != nil && !bom.GatewayOptional(u.FromVersion)) {
+		targets = append(targets, FenceTarget{Name: gatewayName, Kind: workloadKindName(p.Spec.Gateway.WorkloadType)})
 	}
+	targets = append(targets, FenceTarget{Name: schedulerName, Kind: workloadKindName(p.Spec.Scheduler.WorkloadType)})
 	if ProvisioningDeploy(p) {
 		targets = append(targets, FenceTarget{
 			Name: provisioningName, Kind: workloadKindName(p.Spec.Provisioning.Deploy.WorkloadType),

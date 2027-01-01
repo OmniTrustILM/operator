@@ -649,7 +649,7 @@ func TestReconcileMCPExternalReportsUnsupportedVersion(t *testing.T) {
 // newMCPStampRecorder builds a Reconciler over a fake client that holds p and seed and records the
 // server-side applies it is asked for instead of performing them. It returns the Reconciler with a
 // function that runs one apply pass and reports the checksum/config stamp on the Deployments of the
-// MCP server, Core and the gateway.
+// MCP server, Core, the gateway and the front-end.
 func newMCPStampRecorder(t *testing.T, p *otilmv1alpha1.Platform, seed ...client.Object) (*Reconciler, func() map[string]string) {
 	t.Helper()
 	s := oidcPruneScheme(t)
@@ -672,7 +672,7 @@ func newMCPStampRecorder(t *testing.T, p *otilmv1alpha1.Platform, seed ...client
 		require.NoError(t, err)
 		require.False(t, handled)
 		got := map[string]string{}
-		for _, name := range []string{mcpServerWorkloadName, coreDeploymentName, gatewayWorkloadName} {
+		for _, name := range []string{mcpServerWorkloadName, coreDeploymentName, gatewayWorkloadName, feAdministratorWorkloadName} {
 			require.Contains(t, applied, name)
 			got[name] = applied[name].Spec.Template.Annotations[platformbuilder.ConfigChecksumAnnotation]
 		}
@@ -708,6 +708,22 @@ func TestMCPChecksumRollsTheDeployment(t *testing.T) {
 
 	assert.Empty(t, r.mcpConfigChecksum(ctx, mcpKeycloakPlatform(mcpOff), checksumTrustedInput),
 		"MCP off: nothing to stamp, a composed bundle included")
+}
+
+// A running pod never sees a new config.js, so a change to it rolls the front-end and nothing else.
+func TestFrontEndChecksumFollowsConfigJS(t *testing.T) {
+	p := mcpKeycloakPlatform(nil)
+	_, stamps := newMCPStampRecorder(t, p)
+
+	before := stamps()
+	assert.NotEmpty(t, before[feAdministratorWorkloadName])
+	assert.Equal(t, before, stamps(), "the same spec gives the same stamps")
+
+	p.Spec.FeAdministrator.URL.Login = "/another-login"
+	after := stamps()
+	assert.NotEqual(t, before[feAdministratorWorkloadName], after[feAdministratorWorkloadName])
+	assert.Equal(t, before[mcpServerWorkloadName], after[mcpServerWorkloadName])
+	assert.Equal(t, before[coreDeploymentName], after[coreDeploymentName])
 }
 
 // TestMCPExternalChecksumFollowsTheReferencedSecret: with an external identity a pass stamps the

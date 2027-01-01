@@ -64,7 +64,7 @@ spec:
     # behind your own ingress (edge.enabled=false) so the platform knows its public address.
     # edge.host overrides it per-edge (resolver: PlatformHost = edge.host | common.hostName).
     # NOTE: the fe-administrator runtime URLs are intentionally host-RELATIVE (/api, /login,
-    # /logout served from the same origin), so they do NOT embed hostName.
+    # /api/logout served from the same origin), so they do NOT embed hostName.
     hostName: ilm.example.com
     # shared image (per-field defaults from the selected version bundle). digest pins the
     # image immutably (registry/repository/name@digest) and wins over tag; command/args
@@ -253,6 +253,7 @@ spec:
   # the broker management UI moved to spec.messaging.management.expose (the gateway still
   # renders the /mq route, gated on it + managed RabbitMQ).
   gateway:
+    enabled: true                      # false (from 2.22.0): no Kong; needs edge.type gatewayAPI or a disabled edge
     cors: { enabled: false, origins: [], exposedHeaders: [] }
     logging: { request: false }
     trustedIps: []                     # e.g. ["0.0.0.0/0", "::/0"]
@@ -272,8 +273,12 @@ spec:
   authOpaPolicies: {}
 
   # [IMPLEMENTED] fe-administrator runtime config.js URLs (plus the per-component override
-  # surface inline).
-  feAdministrator: { url: { base: "", api: /api, login: /login, logout: /logout } }
+  # surface inline). enabled: false leaves the front-end out; postLogoutUrl is the address after
+  # sign-out, for a front-end of your own (empty: https://<host>/administrator/).
+  feAdministrator:
+    enabled: true
+    postLogoutUrl: ""
+    url: { base: "", api: /api, login: /login, logout: /api/logout }
 
   # [IMPLEMENTED] optional utils, for platform versions up to 2.21.0 (plus the per-component
   # override surface inline).

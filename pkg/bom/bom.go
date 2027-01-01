@@ -488,6 +488,10 @@ func sortVersions(out []string) []string {
 	return out
 }
 
+// GatewayOptional reports whether a platform of this version runs without the API gateway: from
+// 2.22.0 on.
+func GatewayOptional(version string) bool { return !semverLess(version, version2220) }
+
 // semverLess orders two version strings numerically per segment via the module's
 // existing semver dependency — 2.9.0 < 2.10.0, which lexicographic sorting gets
 // wrong. Unparsable keys (never expected; bundle keys are controlled X.Y.Z data)

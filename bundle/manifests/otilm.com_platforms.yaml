@@ -87,6 +87,7 @@ spec:
               edge.host (per-edge override) OR the canonical common.hostName. It lives here (not on
               EdgeSpec) because common.hostName is in a sibling sub-tree the EdgeSpec rule cannot see —
               so a hand-written CR that sets only common.hostName with an enabled edge is accepted.
+              An Ingress cannot rewrite paths, so an ingress edge needs the API gateway behind it.
 
               Another cross-field rule gates the password admin method on a MANAGED Keycloak: the
               operator creates the realm user via the Keycloak admin API, which only exists when the
@@ -1729,7 +1730,7 @@ spec:
                       still knows its public address. The resolver is PlatformHost: edge.host overrides this.
 
                       NOTE: the fe-administrator runtime URLs are intentionally host-RELATIVE paths
-                      (/api, /login, /logout) served from the same origin, so they do not embed hostName.
+                      (/api, /login, /api/logout) served from the same origin, so they do not embed hostName.
 
                       It is constrained to the hostname charset (letters, digits, dot, underscore and hyphen,
                       up to 253 characters), optionally with a leading "*." wildcard label as Ingress rules and
@@ -4491,8 +4492,9 @@ spec:
                   rule: self.type != 'gatewayAPI' || (has(self.gatewayAPI) && (has(self.gatewayAPI.gatewayClassName)
                     || has(self.gatewayAPI.parentRef)))
               feAdministrator:
-                description: FeAdministrator configures the fe-administrator front-end
-                  (runtime config.js URLs).
+                description: |-
+                  FeAdministrator controls the fe-administrator front-end, on by default, and its runtime
+                  config.js URLs.
                 properties:
                   affinity:
                     description: |-
@@ -4594,6 +4596,12 @@ spec:
                       - type
                       type: object
                     type: array
+                  enabled:
+                    default: true
+                    description: |-
+                      Enabled turns the front-end on, which is the default. Without it the operator renders no
+                      fe-administrator object and no route to it.
+                    type: boolean
                   env:
                     description: |-
                       Env is a list of non-sensitive inline environment variables, appended AFTER the
@@ -4773,6 +4781,16 @@ spec:
                       merged with the operator-managed labels; operator labels take precedence (they are
                       immutable selectors).
                     type: object
+                  postLogoutUrl:
+                    description: |-
+                      PostLogoutURL is the address the browser returns to after sign-out, for a front-end served
+                      from another address. Empty means https://<host>/administrator/. With a managed Keycloak it is
+                      registered in Core and allowed in the realm the operator imports; the import runs only for a
+                      new realm, so an existing realm needs the address added to the ilm client by hand.
+                      It carries no user information, wildcard or fragment.
+                    maxLength: 2048
+                    pattern: ^(https?://[^\s/?#*@]+([/?][^\s#*]*)?)?$
+                    type: string
                   probes:
                     description: |-
                       Probes overrides the component's liveness/readiness/startup probes. When unset the
@@ -5156,9 +5174,11 @@ spec:
                           defaults to "/login".
                         type: string
                       logout:
-                        default: /logout
-                        description: Logout is the logout URL (config.js LOGOUT_URL);
-                          defaults to "/logout".
+                        default: /api/logout
+                        description: |-
+                          Logout is the logout URL (config.js LOGOUT_URL); defaults to "/api/logout", which needs no
+                          route of its own. The edge also routes the path /logout to Core, or this path instead when it
+                          is set to one outside /api.
                         type: string
                     type: object
                   volumes:
@@ -5239,8 +5259,8 @@ spec:
                     type: string
                 type: object
               gateway:
-                description: Gateway configures the Kong API gateway and its declarative
-                  routing/plugins.
+                description: Gateway controls the Kong API gateway, on by default,
+                  and its declarative routing/plugins.
                 properties:
                   affinity:
                     description: |-
@@ -5367,6 +5387,14 @@ spec:
                           type: string
                         type: array
                     type: object
+                  enabled:
+                    default: true
+                    description: |-
+                      Enabled turns the API gateway on, which is the default. Without it the operator renders no
+                      Kong object, and an edge of type gatewayAPI routes to the components directly; an enabled
+                      edge of type ingress is refused, because an Ingress cannot rewrite paths. Turning it off
+                      needs platform version 2.22.0 or later.
+                    type: boolean
                   env:
                     description: |-
                       Env is a list of non-sensitive inline environment variables, appended AFTER the
@@ -7430,8 +7458,9 @@ spec:
                   ingressNamespace:
                     description: |-
                       IngressNamespace is the namespace the cluster's ingress controller / Gateway runs in;
-                      the edge-allow policy permits ingress to the api-gateway from pods in this namespace
-                      (matched by the kubernetes.io/metadata.name namespace label every namespace carries).
+                      the edge-allow policy permits ingress to the api-gateway, or without it to the components
+                      the edge routes to, from pods in this namespace (matched by the
+                      kubernetes.io/metadata.name namespace label every namespace carries).
                       When empty it defaults to the well-known ingress-nginx namespace. Override it for a
                       different ingress controller (e.g. a Gateway API implementation's namespace). It is a
                       namespace NAME, never a credential or connection coordinate.
@@ -10012,6 +10041,11 @@ spec:
               rule: '!has(self.edge) || !has(self.edge.enabled) || !self.edge.enabled
                 || (has(self.edge.host) && self.edge.host.size() > 0) || (has(self.common)
                 && has(self.common.hostName) && self.common.hostName.size() > 0)'
+            - message: 'gateway.enabled=false needs edge.type=gatewayAPI or a disabled
+                edge: an Ingress cannot rewrite paths'
+              rule: '!has(self.gateway) || !has(self.gateway.enabled) || self.gateway.enabled
+                || !has(self.edge) || !has(self.edge.enabled) || !self.edge.enabled
+                || (has(self.edge.type) && self.edge.type == ''gatewayAPI'')'
             - message: registerAdmin.password requires keycloak.mode=managed (the
                 operator creates the realm user via the Keycloak admin API)
               rule: '!has(self.registerAdmin) || !has(self.registerAdmin.password)

@@ -170,6 +170,8 @@ func variants() []variant {
 		edgeLetsEncryptVariant(),
 		edgeBYOSecretVariant(),
 		edgeGatewayAPIVariant(),
+		uiOffVariant(),
+		gatewayOffVariant(),
 		utilsOnVariant(),
 		mcpOnVariant(),
 		mcpExternalVariant(),
@@ -251,6 +253,27 @@ func edgeGatewayAPIVariant() variant {
 		GatewayAPI: &otilmv1alpha1.GatewayAPISpec{GatewayClassName: ptr("istio")},
 	}
 	return variant{name: "edge-gatewayapi", platform: platformFor(spec)}
+}
+
+// uiOffVariant: version-2220 without the front-end: no object of it and no gateway route to it.
+func uiOffVariant() variant {
+	p := version2220Variant().platform
+	p.Spec.FeAdministrator.Enabled = ptr(false)
+	return variant{name: "ui-off", platform: p}
+}
+
+// gatewayOffVariant: the platform without the API gateway, behind the user's own Gateway: the HTTPRoute
+// routes to the components, and each routed component admits the edge.
+func gatewayOffVariant() variant {
+	p := mcpOnVariant().platform
+	p.Spec.Version = version2220
+	p.Spec.Gateway.Enabled = ptr(false)
+	p.Spec.Messaging.Management.Expose = true
+	p.Spec.Edge = &otilmv1alpha1.EdgeSpec{
+		Enabled: true, Type: "gatewayAPI",
+		GatewayAPI: &otilmv1alpha1.GatewayAPISpec{ParentRef: &otilmv1alpha1.GatewayParentRef{Name: "shared-gateway"}},
+	}
+	return variant{name: "gateway-off", platform: p}
 }
 
 // utilsOnVariant: utils enabled — the utils Deployment/Service/SA must be

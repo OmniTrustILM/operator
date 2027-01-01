@@ -176,11 +176,17 @@ The chart fronts even an *external* database with a bundled PgBouncer (`pg-bounc
 | `ingress.certificate.source: internal` | `spec.edge.tls.source: internal` | COVERED |
 | `ingress.certificate.source: letsencrypt` + `letsEncrypt.{email,environment}` | `spec.edge.tls.source: letsEncrypt` + `letsEncrypt.*` | COVERED |
 | `ingress.certificate.source: external` | `spec.edge.tls.source: secret` (set `secretRef`) | PARTIAL (`# TODO` — set your TLS Secret name) |
+| `gatewayApi.enabled` | `spec.edge.type: gatewayAPI` | COVERED (used instead of `ingress` when both are on, which is reported) |
+| `gatewayApi.parentRefs` | `spec.edge.gatewayAPI.parentRef` | PARTIAL (the first entry's `name`, `namespace` and `sectionName`; the rest is reported) |
+| `gatewayApi.hostnames` | `spec.edge.host`, when it differs from `global.hostName` | PARTIAL (the first entry; more are reported) |
+| `gatewayApi.timeouts` | — | UNMAPPED (the operator's HTTPRoute sets no timeout) |
 
 ### API gateway (Kong)
 
 | Helm value | Platform CR field | Status |
 |---|---|---|
+| `global.apiGateway.enabled` | `spec.gateway.enabled` | COVERED (`false` needs platform version 2.22.0 or later) |
+| `apiGateway.enabled` | — | UNMAPPED (it does nothing in the chart either; the switch is `global.apiGateway.enabled`) |
 | `apiGateway.trustedIps` | `spec.gateway.trustedIps` (comma-split → list) | COVERED |
 | `apiGateway.logging.request` | `spec.gateway.logging.request` | COVERED |
 | `apiGateway.logging.level` | — | UNMAPPED (Kong log level not modeled) |
@@ -197,7 +203,8 @@ The chart's per-service blocks map to each component's shared override surface. 
 | `authService.*` | `spec.auth.*` | COVERED |
 | `authOpaPolicies.*` | `spec.authOpaPolicies.*` | COVERED |
 | `schedulerService.*` | `spec.scheduler.*` | COVERED |
-| `feAdministrator.*` | `spec.feAdministrator.*` | COVERED |
+| `feAdministrator.*` | `spec.feAdministrator.*` | COVERED (except `feAdministrator.enabled`, which does nothing in the chart either and is reported) |
+| `global.feAdministrator.{enabled,postLogoutUrl}` | `spec.feAdministrator.{enabled,postLogoutUrl}` | COVERED |
 | `global.utils.enabled` | `spec.utils.enabled` | COVERED (platform versions up to 2.21.0; `utilsService.*` is [removed](#values-the-chart-no-longer-has)) |
 | `global.mcp.{enabled,cimd.enabled,delegation.group}` / `mcpServer.access` | `spec.mcp.{enabled,cimd.enabled,delegation.group,access}` | COVERED (`cimd.enabled` is copied only when you set it: an unset value counts as on, which is also the chart's default, and it has no effect with an external identity. `delegation.group` is copied only with the managed identity, the default: the operator creates the group in the platform's Keycloak, so an external identity rejects it and the converter reports it instead; limit who MCP acts for at the identity provider) |
 | `mcpServer.image.{registry,repository,name,tag,pullPolicy,resources}`, `mcpServer.{replicaCount,replicas}`, `mcpServer.additionalEnv.variables` | `spec.mcp.{image,replicas,resources,env}` | COVERED |

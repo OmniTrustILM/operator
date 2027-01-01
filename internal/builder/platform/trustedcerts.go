@@ -175,6 +175,14 @@ func StampGatewayConfigChecksum(obj client.Object, checksum string) bool {
 	return stampWorkloadConfigChecksum(obj, gatewayName, checksum)
 }
 
+// StampFeAdministratorConfigChecksum sets the checksum/config pod-template annotation on the
+// fe-administrator workload so a change to config.js rolls its pods: the file is a subPath mount,
+// which a running pod never sees updated. No-op for any other object or an empty checksum; returns
+// true when it stamped.
+func StampFeAdministratorConfigChecksum(obj client.Object, checksum string) bool {
+	return stampWorkloadConfigChecksum(obj, feAdministratorName, checksum)
+}
+
 // StampMCPConfigChecksum sets the checksum/config pod-template annotation on the mcp-server
 // workload so a change to the Secret that holds its client secret (the relayed
 // <platform>-mcp-client with the managed identity, the Secret the spec references with the external
@@ -190,7 +198,7 @@ func StampMCPConfigChecksum(obj client.Object, checksum string) bool {
 // the workload named `name`, handling both the Deployment and StatefulSet kinds and
 // allocating the annotation map if needed. It is a no-op (returns false) for an empty
 // checksum, an object of another kind, or a workload with a different name. Shared by the
-// per-component stampers (Core, gateway, MCP server) so the kind switch lives in one place.
+// per-component stampers (Core, gateway, fe-administrator, MCP server) so the kind switch lives in one place.
 func stampWorkloadConfigChecksum(obj client.Object, name, checksum string) bool {
 	if checksum == "" {
 		return false

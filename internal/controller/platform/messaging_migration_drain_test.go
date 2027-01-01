@@ -990,7 +990,7 @@ func queueListings(admin *fakeBrokerAdmin) int {
 // while waiting says how far the drain has got, and nothing about the broker.
 func TestMigrationDrainMessageReportsProgressWithoutCoordinates(t *testing.T) {
 	p := drainingPlatform(2)
-	message := migrationDrainMessage(p.Status.Upgrade)
+	message := migrationDrainMessage(p)
 	assert.Contains(t, message, "2 of 3")
 	assert.Contains(t, message, string(otilmv1alpha1.MigrationPhaseDraining))
 	assertNoBrokerCoordinates(t, message)

@@ -1881,6 +1881,15 @@ func TestOwnKeycloakDetectionMatchesTheBuilder(t *testing.T) {
 	require.NotNil(t, r.Platform.Spec.Edge)
 	assert.True(t, r.Platform.Spec.Edge.Enabled)
 	assert.Equal(t, r.Platform.Spec.Common.HostName, platformbuilder.PlatformHost(r.Platform))
+
+	r = Convert(decode(t, `
+global: {hostName: ilm.example.com}
+gatewayApi: {enabled: true, parentRefs: [{name: shared}], hostnames: [edge.example.com]}
+`), "ilm", testNamespace)
+	r.Platform.Spec.Keycloak = &otilmv1alpha1.KeycloakSpec{Mode: "managed"}
+	assert.Equal(t, "edge.example.com", platformbuilder.PlatformHost(r.Platform))
+	assert.True(t, ownKeycloakIssuer(&r.Platform.Spec, "https://edge.example.com/kc/realms/ilm"))
+	assert.False(t, ownKeycloakIssuer(&r.Platform.Spec, issuerRealm))
 }
 
 // TestConvertReportsUnmappedMCPServerKeys pins that an mcpServer value the Platform does not take is reported by its

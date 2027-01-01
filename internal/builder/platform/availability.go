@@ -123,9 +123,9 @@ type componentAvailability struct {
 // PodDisruptionBudget and/or a HorizontalPodAutoscaler per component — across the platform.
 // For each component it folds in the HA-profile defaults (override-safe) onto the
 // component's CR ComponentSpec, then appends a PDB when one is configured (explicitly or by
-// the HA default) and an HPA when autoscaling is set. utils and mcp-server are included only when
-// they render (same gate as their workloads). Both kinds are core, always-served APIs
-// (policy/v1, autoscaling/v2), so neither needs capability gating.
+// the HA default) and an HPA when autoscaling is set. fe-administrator, api-gateway, utils and
+// mcp-server are included only when they render (same gate as their workloads). Both kinds are
+// core, always-served APIs (policy/v1, autoscaling/v2), so neither needs capability gating.
 //
 // These are operator-owned children: the reconciler stamps the Platform owner reference +
 // the managed-by/instance labels on apply, and adds their kinds to the prune list + RBAC,
@@ -136,8 +136,12 @@ func platformAvailabilityObjects(p *otilmv1alpha1.Platform) []client.Object {
 		{ResolveScheduler(p), p.Spec.Scheduler.ComponentSpec},
 		{ResolveAuthOpaPolicies(p), p.Spec.AuthOpaPolicies.ComponentSpec},
 		{ResolveAuth(p), p.Spec.Auth.ComponentSpec},
-		{ResolveFeAdministrator(p), p.Spec.FeAdministrator.ComponentSpec},
-		{ResolveGateway(p), p.Spec.Gateway.ComponentSpec},
+	}
+	if FeAdministratorEnabled(p) {
+		candidates = append(candidates, componentAvailability{ResolveFeAdministrator(p), p.Spec.FeAdministrator.ComponentSpec})
+	}
+	if GatewayRendered(p) {
+		candidates = append(candidates, componentAvailability{ResolveGateway(p), p.Spec.Gateway.ComponentSpec})
 	}
 	if UtilsEnabled(p) {
 		candidates = append(candidates, componentAvailability{ResolveUtils(p), p.Spec.Utils.ComponentSpec})

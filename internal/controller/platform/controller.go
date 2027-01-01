@@ -628,9 +628,9 @@ func (r *Reconciler) checkSingletonGuard(ctx context.Context, platform *otilmv1a
 // the operator — which changes the built-in DefaultVersion — never silently upgrades a
 // running platform; an explicit spec.version is the only upgrade trigger.
 //
-// It refuses an explicit DOWNGRADE and an UNSUPPORTED version (each a terminal steady state →
-// handled=true), pins the resolved version onto the IN-MEMORY Platform so the version-specific
-// builders resolve the SAME bundle the reconciler gated on, and returns that bundle. A bundle
+// It refuses an explicit DOWNGRADE, an UNSUPPORTED version and a version that needs the API gateway
+// the spec turns off (each a terminal steady state → handled=true), pins the resolved version onto
+// the IN-MEMORY Platform so the version-specific builders resolve the SAME bundle the reconciler gated on, and returns that bundle. A bundle
 // this operator carries but does not yet ADVERTISE (Bundle.Released=false) resolves and applies
 // exactly like a released one once spec.version names it explicitly, on a fresh install or as
 // an upgrade of a live platform — Released only gates SupportedVersions()/DefaultVersion
@@ -669,6 +669,15 @@ func (r *Reconciler) resolvePlatformVersion(ctx context.Context, platform *otilm
 	resolvedVersion = effectiveVersion
 	if resolvedVersion == "" {
 		resolvedVersion = bom.DefaultVersion
+	}
+
+	// A migration in flight decides for itself: a revert of spec.version has to reach the abort
+	// that lifts the fence, and the next pass refuses the version here.
+	if platformbuilder.GatewayDisabled(platform) && !bom.GatewayOptional(resolvedVersion) && !migrationInFlight(platform) {
+		res, err = r.steadyState(ctx, platform, reasonGatewayRequired,
+			fmt.Sprintf("gateway.enabled=false is not supported by platform version %s, which needs the API gateway; "+
+				"set spec.version to 2.22.0 or later, or turn the gateway on", resolvedVersion))
+		return "", bundle, true, res, err
 	}
 
 	// Pin the resolved version onto the IN-MEMORY Platform so the version-specific builders
@@ -813,12 +822,13 @@ func (r *Reconciler) composeBaseSecrets(ctx context.Context, platform *otilmv1al
 
 // coreRollChecksums carries the per-pass config-checksum inputs composeAndApplyBase computes
 // once — Core's combined checksum (trusted-certs + relayed OIDC client Secret + in-pod scripts),
-// the gateway's kong.yml checksum, the MCP server's (its client Secret + trusted-certs), and whether
-// Core's checksum is currently FROZEN behind its first migration — so applyBaseObject can stamp
-// every rendered object without recomputing them.
+// the gateway's kong.yml checksum, the front-end's config.js checksum, the MCP server's (its client
+// Secret + trusted-certs), and whether Core's checksum is currently FROZEN behind its first
+// migration — so applyBaseObject can stamp every rendered object without recomputing them.
 type coreRollChecksums struct {
 	core       string
 	gateway    string
+	frontEnd   string
 	mcp        string
 	frozen     string
 	coreExists bool
@@ -868,15 +878,16 @@ func (r *Reconciler) applyBaseObject(ctx context.Context, platform *otilmv1alpha
 	}
 	// Stamp the per-component config checksums onto their pod templates so a change in config
 	// that lives OUTSIDE the pod template rolls that component: Core (trusted-certs bundle +
-	// relayed OIDC client Secret + in-pod scripts ConfigMap), the gateway (kong.yml) and the MCP
-	// server (its client Secret + trusted-certs bundle). Each stamp is a no-op for non-matching
-	// objects / an empty checksum.
+	// relayed OIDC client Secret + in-pod scripts ConfigMap), the gateway (kong.yml), the
+	// front-end (config.js) and the MCP server (its client Secret + trusted-certs bundle). Each
+	// stamp is a no-op for non-matching objects / an empty checksum.
 	coreStamp := sums.core
 	if isCoreWorkload(obj) && sums.coreExists && !sums.coreReady && sums.frozen != "" {
 		coreStamp = sums.frozen // freeze during the first migration; unfreeze once Core is Ready
 	}
 	platformbuilder.StampConfigChecksum(obj, coreStamp)
 	platformbuilder.StampGatewayConfigChecksum(obj, sums.gateway)
+	platformbuilder.StampFeAdministratorConfigChecksum(obj, sums.frontEnd)
 	platformbuilder.StampMCPConfigChecksum(obj, sums.mcp)
 	if aerr := r.apply(ctx, platform, obj, desired); aerr != nil {
 		// An SSA apply can fail transiently (a Conflict from a competing field manager, an
@@ -946,8 +957,10 @@ func (r *Reconciler) composeAndApplyBase(ctx context.Context, platform *otilmv1a
 	// deploys Core once with all config up front — this makes the operator match that.
 	coreExists, coreReady, coreFrozenChecksum := r.coreWorkloadStatus(ctx, platform)
 	sums := coreRollChecksums{
-		core: coreChecksum, gateway: gatewayChecksum, mcp: r.mcpConfigChecksum(ctx, platform, trustedCertsChecksum),
-		frozen: coreFrozenChecksum, coreExists: coreExists, coreReady: coreReady,
+		core: coreChecksum, gateway: gatewayChecksum,
+		frontEnd: checksum.ComputeConfigMapChecksum(platformbuilder.BuildFeAdministratorConfigMap(platform)),
+		mcp:      r.mcpConfigChecksum(ctx, platform, trustedCertsChecksum),
+		frozen:   coreFrozenChecksum, coreExists: coreExists, coreReady: coreReady,
 	}
 	for _, obj := range platformbuilder.RenderPlatformBase(platform, r.OperatorNamespace) {
 		objSwitching, objHandled, objRes, objErr := r.applyBaseObject(ctx, platform, desired, mig, sums, obj)
