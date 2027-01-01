@@ -131,10 +131,8 @@ func (r *Reconciler) migrationDrainingPhase(ctx context.Context, p *otilmv1alpha
 		// FAIL CLOSED: a poll that did not complete says nothing about the virtual host, so it
 		// counts as no progress at all. The phase's own deadline is what ends the wait if the
 		// failure persists, and the drain heals itself the moment the broker answers again.
-		logger := log.FromContext(ctx).WithValues("phase", otilmv1alpha1.MigrationPhaseDraining)
-		logger.Info("messaging migration drain poll did not complete; the clean-poll count resets to zero",
-			"cause", drainPollFailure(perr))
-		logger.V(1).Info("messaging migration drain poll failure in detail", "cause", perr.Error())
+		log.FromContext(ctx).Info("messaging migration drain poll did not complete; the clean-poll count resets to zero",
+			"phase", otilmv1alpha1.MigrationPhaseDraining, "cause", perr.Error())
 		return r.recordDrainProgress(ctx, p, src, render, 0, perr)
 	}
 	if outstanding > 0 {
@@ -202,28 +200,13 @@ func migrationDrainPollDue(p *otilmv1alpha1.Platform, now time.Time) bool {
 
 // migrationDrainMessage is the draining condition's text: the phase message plus how far the
 // consecutive-clean-poll count has got, and why the last poll did not complete when it did not.
-// No queue name and no coordinate.
+// No queue name and no coordinate: a poll's errors carry neither.
 func migrationDrainMessage(p *otilmv1alpha1.Platform, pollErr error) string {
 	progress := fmt.Sprintf("%d of %d consecutive clean drain polls", p.Status.Upgrade.CleanDrainPolls, migrationCleanDrainPolls)
 	if pollErr != nil {
-		progress += fmt.Sprintf("; the last poll failed: %s", drainPollFailure(pollErr))
+		progress += fmt.Sprintf("; the last poll failed: %s", pollErr)
 	}
 	return fmt.Sprintf("%s (%s)", migrationProgressMessage(p), progress)
-}
-
-// drainPollFailure words a failed poll for the condition and the log. The broker client's errors are
-// safe to show as they are. Any other error comes from reading the broker's objects and may name them,
-// and with them the broker's host, so only its Kubernetes reason is shown.
-func drainPollFailure(err error) string {
-	var brokerErr *rabbitmq.Error
-	if errors.As(err, &brokerErr) {
-		return brokerErr.Error()
-	}
-	message := "the managed broker's cluster or its administrator credentials could not be read"
-	if reason := apierrors.ReasonForError(err); reason != metav1.StatusReasonUnknown {
-		message += fmt.Sprintf(" (%s)", reason)
-	}
-	return message
 }
 
 // migrationForceCutoverAuthorized reports whether the platform authorises THIS ATTEMPT to
@@ -395,7 +378,7 @@ func (r *Reconciler) liveBrokerCluster(ctx context.Context, p *otilmv1alpha1.Pla
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading the managed broker's RabbitmqCluster: %w", err)
+		return nil, safeErrorf(err, "reading the managed broker's RabbitmqCluster: %s", apiFailureReason(err))
 	}
 	return cluster, nil
 }
@@ -408,14 +391,12 @@ func (r *Reconciler) brokerAdministratorCredentials(ctx context.Context, p *otil
 	mq := platformbuilder.ResolveMessagingConnection(p)
 	var secret corev1.Secret
 	if err := r.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: mq.AdministratorCredentialsSecretName}, &secret); err != nil {
-		return "", "", fmt.Errorf("reading the managed broker's administrator credentials Secret %q: %w",
-			mq.AdministratorCredentialsSecretName, err)
+		return "", "", safeErrorf(err, "reading the managed broker's administrator credentials Secret: %s", apiFailureReason(err))
 	}
 	username := secret.Data[mq.UsernameKey]
 	secretValue := secret.Data[mq.PasswordKey]
 	if len(username) == 0 || len(secretValue) == 0 {
-		return "", "", fmt.Errorf("the managed broker's administrator credentials Secret %q is incomplete",
-			mq.AdministratorCredentialsSecretName)
+		return "", "", errors.New("the managed broker's administrator credentials Secret is incomplete")
 	}
 	return string(username), string(secretValue), nil
 }

@@ -25,7 +25,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -790,14 +792,16 @@ func TestSourceBrokerAdminNeedsTheLiveBroker(t *testing.T) {
 	r, _, _ := drainReconciler(t, p, &fakeBrokerAdmin{}, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if obj.GetObjectKind().GroupVersionKind() == platformbuilder.ManagedMessagingClusterGVK() {
-				return errors.New("the API server is not available")
+				return apierrors.NewForbidden(schema.GroupResource{Group: "rabbitmq.com", Resource: "rabbitmqclusters"}, key.Name, nil)
 			}
 			return c.Get(ctx, key, obj, opts...)
 		},
 	})
 
 	admin, err := r.sourceBrokerAdmin(context.Background(), p)
-	require.ErrorContains(t, err, "reading the managed broker")
+	require.EqualError(t, err, "reading the managed broker's RabbitmqCluster: Forbidden",
+		"the error reaches conditions and logs, so it must not name the broker")
+	assert.True(t, apierrors.IsForbidden(err), "the cause stays available for classification")
 	assert.Nil(t, admin)
 }
 
@@ -845,9 +849,21 @@ func TestDrainConditionKeepsObjectNamesOut(t *testing.T) {
 	require.NoError(t, err)
 	cond := migrationCondition(storedPlatform(t, r))
 	require.NotNil(t, cond)
-	assert.Contains(t, cond.Message, "could not be read (NotFound)")
+	assert.Contains(t, cond.Message, "the last poll failed: reading the managed broker's administrator credentials Secret: NotFound")
 	assert.NotContains(t, cond.Message, platformbuilder.ManagedMessagingName(p))
 	assertNoBrokerCoordinates(t, cond.Message)
+}
+
+// TestBrokerAdministratorCredentialsIncompleteSecret: the message says what is wrong with the Secret
+// without naming it.
+func TestBrokerAdministratorCredentialsIncompleteSecret(t *testing.T) {
+	p := drainingPlatform(0)
+	secret := administratorSecret()
+	delete(secret.Data, "password")
+	r, _ := migrationReconciler(t, p, interceptor.Funcs{}, secret)
+
+	_, _, err := r.brokerAdministratorCredentials(context.Background(), p)
+	assert.EqualError(t, err, "the managed broker's administrator credentials Secret is incomplete")
 }
 
 // TestDrainWithoutABrokerToPollHoldsTheMigration: the same failure seen from the phase — the
