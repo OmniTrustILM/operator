@@ -170,7 +170,7 @@ func variants() []variant {
 		edgeLetsEncryptVariant(),
 		edgeBYOSecretVariant(),
 		edgeGatewayAPIVariant(),
-		edgeGatewayAPINoRedirectVariant(),
+		edgeGatewayAPIRedirectVariant(),
 		uiOffVariant(),
 		gatewayOffVariant(),
 		utilsOnVariant(),
@@ -256,12 +256,12 @@ func edgeGatewayAPIVariant() variant {
 	return variant{name: "edge-gatewayapi", platform: platformFor(spec)}
 }
 
-// edgeGatewayAPINoRedirectVariant: the Gateway API edge with the redirect off: one HTTPRoute that serves
-// both listeners.
-func edgeGatewayAPINoRedirectVariant() variant {
+// edgeGatewayAPIRedirectVariant: the Gateway API edge with the redirect on: a second HTTPRoute sends HTTP to
+// HTTPS, and the first serves the HTTPS listener only.
+func edgeGatewayAPIRedirectVariant() variant {
 	p := edgeGatewayAPIVariant().platform
-	p.Spec.Edge.GatewayAPI.HTTPSRedirect = ptr(false)
-	return variant{name: "edge-gatewayapi-no-redirect", platform: p}
+	p.Spec.Edge.GatewayAPI.HTTPSRedirect = true
+	return variant{name: "edge-gatewayapi-redirect", platform: p}
 }
 
 // uiOffVariant: version-2220 without the front-end: no object of it and no gateway route to it.

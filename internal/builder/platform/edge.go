@@ -631,9 +631,9 @@ func acmeHTTP01Solver(p *otilmv1alpha1.Platform) map[string]interface{} {
 // (TLS is the existing Gateway's concern — separation of concerns). Otherwise the
 // operator owns the edge: it renders its own Gateway of the configured
 // gatewayClassName (HTTP + HTTPS listeners, the cert-manager gateway-shim annotation
-// for internal/letsEncrypt, and an HTTPS certificateRef to the edge TLS Secret), a second
-// HTTPRoute that redirects HTTP to HTTPS unless httpsRedirect is false, and the same
-// cert-manager objects the Ingress path uses for the TLS source.
+// for internal/letsEncrypt, and an HTTPS certificateRef to the edge TLS Secret), with
+// httpsRedirect a second HTTPRoute that redirects HTTP to HTTPS, and the same cert-manager
+// objects the Ingress path uses for the TLS source.
 func resolveGatewayAPIEdge(p *otilmv1alpha1.Platform) []client.Object {
 	gw := gatewayAPISpec(p)
 
@@ -647,7 +647,7 @@ func resolveGatewayAPIEdge(p *otilmv1alpha1.Platform) []client.Object {
 	// source's cert-manager objects (gateway-shim provisions the leaf into the
 	// certificateRef Secret for internal/letsEncrypt).
 	var objs []client.Object
-	if gw == nil || ptr.Deref(gw.HTTPSRedirect, true) {
+	if gw != nil && gw.HTTPSRedirect {
 		objs = append(objs, buildHTTPRoute(p, ownedGatewayParentRef(gatewayListenerHTTPS)), buildHTTPSRedirect(p))
 	} else {
 		objs = append(objs, buildHTTPRoute(p, ownedGatewayParentRef("")))

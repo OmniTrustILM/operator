@@ -439,17 +439,6 @@ From platform 2.22.0 a platform can run without the API gateway, and any version
 
 The front-end now signs out at `/api/logout` instead of `/logout`. A `Platform` created before this operator release keeps the stored value `/logout` in `spec.feAdministrator.url.logout`. That still works, because the `/logout` route stays. The front-end restarts once with this operator release, and from then on whenever its `config.js` changes.
 
-## A Gateway API edge redirects HTTP to HTTPS
-
-This applies to a platform with `edge.type: gatewayAPI` and `gatewayAPI.gatewayClassName`, where the operator creates the Gateway. With this operator release, port 80 of that Gateway answers with a redirect to HTTPS. Before, it served the platform unencrypted.
-
-Act before you upgrade the operator if a load balancer in front of the Gateway terminates TLS and forwards to port 80, because the redirect would loop there. Install the new CRDs first, set `gatewayAPI.httpsRedirect: false`, and then upgrade the operator. The edge then stays as it was.
-
-Two settings of a Gateway API edge keep their old default, which rarely fits. Check both; see [Edge and TLS](./custom-resources/platform.md#edge-and-tls):
-
-- `tls.letsEncrypt.solver`: set it to `gatewayAPI` for a Let's Encrypt certificate on a Gateway that the operator creates.
-- `networkPolicy.ingressNamespace`: set it to the namespace of your Gateway's proxy. The default is `ingress-nginx`.
-
 ## Managed-infrastructure major-version upgrades
 
 A **major** version bump of an already-running, operator-managed dependency is a different class of operation. It is one-way, data-affecting, and carries upstream prerequisites:

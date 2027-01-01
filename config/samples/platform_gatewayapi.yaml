@@ -54,7 +54,7 @@ spec:
       # ── ALTERNATIVE: operator owns its own Gateway of this class (mutually
       #    exclusive with parentRef; parentRef wins if both are set). With this form
       #    the operator also renders cert-manager TLS, so configure spec.edge.tls.
-      #    HTTP then redirects to HTTPS; set httpsRedirect: false to serve both. For Let's
+      #    Both ports serve the platform; set httpsRedirect: true to redirect HTTP. For Let's
       #    Encrypt also set spec.edge.tls.letsEncrypt.solver: gatewayAPI.
       # gatewayClassName: istio
   # networkPolicy:

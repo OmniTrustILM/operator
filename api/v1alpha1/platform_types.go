@@ -1464,11 +1464,12 @@ type GatewayAPISpec struct {
 	// HTTPRoute and no Gateway/cert-manager objects (TLS is the Gateway's concern).
 	ParentRef *GatewayParentRef `json:"parentRef,omitempty"`
 	// HTTPSRedirect makes port 80 of the operator's own Gateway answer with a redirect to
-	// HTTPS, which is the default. Set it to false when something in front of the Gateway
-	// terminates TLS and forwards to port 80: both ports then serve the platform. It has no
-	// effect with a ParentRef, where the listeners belong to the existing Gateway.
+	// HTTPS. It is off by default: both ports serve the platform, because TLS can also end in
+	// front of the Gateway. Leave it off when something there terminates TLS and forwards to
+	// port 80, because the redirect would loop. It has no effect with a ParentRef, where the
+	// listeners belong to the existing Gateway.
 	// +optional
-	HTTPSRedirect *bool `json:"httpsRedirect,omitempty"`
+	HTTPSRedirect bool `json:"httpsRedirect,omitempty"`
 }
 
 // GatewayParentRef identifies an existing Gateway (and optionally a specific

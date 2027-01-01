@@ -120,7 +120,6 @@ func TestResolveGatewayAPIOwnedInternal(t *testing.T) {
 	assert.Equal(t, gatewayAPIVersion, route.GetAPIVersion())
 	parent := firstParentRef(t, route)
 	assert.Equal(t, ownedGatewayName, parent["name"], "owned-Gateway HTTPRoute must attach to platform-edge")
-	assert.Equal(t, gatewayListenerHTTPS, parent["sectionName"], "the platform is served over HTTPS only")
 	_, hasNS := parent["namespace"]
 	assert.False(t, hasNS, "owned-Gateway parentRef omits namespace (same ns)")
 
@@ -214,42 +213,38 @@ func acmeHTTP01(t *testing.T, p *otilmv1alpha1.Platform) map[string]interface{} 
 func TestGatewayAPIHTTPSRedirect(t *testing.T) {
 	const redirectName = "ilm-https-redirect"
 
-	t.Run("port 80 of the operator's Gateway redirects", func(t *testing.T) {
-		for _, redirect := range []*bool{nil, boolPtr(true)} {
-			p := ownedGatewayPlatform(nil)
-			p.Spec.Edge.GatewayAPI.HTTPSRedirect = redirect
-			objs := ResolveEdge(p)
-
-			route := findUnstructured(t, objs, kindHTTPRoute, redirectName)
-			parent := firstParentRef(t, route)
-			assert.Equal(t, ownedGatewayName, parent["name"])
-			assert.Equal(t, gatewayListenerHTTP, parent["sectionName"])
-			hostnames, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
-			assert.Equal(t, []string{testEdgeHost}, hostnames)
-			rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
-			assert.Equal(t, []interface{}{map[string]interface{}{
-				"matches": []interface{}{map[string]interface{}{"path": map[string]interface{}{"type": "PathPrefix", "value": "/"}}},
-				"filters": []interface{}{map[string]interface{}{
-					"type":            "RequestRedirect",
-					"requestRedirect": map[string]interface{}{"scheme": "https", "statusCode": int64(301)},
-				}},
-			}}, rules)
-
-			assert.Equal(t, gatewayListenerHTTPS, firstParentRef(t, findUnstructured(t, objs, kindHTTPRoute, testIngressRole))["sectionName"])
-		}
-	})
-
-	t.Run("switched off, one route serves both listeners", func(t *testing.T) {
-		p := ownedGatewayPlatform(nil)
-		p.Spec.Edge.GatewayAPI.HTTPSRedirect = boolPtr(false)
-		objs := ResolveEdge(p)
+	t.Run("off by default, one route serves both listeners", func(t *testing.T) {
+		objs := ResolveEdge(ownedGatewayPlatform(nil))
 		assert.Equal(t, 1, countUnstructured(objs, kindHTTPRoute))
 		assert.NotContains(t, firstParentRef(t, findUnstructured(t, objs, kindHTTPRoute, testIngressRole)), "sectionName")
 	})
 
+	t.Run("on, port 80 of the operator's Gateway redirects", func(t *testing.T) {
+		p := ownedGatewayPlatform(nil)
+		p.Spec.Edge.GatewayAPI.HTTPSRedirect = true
+		objs := ResolveEdge(p)
+
+		route := findUnstructured(t, objs, kindHTTPRoute, redirectName)
+		parent := firstParentRef(t, route)
+		assert.Equal(t, ownedGatewayName, parent["name"])
+		assert.Equal(t, gatewayListenerHTTP, parent["sectionName"])
+		hostnames, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
+		assert.Equal(t, []string{testEdgeHost}, hostnames)
+		rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+		assert.Equal(t, []interface{}{map[string]interface{}{
+			"matches": []interface{}{map[string]interface{}{"path": map[string]interface{}{"type": "PathPrefix", "value": "/"}}},
+			"filters": []interface{}{map[string]interface{}{
+				"type":            "RequestRedirect",
+				"requestRedirect": map[string]interface{}{"scheme": "https", "statusCode": int64(301)},
+			}},
+		}}, rules)
+
+		assert.Equal(t, gatewayListenerHTTPS, firstParentRef(t, findUnstructured(t, objs, kindHTTPRoute, testIngressRole))["sectionName"])
+	})
+
 	t.Run("an existing Gateway keeps its own listeners", func(t *testing.T) {
 		objs := ResolveEdge(gatewayAPIPlatform(nil, &otilmv1alpha1.GatewayAPISpec{
-			ParentRef: &otilmv1alpha1.GatewayParentRef{Name: testSharedGW}, HTTPSRedirect: boolPtr(true),
+			ParentRef: &otilmv1alpha1.GatewayParentRef{Name: testSharedGW}, HTTPSRedirect: true,
 		}))
 		assert.Len(t, objs, 1)
 	})
@@ -267,7 +262,7 @@ func TestResolveGatewayAPIOwnedIssuerRef(t *testing.T) {
 
 		assert.Equal(t, 0, countUnstructured(objs, kindCertificate), "issuerRef renders no operator Certificate")
 		assert.Equal(t, 0, countUnstructured(objs, kindIssuer), "issuerRef renders no operator Issuer")
-		assert.Len(t, objs, 3, "issuerRef owned-Gateway renders only the Gateway and the two HTTPRoutes")
+		assert.Len(t, objs, 2, "issuerRef owned-Gateway renders only the Gateway and HTTPRoute")
 
 		gw := findUnstructured(t, objs, kindGateway, ownedGatewayName)
 		assert.Equal(t, "vault-issuer", gw.GetAnnotations()[certManagerIssuerAnnotation])
@@ -289,7 +284,7 @@ func TestResolveGatewayAPIOwnedSecretBYO(t *testing.T) {
 	// Bring-your-own: a Gateway + HTTPRoute, but NO cert-manager objects.
 	assert.Equal(t, 0, countUnstructured(objs, kindCertificate))
 	assert.Equal(t, 0, countUnstructured(objs, kindIssuer))
-	assert.Len(t, objs, 3, "BYO owned-Gateway renders only the Gateway and the two HTTPRoutes")
+	assert.Len(t, objs, 2, "BYO owned-Gateway renders only the Gateway and HTTPRoute")
 
 	gw := findUnstructured(t, objs, kindGateway, ownedGatewayName)
 	// No gateway-shim annotation for bring-your-own.

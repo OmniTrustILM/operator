@@ -871,9 +871,11 @@ For the three cert-manager sources, `tls.secretRef` is optional and only renames
 
 A Gateway API edge ([`platform_gatewayapi.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_gatewayapi.yaml)) either owns its Gateway (`gatewayAPI.gatewayClassName`) or attaches to an existing one (`gatewayAPI.parentRef`). When `parentRef` is set the operator renders only the HTTPRoute and leaves TLS to the Gateway's owner. The served host comes from `edge.host` or, when unset, from `common.hostName`. Set `networkPolicy.ingressNamespace` to the namespace your Gateway's proxy runs in; see [Network policy](#network-policy).
 
-With a Gateway of its own, the operator also takes care of these:
+No ILM component terminates TLS. It can end at the Gateway, in front of it, or nowhere, and the HTTPRoute serves what the listener passes on.
 
-- **HTTP redirects to HTTPS.** Port 80 answers with a redirect, and the platform is served on port 443 only. Set `gatewayAPI.httpsRedirect: false` when a load balancer in front of the Gateway terminates TLS and forwards to port 80, because the redirect would loop there. Both ports then serve the platform.
+With a Gateway of its own, the operator offers two settings:
+
+- **Redirect from HTTP to HTTPS.** Off by default: port 80 serves the platform unencrypted, next to port 443, because TLS can also end in front of this Gateway. Set `gatewayAPI.httpsRedirect: true` when TLS ends at this Gateway. Leave it off when a load balancer in front terminates TLS and forwards to port 80, because the redirect would loop there.
 - **Let's Encrypt.** Set `tls.letsEncrypt.solver: gatewayAPI`, so that the challenge arrives through the Gateway. Without it cert-manager answers the challenge through an Ingress, which needs an ingress controller behind the same host. cert-manager must run with its Gateway API support turned on, which the certificate of this Gateway needs with every cert-manager source.
 
 ```yaml
@@ -887,7 +889,7 @@ With a Gateway of its own, the operator also takes care of these:
       letsEncrypt: { email: ops@example.com, solver: gatewayAPI }
 ```
 
-With `parentRef` the listeners are not the operator's, so the redirect is yours to add to that Gateway. Set `parentRef.sectionName` to the name of its HTTPS listener, otherwise the HTTPRoute attaches to the HTTP listener too.
+With `parentRef` the listeners are not the operator's, so a redirect is yours to add to that Gateway. To serve the platform over HTTPS only, set `parentRef.sectionName` to the name of its HTTPS listener; otherwise the HTTPRoute attaches to every listener that accepts it.
 
 `edge.annotations` are merged onto the Ingress and apply to the Ingress edge only. The operator renders no client-certificate annotations of its own, so requesting and forwarding a client certificate at the edge is a choice you make there — the worked example is in [Read back the generated credentials](#read-back-the-generated-credentials).
 
