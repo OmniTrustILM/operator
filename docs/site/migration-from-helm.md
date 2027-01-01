@@ -170,9 +170,9 @@ The chart fronts even an *external* database with a bundled PgBouncer (`pg-bounc
 | Helm value | Platform CR field | Status |
 |---|---|---|
 | `ingress.enabled` | `spec.edge.enabled` | COVERED |
-| `ingress.class` | `spec.edge.className` | COVERED |
+| `ingress.class` | `spec.edge.className` | COVERED (with `ingress.enabled`, `nginx` when the key is missing, the default of the chart up to 2.21.0) |
 | `global.hostName` / `hostName` | `spec.common.hostName` (the edge inherits it via `PlatformHost`; set `spec.edge.host` only to override per-edge) | COVERED |
-| `ingress.annotations` | `spec.edge.annotations` | COVERED |
+| `ingress.annotations` | `spec.edge.annotations` | COVERED (with `ingress.enabled`, the annotations for ingress-nginx that were defaults of the chart up to 2.21.0 are added for every class and reported; remove them if your controller does not read them; `{{ .Release.Namespace }}` becomes the namespace of the `Platform`, other templates are copied as they are; `auth-tls-secret` names the Secret of `common.trustedCertificates` in place of the one of the chart) |
 | `ingress.certificate.source: internal` | `spec.edge.tls.source: internal` | COVERED |
 | `ingress.certificate.source: letsencrypt` + `letsEncrypt.{email,environment}` | `spec.edge.tls.source: letsEncrypt` + `letsEncrypt.*` | COVERED |
 | `ingress.certificate.source: external` | `spec.edge.tls.source: secret` (set `secretRef`) | PARTIAL (`# TODO` — set your TLS Secret name) |
@@ -254,7 +254,7 @@ The converter never copies a plaintext secret. For every inline secret in your v
 |---|---|---|---|
 | `ilm-db` | `username`, `password` | `global.database.username` / `password` | `kubectl create secret generic ilm-db -n <ns> --from-literal=username='<DB_USER>' --from-literal=password='<DB_PASSWORD>'` |
 | `ilm-messaging` | `username`, `password` | `global.messaging.username` / `password` | `kubectl create secret generic ilm-messaging -n <ns> --from-literal=username='<MQ_USER>' --from-literal=password='<MQ_PASSWORD>'` |
-| `ilm-trusted-ca` | `ca.crt` | `global.trusted.certificates` (PEM) | `kubectl create secret generic ilm-trusted-ca -n <ns> --from-file=ca.crt=./trusted-ca.pem` |
+| `ilm-trusted-ca` | `ca.crt` | `global.trusted.certificates`, or `core.trusted.certificates` without it (PEM) | `kubectl create secret generic ilm-trusted-ca -n <ns> --from-file=ca.crt=./trusted-ca.pem` |
 | `ilm-admin-cert` | `tls.crt`, `tls.key` | `registerAdmin.admin.certificate` (PEM) | `kubectl create secret tls ilm-admin-cert -n <ns> --cert=./admin.crt --key=./admin.key` |
 | `ilm-provisioning` | `provisioningApiKey` | `global.provisioning.apiKey` | `kubectl create secret generic ilm-provisioning -n <ns> --from-literal=provisioningApiKey='<PROVISIONING_API_KEY>'` |
 | `ilm-keycloak-client` | `clientSecret` | `global.keycloak.clientSecret` | **Nothing in the CR references this Secret** — no `KeycloakSpec` field names it. The converter emits the note whenever your values carry a `clientSecret`, but creating it changes nothing. See the note below. |

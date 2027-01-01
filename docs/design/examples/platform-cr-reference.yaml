@@ -377,6 +377,8 @@ spec:
     tls: { source: letsEncrypt, letsEncrypt: { email: ops@example.com, environment: staging } }
     # gatewayAPI edge alternative (type: gatewayAPI): set ONE of —
     #   gatewayAPI: { gatewayClassName: istio }          # operator owns its Gateway + TLS
+    #     httpsRedirect: true                            # optional: port 80 redirects to HTTPS
+    #     and tls.letsEncrypt.solver: gatewayAPI         # Let's Encrypt challenge through that Gateway
     #   gatewayAPI: { parentRef: { name: shared-gw } }   # attach HTTPRoute to an existing Gateway
 
   # [IMPLEMENTED] first-admin bootstrap. Two independent methods — certificate (mTLS) and/or

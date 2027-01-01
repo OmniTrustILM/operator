@@ -5917,6 +5917,14 @@ spec:
                           class (plus the HTTPRoute and cert-manager objects). Leave unset to attach to
                           an existing Gateway via ParentRef instead.
                         type: string
+                      httpsRedirect:
+                        description: |-
+                          HTTPSRedirect makes port 80 of the operator's own Gateway answer with a redirect to
+                          HTTPS. It is off by default: both ports serve the platform, because TLS can also end in
+                          front of the Gateway. Leave it off when something there terminates TLS and forwards to
+                          port 80, because the redirect would loop. It has no effect with a ParentRef, where the
+                          listeners belong to the existing Gateway.
+                        type: boolean
                       parentRef:
                         description: |-
                           ParentRef attaches the HTTPRoute to an EXISTING Gateway (the idiomatic
@@ -6001,6 +6009,16 @@ spec:
                             enum:
                             - staging
                             - production
+                            type: string
+                          solver:
+                            description: |-
+                              Solver selects how the HTTP-01 challenge reaches cert-manager: "ingress", also used when
+                              empty, through an Ingress of edge.className, or "gatewayAPI" through a route on the Gateway
+                              the operator creates, which needs cert-manager with its Gateway API support turned on. An
+                              edge of type ingress ignores it.
+                            enum:
+                            - ingress
+                            - gatewayAPI
                             type: string
                         type: object
                       secretRef:

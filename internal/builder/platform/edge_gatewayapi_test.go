@@ -166,6 +166,90 @@ func TestResolveGatewayAPIOwnedLetsEncrypt(t *testing.T) {
 	assert.Equal(t, acmeProductionURL, server)
 }
 
+// The challenge solver follows letsEncrypt.solver: an Ingress of the edge's class unless the Platform asks for
+// a route on the operator's Gateway.
+func TestGatewayAPIACMESolver(t *testing.T) {
+	tests := []struct {
+		name   string
+		solver string
+		want   map[string]interface{}
+	}{
+		{name: "unset", want: map[string]interface{}{"ingress": map[string]interface{}{"class": ""}}},
+		{name: "ingress", solver: "ingress", want: map[string]interface{}{"ingress": map[string]interface{}{"class": ""}}},
+		{name: "gatewayAPI", solver: "gatewayAPI", want: map[string]interface{}{"gatewayHTTPRoute": map[string]interface{}{
+			"parentRefs": []interface{}{map[string]interface{}{
+				"group": "gateway.networking.k8s.io", "kind": "Gateway", "namespace": "ilm-system", "name": ownedGatewayName, "sectionName": gatewayListenerHTTP,
+			}},
+		}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := ownedGatewayPlatform(&otilmv1alpha1.EdgeTLSSpec{
+				Source:      edgeSourceLetsEncrypt,
+				LetsEncrypt: &otilmv1alpha1.LetsEncryptSpec{Email: "info@example.com", Solver: tt.solver},
+			})
+			assert.Equal(t, tt.want, acmeHTTP01(t, p))
+		})
+	}
+
+	t.Run("an ingress edge ignores gatewayAPI", func(t *testing.T) {
+		p := edgePlatform(&otilmv1alpha1.EdgeTLSSpec{
+			Source:      edgeSourceLetsEncrypt,
+			LetsEncrypt: &otilmv1alpha1.LetsEncryptSpec{Email: "info@example.com", Solver: "gatewayAPI"},
+		})
+		assert.Contains(t, acmeHTTP01(t, p), "ingress")
+	})
+}
+
+// acmeHTTP01 returns the http01 part of the ACME issuer's only solver.
+func acmeHTTP01(t *testing.T, p *otilmv1alpha1.Platform) map[string]interface{} {
+	t.Helper()
+	issuer := findUnstructured(t, ResolveEdge(p), kindIssuer, caIssuerName)
+	solvers, _, _ := unstructured.NestedSlice(issuer.Object, "spec", "acme", "solvers")
+	require.Len(t, solvers, 1)
+	return solvers[0].(map[string]interface{})["http01"].(map[string]interface{})
+}
+
+func TestGatewayAPIHTTPSRedirect(t *testing.T) {
+	const redirectName = "ilm-https-redirect"
+
+	t.Run("off by default, one route serves both listeners", func(t *testing.T) {
+		objs := ResolveEdge(ownedGatewayPlatform(nil))
+		assert.Equal(t, 1, countUnstructured(objs, kindHTTPRoute))
+		assert.NotContains(t, firstParentRef(t, findUnstructured(t, objs, kindHTTPRoute, testIngressRole)), "sectionName")
+	})
+
+	t.Run("on, port 80 of the operator's Gateway redirects", func(t *testing.T) {
+		p := ownedGatewayPlatform(nil)
+		p.Spec.Edge.GatewayAPI.HTTPSRedirect = true
+		objs := ResolveEdge(p)
+
+		route := findUnstructured(t, objs, kindHTTPRoute, redirectName)
+		parent := firstParentRef(t, route)
+		assert.Equal(t, ownedGatewayName, parent["name"])
+		assert.Equal(t, gatewayListenerHTTP, parent["sectionName"])
+		hostnames, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
+		assert.Equal(t, []string{testEdgeHost}, hostnames)
+		rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+		assert.Equal(t, []interface{}{map[string]interface{}{
+			"matches": []interface{}{map[string]interface{}{"path": map[string]interface{}{"type": "PathPrefix", "value": "/"}}},
+			"filters": []interface{}{map[string]interface{}{
+				"type":            "RequestRedirect",
+				"requestRedirect": map[string]interface{}{"scheme": "https", "statusCode": int64(301)},
+			}},
+		}}, rules)
+
+		assert.Equal(t, gatewayListenerHTTPS, firstParentRef(t, findUnstructured(t, objs, kindHTTPRoute, testIngressRole))["sectionName"])
+	})
+
+	t.Run("an existing Gateway keeps its own listeners", func(t *testing.T) {
+		objs := ResolveEdge(gatewayAPIPlatform(nil, &otilmv1alpha1.GatewayAPISpec{
+			ParentRef: &otilmv1alpha1.GatewayParentRef{Name: testSharedGW}, HTTPSRedirect: true,
+		}))
+		assert.Len(t, objs, 1)
+	})
+}
+
 func TestResolveGatewayAPIOwnedIssuerRef(t *testing.T) {
 	// source=issuerRef on an operator-owned Gateway: the Gateway carries the
 	// gateway-shim annotation naming the caller's issuer, and NO operator-created

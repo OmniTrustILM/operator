@@ -1187,6 +1187,13 @@ type LetsEncryptSpec struct {
 	// +kubebuilder:validation:Enum=staging;production
 	// +kubebuilder:default=production
 	Environment string `json:"environment,omitempty"`
+	// Solver selects how the HTTP-01 challenge reaches cert-manager: "ingress", also used when
+	// empty, through an Ingress of edge.className, or "gatewayAPI" through a route on the Gateway
+	// the operator creates, which needs cert-manager with its Gateway API support turned on. An
+	// edge of type ingress ignores it.
+	// +kubebuilder:validation:Enum=ingress;gatewayAPI
+	// +optional
+	Solver string `json:"solver,omitempty"`
 }
 
 // EdgeTLSSpec configures how the edge obtains its serving certificate: "internal"
@@ -1456,6 +1463,13 @@ type GatewayAPISpec struct {
 	// separation-of-concerns model). When set, the operator renders ONLY the
 	// HTTPRoute and no Gateway/cert-manager objects (TLS is the Gateway's concern).
 	ParentRef *GatewayParentRef `json:"parentRef,omitempty"`
+	// HTTPSRedirect makes port 80 of the operator's own Gateway answer with a redirect to
+	// HTTPS. It is off by default: both ports serve the platform, because TLS can also end in
+	// front of the Gateway. Leave it off when something there terminates TLS and forwards to
+	// port 80, because the redirect would loop. It has no effect with a ParentRef, where the
+	// listeners belong to the existing Gateway.
+	// +optional
+	HTTPSRedirect bool `json:"httpsRedirect,omitempty"`
 }
 
 // GatewayParentRef identifies an existing Gateway (and optionally a specific
