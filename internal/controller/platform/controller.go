@@ -721,8 +721,9 @@ func (r *Reconciler) preflightCredentialSecrets(ctx context.Context, platform *o
 				return true, res, err
 			}
 			// A non-NotFound API error IS transient (the NotFound case is the deterministic
-			// steadyStateRequeue above): requeue with backoff WITHOUT degrading. Name only.
-			res, err = r.transientRequeue(ctx, platform, "SecretReadError", fmt.Errorf("reading referenced Secret %q: %w", ref, err))
+			// steadyStateRequeue above): requeue with backoff WITHOUT degrading. Names the
+			// Secret and the API error — never the Secret content.
+			res, err = r.transientRequeue(ctx, platform, "SecretReadError", fmt.Errorf("reading referenced Secret %q: %w", ref, gerr))
 			return true, res, err
 		}
 	}
