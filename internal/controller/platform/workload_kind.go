@@ -413,6 +413,7 @@ func (r *Reconciler) guardMigrationWorkloadKind(ctx context.Context, p *otilmv1a
 		// it off), and the fence has to know its live kind. So ask the SOURCE render too.
 		source := p.DeepCopy()
 		source.Spec.Version = from
+		source.Spec.Gateway.Enabled = nil
 		change, outstanding, err = r.outstandingWorkloadKindSwitch(ctx, source)
 	}
 	if err != nil {
@@ -449,6 +450,14 @@ func (r *Reconciler) guardMigrationWorkloadKind(ctx context.Context, p *otilmv1a
 				"was still publishing — revert spec.version to %s until the workloadType switch settles, then request "+
 				"%s again",
 			change.describe(), version, from, version)
+		if from == version {
+			// A queue conversion within one version leaves no other version to go back to.
+			message = fmt.Sprintf(
+				"%s, so the messaging migration that converts the queues of platform version %s cannot start: the fence "+
+					"would record a kind the cluster has not settled on — restore that component's workloadType until the "+
+					"migration finishes",
+				change.describe(), version)
+		}
 	case kindGuardAbort:
 		reason = reasonMigrationAbortWorkloadKind
 		message = fmt.Sprintf(

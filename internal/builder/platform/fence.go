@@ -50,7 +50,8 @@ type FenceTarget struct {
 // operator cannot (and must not) scale it.
 //
 // The gateway is a target when it renders. A platform whose spec turns it off while it moves from
-// a version that cannot run without it still has it, so it is a target there too.
+// a version that cannot run without it still has it, so it is a target there too. The controller adds
+// one that still runs on any other version when it records the fence.
 //
 // The kind is taken from each component's effective workloadType, i.e. exactly what
 // buildWorkload renders for it — the gateway in particular may legitimately be a StatefulSet.

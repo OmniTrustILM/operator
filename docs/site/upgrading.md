@@ -210,7 +210,7 @@ Scaling the API gateway back up by hand does not help: the fence re-asserts its 
 :::
 
 :::warning[Without the API gateway, you stop the outside traffic]
-A platform that runs [without the API gateway](./custom-resources/platform.md#run-without-the-front-end-or-the-api-gateway) (2.22.0 and later) has no gateway to fence. The scheduler and the bundled provisioning service are still stopped, but requests from outside keep reaching Core and can keep the queues from draining. Stop the routes to `core` and `mcp-server` at your edge until the migration reaches CleaningUp. The `MessagingMigration` condition and a `MessagingMigrationEdgeOpen` Event say so. When you turn the gateway off together with an upgrade from a version that needs it, the gateway stays until the cutover and is fenced as usual.
+A platform that runs [without the API gateway](./custom-resources/platform.md#run-without-the-front-end-or-the-api-gateway) (2.22.0 and later) has no gateway to fence. The scheduler and the bundled provisioning service are still stopped, but requests from outside keep reaching Core and can keep the queues from draining. Stop the routes to `core` and `mcp-server` at your edge until the migration reaches CleaningUp. The `MessagingMigration` condition and a `MessagingMigrationEdgeOpen` Event say so. When the edit that starts the migration also turns the gateway off, the running gateway stays, fenced as usual, and is removed at the cutover.
 :::
 
 `status.observedVersion` stays `2.18.0` throughout Fencing and Draining — the platform keeps rendering and reconciling its source version while the migration waits — and moves to `2.19.0` only once CuttingOver starts.

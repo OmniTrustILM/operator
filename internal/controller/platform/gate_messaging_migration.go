@@ -586,6 +586,14 @@ func (r *Reconciler) beginMigration(ctx context.Context, p *otilmv1alpha1.Platfo
 	if len(convert) > 0 {
 		p.Status.Upgrade.QueueConversion = &otilmv1alpha1.QueueConversionStatus{Queues: convert}
 	}
+	// The fence is recorded in the same write: an API gateway that the spec turns off renders only
+	// while the record lists it.
+	fenced, err := r.recordFenceTargets(ctx, p)
+	if err != nil {
+		p.Status.Upgrade = nil
+		return err
+	}
+	p.Status.Upgrade.Fenced = fenced
 	// The migration-critical inputs are pinned in the same write that records the migration,
 	// so there is never a pass that could act on a spec the record did not agree to.
 	if fingerprint, ok := migrationInputFingerprint(p); ok {

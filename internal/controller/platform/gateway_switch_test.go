@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	platformbuilder "github.com/OmniTrustILM/operator/internal/builder/platform"
 	"github.com/OmniTrustILM/operator/pkg/bom"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,6 +109,31 @@ func TestBeginMigrationWithoutTheGateway(t *testing.T) {
 		storedPlatform(t, r).Status.Upgrade.Fenced)
 }
 
+// The edit that starts a migration also turns off a gateway that still runs: it stays, fenced, until the cutover.
+func TestBeginMigrationFencesAGatewayTurnedOffInTheSameEdit(t *testing.T) {
+	p := migrationGatePlatform()
+	p.UID = testPlatformUID
+	p.Spec.Version = versionWithoutGateway
+	p.Status.ObservedVersion = versionWithoutGateway
+	p.Spec.Gateway.Enabled = ptr(false)
+	workloads := producerWorkloads(3, 2)
+	workloads[0].SetOwnerReferences([]metav1.OwnerReference{ownedByPlatform(p)})
+	r, rec := migrationReconciler(t, p, interceptor.Funcs{}, workloads...)
+	require.False(t, platformbuilder.GatewayRendered(p))
+
+	require.NoError(t, r.beginMigration(context.Background(), p, versionWithoutGateway, []string{"core"}))
+
+	stored := storedPlatform(t, r)
+	assert.Equal(t, otilmv1alpha1.FencedWorkload{Name: gatewayWorkloadName, Kind: kindDeployment, Replicas: 3},
+		stored.Status.Upgrade.Fenced[0])
+	assert.True(t, platformbuilder.GatewayRendered(stored))
+	assert.NotContains(t, migrationCondition(stored).Message, migrationEdgeOpenNote)
+	assert.NotContains(t, strings.Join(drainEvents(rec), " "), eventMigrationEdgeOpen)
+
+	require.NoError(t, r.fenceWorkloads(context.Background(), p))
+	assert.Zero(t, replicasOf(t, r, gatewayWorkloadName))
+}
+
 // Turning the gateway on or off changes what the recorded fence covers, so a migration in flight refuses it.
 func TestMigrationRefusesTheGatewaySwitch(t *testing.T) {
 	for _, enabledAtStart := range []bool{true, false} {
@@ -129,8 +155,16 @@ func TestMigrationRefusesTheGatewaySwitch(t *testing.T) {
 
 // The target version no longer renders the gateway, but the source still runs it as another kind than the spec asks.
 func TestMigrationRefusesAGatewayKindSwitchWithTheGatewayOff(t *testing.T) {
+	for _, from := range []string{platformVersion218, versionWithoutGateway} {
+		t.Run(from, func(t *testing.T) { refusesAGatewayKindSwitch(t, from) })
+	}
+}
+
+func refusesAGatewayKindSwitch(t *testing.T, from string) {
+	t.Helper()
 	p := migrationGatePlatform()
-	p.UID = "platform-uid"
+	p.UID = testPlatformUID
+	p.Status.ObservedVersion = from
 	p.Spec.Version = versionWithoutGateway
 	p.Spec.Gateway.Enabled = ptr(false)
 	p.Spec.Gateway.WorkloadType = otilmv1alpha1.WorkloadKindStatefulSet
@@ -144,6 +178,11 @@ func TestMigrationRefusesAGatewayKindSwitchWithTheGatewayOff(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, handled)
 	assert.Equal(t, reasonMigrationWorkloadKindPending, migrationCondition(p).Reason)
+	remedy := "revert spec.version to " + from
+	if from == versionWithoutGateway {
+		remedy = "restore that component's workloadType"
+	}
+	assert.Contains(t, migrationCondition(p).Message, remedy)
 }
 
 // The cutover to a version without the gateway drops it from the fence and leaves it at zero for the prune.
@@ -163,7 +202,7 @@ func TestCutoverDoesNotReopenAGatewayThatIsOff(t *testing.T) {
 // A component only the target version renders is still compared.
 func TestMigrationRefusesAKindSwitchOfATargetOnlyComponent(t *testing.T) {
 	p := migrationGatePlatform()
-	p.UID = "platform-uid"
+	p.UID = testPlatformUID
 	p.Status.ObservedVersion = "2.20.0"
 	p.Spec.Version = "2.21.0"
 	p.Spec.MCP.Enabled = true
