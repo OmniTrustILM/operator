@@ -74,7 +74,7 @@ const formerIngressClass = "nginx"
 var formerIngressAnnotations = map[string]string{
 	"nginx.ingress.kubernetes.io/backend-protocol":       "HTTP",
 	"nginx.ingress.kubernetes.io/auth-tls-verify-client": "optional",
-	clientCAAnnotation: releaseNamespace + "/" + chartTrustedCASecret,
+	clientCAAnnotation: chartTrustedCA,
 	"nginx.ingress.kubernetes.io/auth-tls-verify-depth":                 "3",
 	"nginx.ingress.kubernetes.io/auth-tls-pass-certificate-to-upstream": "true",
 	"nginx.ingress.kubernetes.io/proxy-buffer-size":                     "256k",
@@ -90,8 +90,8 @@ const (
 // releaseNamespace is the template for the namespace of the chart's release.
 const releaseNamespace = "{{ .Release.Namespace }}"
 
-// chartTrustedCASecret is the Secret that the chart creates with the trusted certificates.
-const chartTrustedCASecret = "trusted-certificates"
+// chartTrustedCA is the Secret that the chart creates with the trusted certificates.
+const chartTrustedCA = releaseNamespace + "/trusted-certificates"
 
 // removedKeys lists the keys that the chart no longer has. It is a copy of the "removed" list of the same file as
 // layoutMoves.

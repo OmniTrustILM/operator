@@ -295,6 +295,11 @@ func TestConvert_FormerIngressDefaults(t *testing.T) {
 	changed := maps.Clone(defaults)
 	changed[prefix+"auth-tls-verify-client"] = "on"
 	delete(changed, prefix+"proxy-buffer-size")
+	with := func(annotations map[string]string, key, value string) map[string]string {
+		out := maps.Clone(annotations)
+		out[key] = value
+		return out
+	}
 	const changes = `{nginx.ingress.kubernetes.io/auth-tls-verify-client: "on", nginx.ingress.kubernetes.io/proxy-buffer-size: ""}`
 
 	tests := []struct {
@@ -310,11 +315,14 @@ func TestConvert_FormerIngressDefaults(t *testing.T) {
 			class: "nginx", annotations: changed, added: []string{"backend-protocol"}},
 		{name: "null annotations took the defaults away", ingress: `{enabled: true, class: nginx, annotations: ~}`, class: "nginx"},
 		{name: "a null class took the default away", ingress: `{enabled: true, class: ~, annotations: ~}`},
-		{name: "the class in its old annotation", ingress: `{enabled: true, annotations: {kubernetes.io/ingress.class: traefik, a: b}}`,
-			class: "traefik", annotations: map[string]string{"a": "b"}},
-		{name: "another class", ingress: `{enabled: true, class: traefik}`, class: "traefik"},
+		{name: "an empty class is the cluster's default class", ingress: `{enabled: true, class: ""}`, annotations: defaults, added: []string{"auth-tls-secret"}},
+		{name: "the class in its old annotation", ingress: `{enabled: true, annotations: {kubernetes.io/ingress.class: gce}}`,
+			annotations: with(defaults, "kubernetes.io/ingress.class", "gce"), added: []string{"auth-tls-secret"}},
+		{name: "an empty old annotation selects no class", ingress: `{enabled: true, annotations: {kubernetes.io/ingress.class: ""}}`,
+			class: "nginx", annotations: defaults, added: []string{"class"}},
+		{name: "another class", ingress: `{enabled: true, class: nginx-internal}`, class: "nginx-internal", annotations: defaults, added: []string{"auth-tls-secret"}},
 		{name: "the template for the namespace", ingress: `{enabled: true, class: traefik, annotations: {a: "{{ .Release.Namespace }}/b"}}`,
-			class: "traefik", annotations: map[string]string{"a": testNamespace + "/b"}},
+			class: "traefik", annotations: with(defaults, "a", testNamespace+"/b"), added: []string{"auth-tls-secret"}},
 		{name: "the Ingress off", ingress: `{enabled: false}`},
 	}
 	for _, tt := range tests {
@@ -348,12 +356,49 @@ func TestConvert_IngressClientCA(t *testing.T) {
 		{name: "the former default", ingress: `{enabled: true}`, want: testNamespace + "/" + DefaultTrustedCASecretName},
 		{name: "the chart's Secret set by hand", ingress: `{enabled: true, annotations: {` + annotation + `: "{{ .Release.Namespace }}/trusted-certificates"}}`,
 			want: testNamespace + "/" + DefaultTrustedCASecretName},
+		{name: "a Secret of the same name, named in full", ingress: `{enabled: true, annotations: {` + annotation + `: ` + testNamespace + `/trusted-certificates}}`,
+			want: testNamespace + "/trusted-certificates"},
 		{name: "another Secret", ingress: `{enabled: true, annotations: {` + annotation + `: infra/client-ca}}`, want: "infra/client-ca"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := Convert(decode(t, "global: {hostName: ilm.example.com, trusted: {certificates: PEM}}\ningress: "+tt.ingress), "ilm", testNamespace)
 			assert.Equal(t, tt.want, r.Platform.Spec.Edge.Annotations[annotation])
+		})
+	}
+
+	for _, path := range []string{"trusted", "core.trusted"} {
+		t.Run("the CA under "+path, func(t *testing.T) {
+			values := withPath(decode(t, `{ingress: {enabled: true}}`), strings.Split(path+".certificates", "."), "PEM")
+			r := Convert(values, "ilm", testNamespace)
+			assert.Equal(t, DefaultTrustedCASecretName, r.Platform.Spec.Common.TrustedCertificates.SecretRef)
+			assert.Equal(t, testNamespace+"/"+DefaultTrustedCASecretName, r.Platform.Spec.Edge.Annotations[annotation])
+			assert.Empty(t, r.unmapped)
+		})
+	}
+
+	t.Run("no CA in the values", func(t *testing.T) {
+		r := Convert(decode(t, `{ingress: {enabled: true, annotations: {`+annotation+`: "{{ .Release.Namespace }}/trusted-certificates"}}}`), "ilm", testNamespace)
+		assert.Contains(t, strings.Join(r.customization, "\n"), "the values have no trusted CA bundle")
+	})
+
+	for _, block := range []string{"global", "core"} {
+		t.Run("an empty placeholder for --set-file under "+block, func(t *testing.T) {
+			r := Convert(decode(t, `{`+block+`: {trusted: {certificates: ""}}, ingress: {enabled: true}}`), "ilm", testNamespace)
+			assert.Equal(t, DefaultTrustedCASecretName, r.Platform.Spec.Common.TrustedCertificates.SecretRef)
+			assert.Equal(t, testNamespace+"/"+DefaultTrustedCASecretName, r.Platform.Spec.Edge.Annotations[annotation])
+		})
+	}
+
+	for admin, generated := range map[string]bool{
+		"source: generated": true, "enabled: false, source: generated": true, "enabled: true, source: external": false,
+	} {
+		t.Run("the CA of the administrator, "+admin, func(t *testing.T) {
+			r := Convert(decode(t, `{registerAdmin: {`+admin+`}, ingress: {enabled: true}}`), "ilm", testNamespace)
+			assert.Equal(t, generated, strings.Contains(strings.Join(r.customization, "\n"), "registerAdmin.source: generated"))
+			assert.Equal(t, generated, r.Platform.Spec.Common.TrustedCertificates.SecretRef == DefaultTrustedCASecretName)
+			assert.Equal(t, generated, len(r.secretTODOs) > 0 && strings.Contains(r.secretTODOs[0].reason, "Secret trusted-certificates"))
+			assert.Equal(t, generated, r.Platform.Spec.Edge.Annotations[annotation] == testNamespace+"/"+DefaultTrustedCASecretName)
 		})
 	}
 

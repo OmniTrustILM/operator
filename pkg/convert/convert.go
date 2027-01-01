@@ -141,7 +141,7 @@ func Convert(values vals, name, namespace string) *Result {
 	r.flagUnmappedDatabaseKeys(mapOf(values["database"]))
 	r.mapMessaging(global, spec)
 	r.mapKeycloak(global, spec)
-	r.mapTrustedCertificates(global, spec)
+	r.mapTrustedCertificates(values, global, spec)
 	r.mapProxy(global, spec)
 	r.mapLogging(values, spec)
 	r.mapAdditionalEnv(values, spec)
@@ -395,16 +395,30 @@ func (r *Result) mapKeycloak(global vals, spec *otilmv1alpha1.PlatformSpec) {
 
 // mapTrustedCertificates maps global.trusted.certificates (an inline PEM bundle) onto
 // spec.common.trustedCertificates.secretRef + a create-secret TODO. The PEM is NEVER inlined.
-func (r *Result) mapTrustedCertificates(global vals, spec *otilmv1alpha1.PlatformSpec) {
-	tr := mapOf(global["trusted"])
-	if _, ok := tr["certificates"]; !ok {
+// Core's own trusted block is the bundle when the global one is not set.
+func (r *Result) mapTrustedCertificates(values, global vals, spec *otilmv1alpha1.PlatformSpec) {
+	local := mapOf(values["trusted"])
+	r.flagOtherKeys(local, "trusted.", "certificates")
+	bundle, given := mapOf(global["trusted"])["certificates"]
+	source := "global.trusted.certificates, inline PEM"
+	if _, set := local["certificates"]; set && str(bundle) == "" {
+		given, source = true, "core.trusted.certificates, inline PEM"
+	}
+	generated := str(mapOf(values["registerAdmin"])["source"]) == "generated"
+	if generated {
+		source = "ca.crt of the chart's Secret trusted-certificates"
+		r.customization = append(r.customization, fmt.Sprintf(
+			"registerAdmin.source: generated: the chart added the CA of the administrator to its Secret trusted-certificates, not to the values. Create %s from ca.crt of that Secret, or the administrator's certificate is no longer trusted",
+			DefaultTrustedCASecretName))
+	}
+	if !given && !generated {
 		return
 	}
 	spec.Common.TrustedCertificates = otilmv1alpha1.TrustedCertificatesSpec{SecretRef: DefaultTrustedCASecretName}
 	r.addSecretTODO(secretTODO{
 		name:   DefaultTrustedCASecretName,
 		keys:   []string{defaultTrustedCAKey},
-		reason: "trusted CA bundle (was global.trusted.certificates, inline PEM)",
+		reason: "trusted CA bundle (was " + source + ")",
 		kubectl: fmt.Sprintf(
 			"kubectl create secret generic %s -n %s --from-file=ca.crt=./trusted-ca.pem",
 			DefaultTrustedCASecretName, r.Namespace),
@@ -581,20 +595,18 @@ func (r *Result) mapEdge(values vals, spec *otilmv1alpha1.PlatformSpec) {
 }
 
 // addFormerIngressDefaults adds the class and the annotations that the chart set by default up to 2.21.0 and the
-// values leave out, and reports them. Without them ingress-nginx no longer asks for the client certificate. Another
-// class keeps the annotations it has, and a null in the values took the default away, so it stays away.
+// values leave out, and reports them. Without them ingress-nginx no longer asks for the client certificate. The chart
+// set the annotations for every class, and ingress-nginx can have another class name. An empty class, or a null, took
+// the default away, so it stays away.
 func (r *Result) addFormerIngressDefaults(ing vals, class string, annotations map[string]string) (string, map[string]string) {
 	var added []string
-	if class == "" {
-		// Kubernetes refuses an Ingress whose class differs from this annotation.
-		class = annotations[oldIngressClassAnnotation]
-		delete(annotations, oldIngressClassAnnotation)
-	}
-	if class == "" && !isNull(ing, "class") {
+	_, classSet := ing["class"]
+	// Kubernetes refuses an Ingress that has both a class and the old annotation for it.
+	if !classSet && annotations[oldIngressClassAnnotation] == "" {
 		class = formerIngressClass
 		added = append(added, "class")
 	}
-	if class == formerIngressClass && !isNull(ing, "annotations") {
+	if !isNull(ing, "annotations") {
 		all := maps.Clone(formerIngressAnnotations)
 		maps.Copy(all, annotations)
 		for _, key := range slices.Sorted(maps.Keys(all)) {
@@ -606,7 +618,7 @@ func (r *Result) addFormerIngressDefaults(ing vals, class string, annotations ma
 	}
 	if len(added) > 0 {
 		r.customization = append(r.customization, fmt.Sprintf(
-			"ingress: the values leave out former defaults of the chart, added to spec.edge: %s. Remove what your ingress controller does not need, and point auth-tls-secret at a Secret with your client CA under ca.crt",
+			"ingress: the values leave out former defaults of the chart, added to spec.edge: %s. Remove what your ingress controller does not need",
 			strings.Join(added, ", ")))
 	}
 	return class, annotations
@@ -621,11 +633,15 @@ func (r *Result) ingressAnnotations(annotations map[string]string, trustedCA str
 		if value == "" {
 			continue
 		}
-		value = strings.ReplaceAll(value, releaseNamespace, r.Namespace)
-		if key == clientCAAnnotation && trustedCA != "" && value == r.Namespace+"/"+chartTrustedCASecret {
-			value = r.Namespace + "/" + trustedCA
+		if key == clientCAAnnotation && value == chartTrustedCA {
+			if trustedCA == "" {
+				r.customization = append(r.customization, fmt.Sprintf(
+					"ingress: %s names the Secret of the chart, and the values have no trusted CA bundle to replace it. Create a Secret with your client CA under ca.crt and name it there", key))
+			} else {
+				value = releaseNamespace + "/" + trustedCA
+			}
 		}
-		out[key] = value
+		out[key] = strings.ReplaceAll(value, releaseNamespace, r.Namespace)
 	}
 	if len(out) == 0 {
 		return nil
@@ -1622,7 +1638,7 @@ var knownTopLevel = func() map[string]bool {
 		// global.messaging): flagUnmappedTopLevel is top-level-only, so leaving it out would
 		// report the whole block even when every key in it was consumed. The difference is owed
 		// back key by key — flagUnmappedMessagingKeys, like flagUnmappedMonitorKeys.
-		"workloadType", "platformInstanceId", "timeQualityMonitor", "messaging",
+		"workloadType", "platformInstanceId", "timeQualityMonitor", "messaging", "trusted",
 		// Core's own "database" block: only socketTimeoutSeconds maps (mapSocketTimeout); the
 		// keys left over are reported one by one (flagUnmappedDatabaseKeys).
 		"database",
