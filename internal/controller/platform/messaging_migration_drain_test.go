@@ -25,13 +25,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
+	platformbuilder "github.com/OmniTrustILM/operator/internal/builder/platform"
 	"github.com/OmniTrustILM/operator/internal/rabbitmq"
 	"github.com/OmniTrustILM/operator/pkg/bom"
 )
@@ -753,6 +756,116 @@ func TestSourceBrokerAdminFailsClosed(t *testing.T) {
 	}
 }
 
+// TestSourceBrokerAdminAddressesTheLiveBroker: with the management UI exposed the broker serves its
+// management API under a path prefix, and the live RabbitmqCluster decides whether it does. The
+// spec may already say something else.
+func TestSourceBrokerAdminAddressesTheLiveBroker(t *testing.T) {
+	cases := []struct {
+		name                     string
+		liveExposed, specExposed bool
+		want                     string
+	}{
+		{name: "exposed", liveExposed: true, specExposed: true, want: managementEndpoint + "/mq"},
+		{name: "no longer exposed in the spec", liveExposed: true, want: managementEndpoint + "/mq"},
+		{name: "newly exposed in the spec", specExposed: true, want: managementEndpoint},
+		{name: "not exposed", want: managementEndpoint},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := drainingPlatform(0)
+			p.Spec.Messaging.Management.Expose = tc.liveExposed
+			live := renderedBrokerCluster(t, p)
+			p.Spec.Messaging.Management.Expose = tc.specExposed
+			r, _, built := drainReconciler(t, p, &fakeBrokerAdmin{}, interceptor.Funcs{}, live)
+
+			_, err := r.sourceBrokerAdmin(context.Background(), p)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, built.method)
+		})
+	}
+}
+
+// TestSourceBrokerAdminNeedsTheLiveBroker: a cluster that cannot be read leaves the address
+// unknown, which is an error and never a guess.
+func TestSourceBrokerAdminNeedsTheLiveBroker(t *testing.T) {
+	p := drainingPlatform(0)
+	r, _, _ := drainReconciler(t, p, &fakeBrokerAdmin{}, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if obj.GetObjectKind().GroupVersionKind() == platformbuilder.ManagedMessagingClusterGVK() {
+				return apierrors.NewForbidden(schema.GroupResource{Group: "rabbitmq.com", Resource: "rabbitmqclusters"}, key.Name, nil)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	admin, err := r.sourceBrokerAdmin(context.Background(), p)
+	require.EqualError(t, err, "reading the managed broker's RabbitmqCluster: Forbidden",
+		"the error reaches conditions and logs, so it must not name the broker")
+	assert.True(t, apierrors.IsForbidden(err), "the cause stays available for classification")
+	assert.Nil(t, admin)
+}
+
+// renderedBrokerCluster is the RabbitmqCluster the operator renders for the platform.
+func renderedBrokerCluster(t *testing.T, p *otilmv1alpha1.Platform) client.Object {
+	t.Helper()
+	for _, obj := range platformbuilder.ResolveManagedMessaging(p) {
+		if obj.GetObjectKind().GroupVersionKind() == platformbuilder.ManagedMessagingClusterGVK() {
+			return obj
+		}
+	}
+	require.Fail(t, "the platform renders no RabbitmqCluster")
+	return nil
+}
+
+// TestDrainConditionNamesTheFailedPoll: a drain that waits because the broker does not answer as
+// expected says so, and stops saying so once a poll completes.
+func TestDrainConditionNamesTheFailedPoll(t *testing.T) {
+	p := drainingPlatform(0)
+	admin := &fakeBrokerAdmin{queuesErr: &rabbitmq.Error{StatusCode: 404, Message: "broker queue listing failed with status 404"}}
+	r, _, _ := drainReconciler(t, p, admin, interceptor.Funcs{})
+
+	_, _, _, err := drainPass(t, r)
+	require.NoError(t, err)
+	cond := migrationCondition(storedPlatform(t, r))
+	require.NotNil(t, cond)
+	assert.Contains(t, cond.Message, "0 of 3 consecutive clean drain polls")
+	assert.Contains(t, cond.Message, "broker error 404: broker queue listing failed with status 404")
+	assertNoBrokerCoordinates(t, cond.Message)
+
+	admin.setQueues(sourceQueueListing())
+	advanceDrainPollClock(t, r)
+	_, _, _, err = drainPass(t, r)
+	require.NoError(t, err)
+	assert.NotContains(t, migrationCondition(storedPlatform(t, r)).Message, "404")
+}
+
+// TestDrainConditionKeepsObjectNamesOut: a Kubernetes error names the object it is about, and the
+// broker's objects carry the broker's host name. The condition reports only the reason.
+func TestDrainConditionKeepsObjectNamesOut(t *testing.T) {
+	p := drainingPlatform(0)
+	r, _ := migrationReconciler(t, p, interceptor.Funcs{}) // no administrator Secret
+
+	_, _, _, err := drainPass(t, r)
+	require.NoError(t, err)
+	cond := migrationCondition(storedPlatform(t, r))
+	require.NotNil(t, cond)
+	assert.Contains(t, cond.Message, "the last poll failed: reading the managed broker's administrator credentials Secret: NotFound")
+	assert.NotContains(t, cond.Message, platformbuilder.ManagedMessagingName(p))
+	assertNoBrokerCoordinates(t, cond.Message)
+}
+
+// TestBrokerAdministratorCredentialsIncompleteSecret: the message says what is wrong with the Secret
+// without naming it.
+func TestBrokerAdministratorCredentialsIncompleteSecret(t *testing.T) {
+	p := drainingPlatform(0)
+	secret := administratorSecret()
+	delete(secret.Data, "password")
+	r, _ := migrationReconciler(t, p, interceptor.Funcs{}, secret)
+
+	_, _, err := r.brokerAdministratorCredentials(context.Background(), p)
+	assert.EqualError(t, err, "the managed broker's administrator credentials Secret is incomplete")
+}
+
 // TestDrainWithoutABrokerToPollHoldsTheMigration: the same failure seen from the phase — the
 // drain waits on its deadline rather than advancing on a poll it could not make.
 func TestDrainWithoutABrokerToPollHoldsTheMigration(t *testing.T) {
@@ -932,7 +1045,7 @@ func TestWriteCleanDrainPollsRecordsTheSampleAndItsFloor(t *testing.T) {
 	p := drainingPlatform(0)
 	r, _, _ := drainReconciler(t, p, &fakeBrokerAdmin{}, interceptor.Funcs{})
 
-	require.NoError(t, r.writeCleanDrainPolls(context.Background(), p, 0))
+	require.NoError(t, r.writeCleanDrainPolls(context.Background(), p, 0, nil))
 	stored := storedPlatform(t, r).Status.Upgrade
 	require.NotNil(t, stored.NextDrainPollAt, "an unchanged count still moves the floor on")
 	assert.WithinDuration(t, time.Now().Add(migrationDrainPollInterval), stored.NextDrainPollAt.Time, time.Minute)
@@ -941,7 +1054,7 @@ func TestWriteCleanDrainPollsRecordsTheSampleAndItsFloor(t *testing.T) {
 	refusing, _, _ := drainReconciler(t, drainingPlatform(0), &fakeBrokerAdmin{},
 		failingStatusUpdate(errors.New(errStatusWriteRejected)))
 	q := storedPlatform(t, refusing)
-	err := refusing.writeCleanDrainPolls(context.Background(), q, 1)
+	err := refusing.writeCleanDrainPolls(context.Background(), q, 1, nil)
 	require.Error(t, err)
 	assert.Zero(t, q.Status.Upgrade.CleanDrainPolls, "a count the cluster refused must roll back in memory too")
 	assert.Nil(t, q.Status.Upgrade.NextDrainPollAt, "and so must the floor it would have set")
@@ -990,7 +1103,7 @@ func queueListings(admin *fakeBrokerAdmin) int {
 // while waiting says how far the drain has got, and nothing about the broker.
 func TestMigrationDrainMessageReportsProgressWithoutCoordinates(t *testing.T) {
 	p := drainingPlatform(2)
-	message := migrationDrainMessage(p)
+	message := migrationDrainMessage(p, nil)
 	assert.Contains(t, message, "2 of 3")
 	assert.Contains(t, message, string(otilmv1alpha1.MigrationPhaseDraining))
 	assertNoBrokerCoordinates(t, message)

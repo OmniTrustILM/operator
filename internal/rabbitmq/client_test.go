@@ -201,6 +201,24 @@ func TestManagementRequestsPercentEncodeVhostSegments(t *testing.T) {
 	}
 }
 
+// TestRequestsKeepTheBasePathPrefix: a broker with management.path_prefix serves its API under that
+// path only, so every request must carry the prefix of the base URL.
+func TestRequestsKeepTheBasePathPrefix(t *testing.T) {
+	for _, call := range callsForVhost(defaultVhost) {
+		t.Run(call.name, func(t *testing.T) {
+			handler, requests := recorder()
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
+
+			require.NoError(t, call.call(context.Background(), NewClient(srv.URL+"/mq", testUser, testPassword)))
+			require.NotEmpty(t, requests())
+			for _, request := range requests() {
+				assert.Contains(t, request, " /mq/api/")
+			}
+		})
+	}
+}
+
 // TestRequestsCarryBasicAuthAndAcceptJSON verifies the administrator credentials are sent as
 // HTTP basic auth on every call and that JSON is requested.
 func TestRequestsCarryBasicAuthAndAcceptJSON(t *testing.T) {

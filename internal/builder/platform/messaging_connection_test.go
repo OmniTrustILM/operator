@@ -13,6 +13,7 @@ import (
 	"github.com/OmniTrustILM/operator/pkg/bom"
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestResolveMessagingConnectionExternalUnchanged(t *testing.T) {
@@ -157,7 +158,7 @@ func TestResolveMessagingConnectionManagedAdministratorCredentials(t *testing.T)
 	conn := ResolveMessagingConnection(p)
 	assert.Equal(t, "ilm-messaging-administrator-user-credentials", conn.AdministratorCredentialsSecretName,
 		"managed administrator creds come from the Topology-generated administrator-user Secret")
-	assert.Equal(t, "http://ilm-messaging.ns.svc:15672", ManagedMessagingManagementEndpoint(p),
+	assert.Equal(t, "http://ilm-messaging.ns.svc:15672", ManagedMessagingManagementEndpoint(p, nil),
 		"the management endpoint targets the broker client Service's management port")
 }
 
@@ -174,7 +175,7 @@ func TestResolveMessagingConnectionExternalHasNoAdministratorOrEndpoint(t *testi
 	}
 	conn := ResolveMessagingConnection(p)
 	assert.Empty(t, conn.AdministratorCredentialsSecretName, "external mode has no managed administrator Secret")
-	assert.Empty(t, ManagedMessagingManagementEndpoint(p), "external mode has no managed management endpoint")
+	assert.Empty(t, ManagedMessagingManagementEndpoint(p, nil), "external mode has no managed management endpoint")
 }
 
 // TestResolveMessagingConnection217HasNoAdministratorCredentials proves the 2.17.0 bundle —
@@ -184,4 +185,41 @@ func TestResolveMessagingConnection217HasNoAdministratorCredentials(t *testing.T
 	p := managedMQPlatform(func(p *otilmv1alpha1.Platform) { p.Spec.Version = testVersion217 })
 	conn := ResolveMessagingConnection(p)
 	assert.Empty(t, conn.AdministratorCredentialsSecretName, "2.17.0 has no administrator role in its topology")
+}
+
+// TestManagedMessagingManagementEndpointFollowsTheLiveBroker: the management API moves under the
+// path prefix the broker is configured with, and the live RabbitmqCluster says which one that is.
+// The spec does not: an edit of it reaches the broker later, or not at all while a migration holds.
+func TestManagedMessagingManagementEndpointFollowsTheLiveBroker(t *testing.T) {
+	const unprefixed = "http://ilm-messaging.ns.svc:15672"
+	exposed := managedMQPlatform(func(p *otilmv1alpha1.Platform) { p.Spec.Messaging.Management.Expose = true })
+	notExposed := managedMQPlatform(nil)
+
+	t.Run("the cluster the operator renders", func(t *testing.T) {
+		live := findManagedObj(ResolveManagedMessaging(exposed), rmqKindCluster)
+		assert.Equal(t, unprefixed+"/mq", ManagedMessagingManagementEndpoint(exposed, live))
+		assert.Equal(t, unprefixed+"/mq", ManagedMessagingManagementEndpoint(notExposed, live),
+			"the live broker decides, not the spec")
+		live = findManagedObj(ResolveManagedMessaging(notExposed), rmqKindCluster)
+		assert.Equal(t, unprefixed, ManagedMessagingManagementEndpoint(exposed, live),
+			"the live broker decides, not the spec")
+	})
+
+	for name, tc := range map[string]struct{ config, want string }{
+		"no configuration":               {config: "", want: unprefixed},
+		"other settings only":            {config: "raft.wal_max_size_bytes = 1\n", want: unprefixed},
+		"among other settings":           {config: "a = b\nmanagement.path_prefix=/mq\nc = d\n", want: unprefixed + "/mq"},
+		"commented out":                  {config: "# management.path_prefix = /mq\n", want: unprefixed},
+		"slashes normalized":             {config: "management.path_prefix = mq/\n", want: unprefixed + "/mq"},
+		"only a slash":                   {config: "management.path_prefix = /\n", want: unprefixed},
+		"cannot change the host":         {config: "management.path_prefix = @other.example\n", want: unprefixed + "/@other.example"},
+		"repeated, the last one applies": {config: "management.path_prefix = /a\nmanagement.path_prefix = /b\n", want: unprefixed + "/b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			live := &unstructured.Unstructured{Object: map[string]interface{}{
+				"spec": map[string]interface{}{"rabbitmq": map[string]interface{}{"additionalConfig": tc.config}},
+			}}
+			assert.Equal(t, tc.want, ManagedMessagingManagementEndpoint(notExposed, live))
+		})
+	}
 }

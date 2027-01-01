@@ -41,7 +41,7 @@ package platform
 // SECURITY: the poll's inputs — the management endpoint, the virtual host, the administrator
 // credentials — are read in memory and never written anywhere. Nothing this file puts on a
 // condition, an Event or a log carries a broker coordinate, a queue name or a credential:
-// progress is reported as counts.
+// progress is reported as counts, plus the cause of a failed poll.
 
 import (
 	"context"
@@ -54,7 +54,10 @@ import (
 	"github.com/OmniTrustILM/operator/internal/rabbitmq"
 	"github.com/OmniTrustILM/operator/pkg/bom"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -128,17 +131,17 @@ func (r *Reconciler) migrationDrainingPhase(ctx context.Context, p *otilmv1alpha
 		// FAIL CLOSED: a poll that did not complete says nothing about the virtual host, so it
 		// counts as no progress at all. The phase's own deadline is what ends the wait if the
 		// failure persists, and the drain heals itself the moment the broker answers again.
-		log.FromContext(ctx).V(1).Info("messaging migration drain poll did not complete; the clean-poll count resets to zero",
+		log.FromContext(ctx).Info("messaging migration drain poll did not complete; the clean-poll count resets to zero",
 			"phase", otilmv1alpha1.MigrationPhaseDraining, "cause", perr.Error())
-		return r.recordDrainProgress(ctx, p, src, render, 0)
+		return r.recordDrainProgress(ctx, p, src, render, 0, perr)
 	}
 	if outstanding > 0 {
-		return r.recordDrainProgress(ctx, p, src, render, 0)
+		return r.recordDrainProgress(ctx, p, src, render, 0, nil)
 	}
 
 	polls := p.Status.Upgrade.CleanDrainPolls + 1
 	if polls < migrationCleanDrainPolls {
-		return r.recordDrainProgress(ctx, p, src, render, polls)
+		return r.recordDrainProgress(ctx, p, src, render, polls, nil)
 	}
 
 	if terr := r.transitionMigrationPhase(ctx, p, otilmv1alpha1.MigrationPhaseCuttingOver); terr != nil {
@@ -151,9 +154,10 @@ func (r *Reconciler) migrationDrainingPhase(ctx context.Context, p *otilmv1alpha
 }
 
 // recordDrainProgress persists the consecutive-clean-poll count and hands the reconcile back
-// the source render, so the platform goes on serving its source version while it waits.
-func (r *Reconciler) recordDrainProgress(ctx context.Context, p *otilmv1alpha1.Platform, src, render migrationRender, polls int32) (migrationRender, bool, ctrl.Result, error) {
-	if err := r.writeCleanDrainPolls(ctx, p, polls); err != nil {
+// the source render, so the platform goes on serving its source version while it waits. pollErr is
+// why the poll did not complete, nil when it did.
+func (r *Reconciler) recordDrainProgress(ctx context.Context, p *otilmv1alpha1.Platform, src, render migrationRender, polls int32, pollErr error) (migrationRender, bool, ctrl.Result, error) {
+	if err := r.writeCleanDrainPolls(ctx, p, polls, pollErr); err != nil {
 		res, aerr := r.applyOrDegrade(ctx, p, reasonMigrationStateError, err)
 		return render, true, res, aerr
 	}
@@ -168,14 +172,14 @@ func (r *Reconciler) recordDrainProgress(ctx context.Context, p *otilmv1alpha1.P
 // clean, whose counter is already zero): the floor is the only thing that stops the very
 // re-enqueue this write causes from taking another sample immediately. A failed write rolls
 // both back, keeping status and the copy the rest of the pass reads in agreement.
-func (r *Reconciler) writeCleanDrainPolls(ctx context.Context, p *otilmv1alpha1.Platform, polls int32) error {
+func (r *Reconciler) writeCleanDrainPolls(ctx context.Context, p *otilmv1alpha1.Platform, polls int32, pollErr error) error {
 	u := p.Status.Upgrade
 	previousPolls, previousNext := u.CleanDrainPolls, u.NextDrainPollAt
 
 	next := metav1.NewTime(time.Now().Add(migrationDrainPollInterval))
 	u.CleanDrainPolls, u.NextDrainPollAt = polls, &next
 	if err := r.writeMigrationState(ctx, p, metav1.ConditionTrue,
-		string(otilmv1alpha1.MigrationPhaseDraining), migrationDrainMessage(p)); err != nil {
+		string(otilmv1alpha1.MigrationPhaseDraining), migrationDrainMessage(p, pollErr)); err != nil {
 		u.CleanDrainPolls, u.NextDrainPollAt = previousPolls, previousNext
 		return err
 	}
@@ -195,10 +199,14 @@ func migrationDrainPollDue(p *otilmv1alpha1.Platform, now time.Time) bool {
 }
 
 // migrationDrainMessage is the draining condition's text: the phase message plus how far the
-// consecutive-clean-poll count has got. Counts only — no queue name and no coordinate.
-func migrationDrainMessage(p *otilmv1alpha1.Platform) string {
-	return fmt.Sprintf("%s (%d of %d consecutive clean drain polls)",
-		migrationProgressMessage(p), p.Status.Upgrade.CleanDrainPolls, migrationCleanDrainPolls)
+// consecutive-clean-poll count has got, and why the last poll did not complete when it did not.
+// No queue name and no coordinate: a poll's errors carry neither.
+func migrationDrainMessage(p *otilmv1alpha1.Platform, pollErr error) string {
+	progress := fmt.Sprintf("%d of %d consecutive clean drain polls", p.Status.Upgrade.CleanDrainPolls, migrationCleanDrainPolls)
+	if pollErr != nil {
+		progress += fmt.Sprintf("; the last poll failed: %s", pollErr)
+	}
+	return fmt.Sprintf("%s (%s)", migrationProgressMessage(p), progress)
 }
 
 // migrationForceCutoverAuthorized reports whether the platform authorises THIS ATTEMPT to
@@ -343,7 +351,11 @@ func (r *Reconciler) sourceBrokerAdmin(ctx context.Context, p *otilmv1alpha1.Pla
 	if !platformbuilder.MessagingManaged(p) {
 		return nil, errors.New("the drain polls an operator-managed broker only; this platform's messaging is external")
 	}
-	endpoint := platformbuilder.ManagedMessagingManagementEndpoint(p)
+	live, err := r.liveBrokerCluster(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := platformbuilder.ManagedMessagingManagementEndpoint(p, live)
 	mq := platformbuilder.ResolveMessagingConnection(p)
 	if endpoint == "" || mq.AdministratorCredentialsSecretName == "" {
 		return nil, errors.New("the managed broker has no administrator user to poll its management API as")
@@ -356,6 +368,21 @@ func (r *Reconciler) sourceBrokerAdmin(ctx context.Context, p *otilmv1alpha1.Pla
 	return r.newBrokerAdmin()(endpoint, username, secretValue), nil
 }
 
+// liveBrokerCluster reads the managed broker's RabbitmqCluster; nil when there is none (or its CRD is
+// not served), in which case nothing answers the poll either.
+func (r *Reconciler) liveBrokerCluster(ctx context.Context, p *otilmv1alpha1.Platform) (*unstructured.Unstructured, error) {
+	cluster := &unstructured.Unstructured{}
+	cluster.SetGroupVersionKind(platformbuilder.ManagedMessagingClusterGVK())
+	err := r.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: platformbuilder.ManagedMessagingName(p)}, cluster)
+	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, safeErrorf(err, "reading the managed broker's RabbitmqCluster: %s", apiFailureReason(err))
+	}
+	return cluster, nil
+}
+
 // brokerAdministratorCredentials reads the managed broker's administrator user from its generated
 // credentials Secret.
 //
@@ -364,14 +391,12 @@ func (r *Reconciler) brokerAdministratorCredentials(ctx context.Context, p *otil
 	mq := platformbuilder.ResolveMessagingConnection(p)
 	var secret corev1.Secret
 	if err := r.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: mq.AdministratorCredentialsSecretName}, &secret); err != nil {
-		return "", "", fmt.Errorf("reading the managed broker's administrator credentials Secret %q: %w",
-			mq.AdministratorCredentialsSecretName, err)
+		return "", "", safeErrorf(err, "reading the managed broker's administrator credentials Secret: %s", apiFailureReason(err))
 	}
 	username := secret.Data[mq.UsernameKey]
 	secretValue := secret.Data[mq.PasswordKey]
 	if len(username) == 0 || len(secretValue) == 0 {
-		return "", "", fmt.Errorf("the managed broker's administrator credentials Secret %q is incomplete",
-			mq.AdministratorCredentialsSecretName)
+		return "", "", errors.New("the managed broker's administrator credentials Secret is incomplete")
 	}
 	return string(username), string(secretValue), nil
 }

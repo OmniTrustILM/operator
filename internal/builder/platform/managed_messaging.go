@@ -347,13 +347,16 @@ const quorumTargetGroupSize = 3
 // rate is low, so the smaller log costs nothing noticeable. The Helm chart sets the same value.
 const quorumWALMaxSizeBytes = 32 << 20
 
+// managementPathPrefixKey is the rabbitmq.conf setting for the path the management UI and API are served under.
+const managementPathPrefixKey = "management.path_prefix"
+
 // brokerAdditionalConfig composes the operator-owned rabbitmq.conf lines in a stable order: the
 // management path prefix when the UI is exposed, then continuous membership reconciliation and the
 // write-ahead log cap when the bundle's queues are quorum. Empty when neither applies, so older bundles render unchanged.
 func brokerAdditionalConfig(p *otilmv1alpha1.Platform) string {
 	var cfg string
 	if p.Spec.Messaging.Management.Expose {
-		cfg += "management.path_prefix = " + gatewayMqPath + "\n"
+		cfg += managementPathPrefixKey + " = " + gatewayMqPath + "\n"
 	}
 	if resolveBundle(p).Messaging.QueueType == bom.QueueTypeQuorum {
 		cfg += "quorum_queue.continuous_membership_reconciliation.enabled = true\n" +
