@@ -19,10 +19,12 @@ package platform
 
 import (
 	"fmt"
+	"strings"
 
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/internal/builder/common"
 	"github.com/OmniTrustILM/operator/pkg/bom"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // MessagingConnection is the resolved, mode-agnostic broker connection the platform's
@@ -205,15 +207,40 @@ func administratorCredentialsSecretName(p *otilmv1alpha1.Platform) string {
 }
 
 // ManagedMessagingManagementEndpoint returns the managed broker's RabbitMQ HTTP management
-// API base URL — http://<cluster-service>.<namespace>.svc:<managedManagementPort> — for a
-// managed broker; empty for external mode, since the operator does not manage a foreign
-// broker's management API.
+// API base URL — http://<cluster-service>.<namespace>.svc:<managedManagementPort>, followed by the
+// path prefix the live RabbitmqCluster is configured with — for a managed broker; empty for
+// external mode, since the operator does not manage a foreign broker's management API.
+//
+// The prefix comes from the live cluster and not from the spec, because an edit of
+// spec.messaging.management.expose reaches the broker only when the cluster is applied. A nil
+// cluster has no prefix.
 //
 // SECURITY: like MessagingConnection, this is builder output consumed in memory only — it
 // must never be placed (in whole or in part) into status, conditions, events, or logs.
-func ManagedMessagingManagementEndpoint(p *otilmv1alpha1.Platform) string {
+func ManagedMessagingManagementEndpoint(p *otilmv1alpha1.Platform, live *unstructured.Unstructured) string {
 	if !MessagingManaged(p) {
 		return ""
 	}
-	return fmt.Sprintf("http://%s.%s.svc:%d", ManagedMessagingName(p), p.Namespace, managedManagementPort)
+	return fmt.Sprintf("http://%s.%s.svc:%d%s", ManagedMessagingName(p), p.Namespace, managedManagementPort, managementPathPrefix(live))
+}
+
+// managementPathPrefix reads the management path prefix out of a RabbitmqCluster's
+// spec.rabbitmq.additionalConfig; empty when it sets none. Like RabbitMQ, it
+// applies the last of repeated lines and puts exactly one slash in front, which also keeps the value
+// out of the URL's host.
+func managementPathPrefix(cluster *unstructured.Unstructured) string {
+	if cluster == nil {
+		return ""
+	}
+	cfg, _, _ := unstructured.NestedString(cluster.Object, "spec", "rabbitmq", "additionalConfig")
+	prefix := ""
+	for line := range strings.Lines(cfg) {
+		if key, value, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == managementPathPrefixKey {
+			prefix = strings.Trim(strings.TrimSpace(value), "/")
+		}
+	}
+	if prefix == "" {
+		return ""
+	}
+	return "/" + prefix
 }
