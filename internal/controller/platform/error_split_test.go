@@ -21,7 +21,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // platformGR is a GroupResource for constructing apierrors in the transience tests.
@@ -173,4 +175,28 @@ func TestTransientRequeuePreservesConditions(t *testing.T) {
 	require.NotNil(t, avail)
 	assert.Equal(t, metav1.ConditionTrue, avail.Status, "transientRequeue leaves the Available condition intact")
 	assert.Nil(t, meta.FindStatusCondition(p.Status.Conditions, "Degraded"))
+}
+
+// TestPreflightCredentialSecretsReadErrorKeepsCause: a referenced Secret that cannot be read for
+// any reason but NotFound requeues with an error that names the Secret and carries the cause,
+// without degrading the platform.
+func TestPreflightCredentialSecretsReadErrorKeepsCause(t *testing.T) {
+	s := reconcileScheme(t)
+	p := errPlatform(otilmv1alpha1.PlatformPhaseRunning)
+	p.Spec.Database.Credentials = &otilmv1alpha1.CredentialsRef{SecretRef: "db-credentials"}
+	cause := apierrors.NewServiceUnavailable("apiserver is shutting down")
+	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(p).WithObjects(p).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return cause
+			},
+		}).Build()
+	r := &Reconciler{Client: c, Scheme: s}
+
+	handled, _, err := r.preflightCredentialSecrets(context.Background(), p, true, false)
+
+	assert.True(t, handled)
+	require.ErrorIs(t, err, cause)
+	assert.EqualError(t, err, `reading referenced Secret "db-credentials": apiserver is shutting down`)
+	assert.Equal(t, otilmv1alpha1.PlatformPhaseRunning, p.Status.Phase)
 }
