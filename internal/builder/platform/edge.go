@@ -7,12 +7,15 @@ SPDX-License-Identifier: Apache-2.0
 package platform
 
 import (
+	"net/http"
+
 	otilmv1alpha1 "github.com/OmniTrustILM/operator/api/v1alpha1"
 	"github.com/OmniTrustILM/operator/internal/builder/common"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -44,6 +47,9 @@ const (
 	acmeProductionURL  = "https://acme-v02.api.letsencrypt.org/directory"
 	acmeStagingURL     = "https://acme-staging-v02.api.letsencrypt.org/directory"
 	letsEncryptEnvProd = "production"
+	// acmeSolverGatewayAPI is the letsEncrypt.solver value that solves the challenge on the
+	// operator's Gateway.
+	acmeSolverGatewayAPI = "gatewayAPI"
 
 	// cert-manager API coordinates. The operator renders cert-manager objects as
 	// unstructured with this apiVersion preset (see ResolveEdge's package doc).
@@ -62,7 +68,8 @@ const (
 	// pin an incompatible k8s.io graph; the SSA loop resolves the preset GVK). v1 is
 	// the GA channel — Gateway and HTTPRoute both graduated to v1 in Gateway API
 	// v1.0+, so the operator targets v1 rather than the older v1beta1.
-	gatewayAPIVersion = "gateway.networking.k8s.io/v1"
+	gatewayAPIGroup   = "gateway.networking.k8s.io"
+	gatewayAPIVersion = gatewayAPIGroup + "/v1"
 	kindGateway       = "Gateway"
 	kindHTTPRoute     = "HTTPRoute"
 	// ownedGatewayName is the fixed name of the Gateway the operator renders when it
@@ -325,13 +332,13 @@ func gatewayAPIEdgeDeps() []EdgeDependency {
 		"install the Gateway API CRDs or set spec.edge.type=ingress"
 	return []EdgeDependency{
 		{
-			GroupKind: schema.GroupKind{Group: "gateway.networking.k8s.io", Kind: kindGateway},
+			GroupKind: schema.GroupKind{Group: gatewayAPIGroup, Kind: kindGateway},
 			Versions:  []string{"v1"},
 			Reason:    ReasonGatewayAPINotInstalled,
 			Message:   msg,
 		},
 		{
-			GroupKind: schema.GroupKind{Group: "gateway.networking.k8s.io", Kind: kindHTTPRoute},
+			GroupKind: schema.GroupKind{Group: gatewayAPIGroup, Kind: kindHTTPRoute},
 			Versions:  []string{"v1"},
 			Reason:    ReasonGatewayAPINotInstalled,
 			Message:   msg,
@@ -563,9 +570,8 @@ func buildCAIssuer(p *otilmv1alpha1.Platform) *unstructured.Unstructured {
 
 // buildACMEIssuer renders the ca-issuer (Issuer, acme: {...}) for the letsEncrypt
 // source: the ACME directory selected by environment, the registered email, the
-// account-key Secret name (letsencrypt-<env>, cert-manager-managed), and an http01
-// solver referencing the ingress class. Matches templates/ingress/ca-issuer.yaml
-// (letsencrypt branch).
+// account-key Secret name (letsencrypt-<env>, cert-manager-managed), and the http01
+// solver (acmeHTTP01Solver).
 func buildACMEIssuer(p *otilmv1alpha1.Platform) *unstructured.Unstructured {
 	le := p.Spec.Edge.TLS.LetsEncrypt
 	env := letsEncryptEnvProd
@@ -581,11 +587,6 @@ func buildACMEIssuer(p *otilmv1alpha1.Platform) *unstructured.Unstructured {
 		email = le.Email
 	}
 
-	className := ""
-	if p.Spec.Edge.ClassName != nil {
-		className = *p.Spec.Edge.ClassName
-	}
-
 	return newCertManagerObject(p, kindIssuer, caIssuerName, caIssuerName, map[string]interface{}{
 		"acme": map[string]interface{}{
 			"server": server,
@@ -595,41 +596,63 @@ func buildACMEIssuer(p *otilmv1alpha1.Platform) *unstructured.Unstructured {
 			},
 			"solvers": []interface{}{
 				map[string]interface{}{
-					"http01": map[string]interface{}{
-						"ingress": map[string]interface{}{
-							"class": className,
-						},
-					},
+					"http01": acmeHTTP01Solver(p),
 				},
 			},
 		},
 	})
 }
 
+// acmeHTTP01Solver returns how the ACME challenge reaches cert-manager: through an Ingress of the
+// edge's class, or through a route on the HTTP listener of the operator's Gateway. That route
+// matches the exact challenge path, so it wins over the redirect to HTTPS on the same listener.
+//
+// From cert-manager 1.20 on, the Certificate of a Gateway brings its own reference to that Gateway.
+// It replaces this one only when the namespace is set; otherwise the route would have both.
+func acmeHTTP01Solver(p *otilmv1alpha1.Platform) map[string]interface{} {
+	edge := p.Spec.Edge
+	if le := edge.TLS.LetsEncrypt; edge.Type == otilmv1alpha1EdgeTypeGatewayAPI && le != nil && le.Solver == acmeSolverGatewayAPI {
+		parentRef := ownedGatewayParentRef(gatewayListenerHTTP)
+		parentRef["group"] = gatewayAPIGroup
+		parentRef["kind"] = kindGateway
+		parentRef["namespace"] = p.Namespace
+		return map[string]interface{}{
+			"gatewayHTTPRoute": map[string]interface{}{"parentRefs": []interface{}{parentRef}},
+		}
+	}
+	return map[string]interface{}{
+		"ingress": map[string]interface{}{"class": ptr.Deref(edge.ClassName, "")},
+	}
+}
+
 // resolveGatewayAPIEdge renders the Gateway API edge (gateway.networking.k8s.io/v1).
-// It always renders an HTTPRoute. When edge.gatewayAPI.parentRef is set the operator
+// It always renders the platform's HTTPRoute. When edge.gatewayAPI.parentRef is set the operator
 // attaches that single HTTPRoute to the existing Gateway and renders nothing else
 // (TLS is the existing Gateway's concern — separation of concerns). Otherwise the
 // operator owns the edge: it renders its own Gateway of the configured
 // gatewayClassName (HTTP + HTTPS listeners, the cert-manager gateway-shim annotation
-// for internal/letsEncrypt, and an HTTPS certificateRef to the edge TLS Secret) plus
-// the same cert-manager objects the Ingress path uses for the TLS source.
+// for internal/letsEncrypt, and an HTTPS certificateRef to the edge TLS Secret), a second
+// HTTPRoute that redirects HTTP to HTTPS unless httpsRedirect is false, and the same
+// cert-manager objects the Ingress path uses for the TLS source.
 func resolveGatewayAPIEdge(p *otilmv1alpha1.Platform) []client.Object {
 	gw := gatewayAPISpec(p)
 
 	// ParentRef path: only the HTTPRoute, attached to the existing Gateway. No
 	// Gateway, no cert-manager objects.
 	if gw != nil && gw.ParentRef != nil {
-		return []client.Object{buildHTTPRoute(p, gw.ParentRef)}
+		return []client.Object{buildHTTPRoute(p, existingGatewayParentRef(gw.ParentRef))}
 	}
 
 	// Owned-Gateway path: HTTPRoute (parentRef -> our Gateway) + Gateway + the TLS
 	// source's cert-manager objects (gateway-shim provisions the leaf into the
 	// certificateRef Secret for internal/letsEncrypt).
-	objs := []client.Object{
-		buildHTTPRoute(p, nil),
-		buildOwnedGateway(p),
+	var objs []client.Object
+	if gw == nil || ptr.Deref(gw.HTTPSRedirect, true) {
+		objs = append(objs, buildHTTPRoute(p, ownedGatewayParentRef(gatewayListenerHTTPS)), buildHTTPSRedirect(p))
+	} else {
+		objs = append(objs, buildHTTPRoute(p, ownedGatewayParentRef("")))
 	}
+	objs = append(objs, buildOwnedGateway(p))
 	return append(objs, certManagerObjectsForSource(p)...)
 }
 
@@ -640,47 +663,73 @@ func gatewayAPISpec(p *otilmv1alpha1.Platform) *otilmv1alpha1.GatewayAPISpec {
 	return p.Spec.Edge.GatewayAPI
 }
 
-// buildHTTPRoute renders the HTTPRoute (gateway.networking.k8s.io/v1) routing the
-// edge host to the api-gateway Service consumer port. When parent is nil the route
-// attaches to the operator-owned Gateway (ownedGatewayName, same namespace); when
-// set it attaches to the caller's existing Gateway (name + optional namespace +
-// optional sectionName). The hostnames field is omitted when the platform host
-// (PlatformHost — edge.host or common.hostName) is empty. The single rule matches
-// PathPrefix "/" and forwards to api-gateway:8000; without the API gateway the rules
-// route to the components (directRouteRules).
-func buildHTTPRoute(p *otilmv1alpha1.Platform, parent *otilmv1alpha1.GatewayParentRef) *unstructured.Unstructured {
-	host := PlatformHost(p)
-
-	var parentRef map[string]interface{}
-	if parent == nil {
-		// Owned Gateway: reference it by name in the same namespace.
-		parentRef = map[string]interface{}{"name": ownedGatewayName}
-	} else {
-		parentRef = map[string]interface{}{"name": parent.Name}
-		if parent.Namespace != nil && *parent.Namespace != "" {
-			parentRef["namespace"] = *parent.Namespace
-		}
-		if parent.SectionName != nil && *parent.SectionName != "" {
-			parentRef["sectionName"] = *parent.SectionName
-		}
+// ownedGatewayParentRef returns the reference to the operator's Gateway, which is in the same
+// namespace: to one listener, or to every listener when listener is empty.
+func ownedGatewayParentRef(listener string) map[string]interface{} {
+	parentRef := map[string]interface{}{"name": ownedGatewayName}
+	if listener != "" {
+		parentRef["sectionName"] = listener
 	}
+	return parentRef
+}
 
-	spec := map[string]interface{}{
-		"parentRefs": []interface{}{parentRef},
+// existingGatewayParentRef returns the reference to the caller's Gateway (name + optional
+// namespace + optional sectionName).
+func existingGatewayParentRef(parent *otilmv1alpha1.GatewayParentRef) map[string]interface{} {
+	parentRef := map[string]interface{}{"name": parent.Name}
+	if parent.Namespace != nil && *parent.Namespace != "" {
+		parentRef["namespace"] = *parent.Namespace
 	}
+	if parent.SectionName != nil && *parent.SectionName != "" {
+		parentRef["sectionName"] = *parent.SectionName
+	}
+	return parentRef
+}
+
+// buildHTTPRoute renders the HTTPRoute that serves the platform. Its single rule matches
+// PathPrefix "/" and forwards to the api-gateway Service consumer port; without the API gateway
+// the rules route to the components (directRouteRules).
+func buildHTTPRoute(p *otilmv1alpha1.Platform, parentRef map[string]interface{}) *unstructured.Unstructured {
+	var rules []interface{}
 	if GatewayRendered(p) {
-		spec["rules"] = []interface{}{
+		rules = []interface{}{
 			routeRule(routeBackend{gatewayName, gatewayConsumerPort}, nil, pathMatch(httpRoutePathPrefix, "/")),
 		}
 	} else {
-		spec["rules"] = directRouteRules(p)
+		rules = directRouteRules(p)
 	}
-	// Omit hostnames entirely when the platform host is empty (an empty hostname is invalid).
-	if host != "" {
+	return newHTTPRoute(p, p.Name+"-platform-core", parentRef, rules)
+}
+
+// buildHTTPSRedirect renders the HTTPRoute that answers every request on the HTTP listener of the
+// operator's Gateway with a permanent redirect to HTTPS.
+func buildHTTPSRedirect(p *otilmv1alpha1.Platform) *unstructured.Unstructured {
+	return newHTTPRoute(p, p.Name+"-https-redirect", ownedGatewayParentRef(gatewayListenerHTTP), []interface{}{
+		map[string]interface{}{
+			"matches": []interface{}{pathMatch(httpRoutePathPrefix, "/")},
+			"filters": []interface{}{map[string]interface{}{
+				"type": "RequestRedirect",
+				"requestRedirect": map[string]interface{}{
+					"scheme":     "https",
+					"statusCode": int64(http.StatusMovedPermanently),
+				},
+			}},
+		},
+	})
+}
+
+// newHTTPRoute returns an HTTPRoute for the platform host (PlatformHost — edge.host or
+// common.hostName). The hostnames field is omitted when that host is empty, because an empty
+// hostname is invalid.
+func newHTTPRoute(p *otilmv1alpha1.Platform, name string, parentRef map[string]interface{}, rules []interface{}) *unstructured.Unstructured {
+	spec := map[string]interface{}{
+		"parentRefs": []interface{}{parentRef},
+		"rules":      rules,
+	}
+	if host := PlatformHost(p); host != "" {
 		spec["hostnames"] = []interface{}{host}
 	}
-
-	return newEdgeUnstructured(p, gatewayAPIVersion, kindHTTPRoute, p.Name+"-platform-core", edgeGatewayRole, spec)
+	return newEdgeUnstructured(p, gatewayAPIVersion, kindHTTPRoute, name, edgeGatewayRole, spec)
 }
 
 // buildOwnedGateway renders the operator-owned Gateway (gateway.networking.k8s.io/v1)

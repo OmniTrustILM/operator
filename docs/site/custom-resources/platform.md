@@ -869,7 +869,25 @@ The worked shape is [`platform_core_statefulset.yaml`](https://github.com/OmniTr
 
 For the three cert-manager sources, `tls.secretRef` is optional and only renames the Secret cert-manager populates, which otherwise defaults to `ilm-ingress-tls`. For `source: secret` it is required and names the Secret you created. With `source: internal` the CA the operator generates lands in the `ca-keypair` Secret in the platform's namespace — that is the certificate to add to a trust store, and the same CA that signs a generated administrator certificate.
 
-A Gateway API edge ([`platform_gatewayapi.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_gatewayapi.yaml)) either owns its Gateway (`gatewayAPI.gatewayClassName`) or attaches to an existing one (`gatewayAPI.parentRef`). When `parentRef` is set the operator renders only the HTTPRoute and leaves TLS to the Gateway's owner. The served host comes from `edge.host` or, when unset, from `common.hostName`.
+A Gateway API edge ([`platform_gatewayapi.yaml`](https://github.com/OmniTrustILM/operator/blob/main/config/samples/platform_gatewayapi.yaml)) either owns its Gateway (`gatewayAPI.gatewayClassName`) or attaches to an existing one (`gatewayAPI.parentRef`). When `parentRef` is set the operator renders only the HTTPRoute and leaves TLS to the Gateway's owner. The served host comes from `edge.host` or, when unset, from `common.hostName`. Set `networkPolicy.ingressNamespace` to the namespace your Gateway's proxy runs in; see [Network policy](#network-policy).
+
+With a Gateway of its own, the operator also takes care of these:
+
+- **HTTP redirects to HTTPS.** Port 80 answers with a redirect, and the platform is served on port 443 only. Set `gatewayAPI.httpsRedirect: false` when a load balancer in front of the Gateway terminates TLS and forwards to port 80, because the redirect would loop there. Both ports then serve the platform.
+- **Let's Encrypt.** Set `tls.letsEncrypt.solver: gatewayAPI`, so that the challenge arrives through the Gateway. Without it cert-manager answers the challenge through an Ingress, which needs an ingress controller behind the same host. cert-manager must run with its Gateway API support turned on, which the certificate of this Gateway needs with every cert-manager source.
+
+```yaml
+  edge:
+    enabled: true
+    type: gatewayAPI
+    host: ilm.example.com
+    gatewayAPI: { gatewayClassName: istio }
+    tls:
+      source: letsEncrypt
+      letsEncrypt: { email: ops@example.com, solver: gatewayAPI }
+```
+
+With `parentRef` the listeners are not the operator's, so the redirect is yours to add to that Gateway. Set `parentRef.sectionName` to the name of its HTTPS listener, otherwise the HTTPRoute attaches to the HTTP listener too.
 
 `edge.annotations` are merged onto the Ingress and apply to the Ingress edge only. The operator renders no client-certificate annotations of its own, so requesting and forwarding a client certificate at the edge is a choice you make there — the worked example is in [Read back the generated credentials](#read-back-the-generated-credentials).
 
@@ -951,7 +969,7 @@ spec:
     ingressNamespace: ingress-nginx   # the ingress controller or Gateway namespace (default shown)
 ```
 
-Set `ingressNamespace` to your ingress controller's namespace — for example a Gateway API implementation's namespace. The policies carry no connection coordinates, only label selectors and that namespace name. Tighter, allow-listed egress is a deliberate future hardening step, not on by default: the ingress default-deny is the high-value, low-risk isolation, while a too-strict egress is the easiest way to break connectivity to managed or external infrastructure.
+Set `ingressNamespace` to your ingress controller's namespace. The default fits ingress-nginx only, so a Gateway API edge needs it set to the namespace its proxy pods run in, for example `traefik` or `envoy-gateway-system`. A proxy in the platform's own namespace is admitted without it. The policies carry no connection coordinates, only label selectors and that namespace name. Tighter, allow-listed egress is a deliberate future hardening step, not on by default: the ingress default-deny is the high-value, low-risk isolation, while a too-strict egress is the easiest way to break connectivity to managed or external infrastructure.
 
 The operator is admitted because it calls Core itself when a `Connector` registers through the in-cluster address `http://core.<namespace>.svc.cluster.local:8080/api`. It is matched by its namespace, which it reads from its own pod at startup, and by the `app.kubernetes.io/name: ilm-operator` label; a Helm `nameOverride` changes that label. A `Connector` and a `Proxy` render their own policies on the same model; see [Network isolation](./connector.md#network-isolation).
 

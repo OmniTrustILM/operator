@@ -145,7 +145,8 @@ spec:
     tls: { source: letsEncrypt, letsEncrypt: { email: "", environment: production } }
     annotations: {}
     # gatewayAPI edge: set gatewayAPI.gatewayClassName (operator owns its Gateway) OR
-    #   gatewayAPI.parentRef (attach the HTTPRoute to an existing Gateway).
+    #   gatewayAPI.parentRef (attach the HTTPRoute to an existing Gateway). With its own Gateway,
+    #   HTTP redirects to HTTPS unless gatewayAPI.httpsRedirect is false.
 
   # ── first-admin bootstrap (OPTIONAL; off by default) ── two independent methods:
   # certificate (mTLS, defaults ON): source=provided → you supply the admin client-cert Secret
@@ -437,7 +438,11 @@ External entry — TLS and passing a client cert to Core as a header:
 - `ingress` (default) — `networking.k8s.io/v1`. Ingress has no standard mTLS; client-cert is
   controller-specific, so the Ingress edge is validated against `ingress-nginx`
   (`edge.className == nginx`) for the client-cert path.
-- `gatewayAPI` — `Gateway` + `HTTPRoute`; portable.
+- `gatewayAPI` — `Gateway` + `HTTPRoute`; portable. On a `Gateway` of its own the operator attaches
+  the platform's `HTTPRoute` to the HTTPS listener and adds a second one that redirects HTTP to
+  HTTPS; `gatewayAPI.httpsRedirect: false` leaves one route on both listeners. The Let's Encrypt
+  challenge goes through that `Gateway` with `tls.letsEncrypt.solver: gatewayAPI`. With a
+  `parentRef` both are the matter of the existing `Gateway`.
 
 The operator detects available edge APIs and renders accordingly. `edge.host` is the external
 FQDN; it overrides `common.hostName` for that edge (see the PlatformHost precedence in
