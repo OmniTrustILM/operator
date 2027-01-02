@@ -414,6 +414,14 @@ func (r *Result) mapTrustedCertificates(values, global vals, spec *otilmv1alpha1
 	if !given && !generated {
 		return
 	}
+	shared := mapOf(global["trusted"])
+	_, ofCore := local["certificates"]
+	off := shared["platformSecret"] == false || isNull(shared, "platformSecret")
+	if off && str(bundle) == "" && (ofCore || generated) {
+		r.unmapped = append(r.unmapped, "global.trusted.platformSecret (not converted: the chart gave these "+
+			"certificates to Core alone. The operator gives spec.common.trustedCertificates to every component that "+
+			"reads trusted certificates)")
+	}
 	spec.Common.TrustedCertificates = otilmv1alpha1.TrustedCertificatesSpec{SecretRef: DefaultTrustedCASecretName}
 	r.addSecretTODO(secretTODO{
 		name:   DefaultTrustedCASecretName,
