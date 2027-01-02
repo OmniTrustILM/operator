@@ -108,6 +108,7 @@ Everything shared across components now lives under one consolidated `spec.commo
 | `logging.format` | `spec.common.logging.format` | COVERED |
 | `logging.audit` | — | UNMAPPED (platform-config, not operator-modeled) |
 | `global.httpProxy` / `httpsProxy` / `noProxy` | `spec.common.proxy.{http,https,noProxy}` (+ `enabled`) | COVERED |
+| `global.trusted.platformSecret` | — | UNMAPPED when it is `false` or null and the certificates come from `core.trusted.certificates` or the generated administrator: the chart then gave them to Core alone, and the operator gives `spec.common.trustedCertificates` to every component that reads trusted certificates. Otherwise the key changes nothing |
 | `javaOpts` (if set) | per-component `JAVA_OPTS` **env** on `core`, `scheduler`, `provisioning.deploy` — **and on `auth`, where it does nothing**: `auth` is a .NET (ASP.NET Core) service, so delete that entry and use the .NET runtime's own `DOTNET_*` variables if you need to tune it. The special-case `spec.javaOpts` was **removed** | COVERED (mapped to env; not on fe/opa/gateway) |
 | `global.initContainers` / `sidecarContainers` / `additionalVolumes` / `additionalVolumeMounts` / `additionalPorts` | `spec.common.{initContainers,sidecars,volumes,volumeMounts,additionalPorts}` | PARTIAL (`# TODO(customization)` — move raw pod-spec fragments by hand) |
 | `global.additionalEnv.secrets` / `configMaps` | `spec.common.additionalEnvFrom.{secrets,configMaps}` (NAMES only) | PARTIAL (`# TODO`) |

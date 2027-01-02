@@ -152,3 +152,32 @@ func TestConvert_ReportsTheDemoSwitch(t *testing.T) {
 		assert.Empty(t, got.unmapped, "a switch that is off needs no report: %s", doc)
 	}
 }
+
+// TestConvert_ReportsATrustListOfCoreAlone pins that global.trusted.platformSecret: false is reported only where the
+// chart gives the certificates to Core alone, which the operator cannot do.
+func TestConvert_ReportsATrustListOfCoreAlone(t *testing.T) {
+	const path = "global.trusted.platformSecret"
+	for name, doc := range map[string]string{
+		"certificates of Core":    `{global: {trusted: {platformSecret: false}}, core: {trusted: {certificates: PEM}}}`,
+		"generated administrator": `{global: {trusted: {platformSecret: false}}, core: {registerAdmin: {source: generated}}}`,
+		"null takes the default":  `{global: {trusted: {platformSecret: null}}, core: {trusted: {certificates: PEM}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := Convert(decode(t, doc), "ilm", testNamespace)
+			assert.Equal(t, []string{unmappedLine(t, got, path)}, got.unmapped)
+			assert.Equal(t, DefaultTrustedCASecretName, got.Platform.Spec.Common.TrustedCertificates.SecretRef)
+		})
+	}
+
+	for name, doc := range map[string]string{
+		"switch on":           `{global: {trusted: {platformSecret: true}}, core: {trusted: {certificates: PEM}}}`,
+		"switch missing":      `core: {trusted: {certificates: PEM}}`,
+		"global certificates": `{global: {trusted: {platformSecret: false, certificates: PEM}}, core: {trusted: {certificates: PEM}}}`,
+		"no certificates":     `global: {trusted: {platformSecret: false}}`,
+		"global placeholder":  `global: {trusted: {platformSecret: false, certificates: ""}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Empty(t, Convert(decode(t, doc), "ilm", testNamespace).unmapped)
+		})
+	}
+}
